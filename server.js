@@ -377,11 +377,11 @@ async function procesar(body) {
           mensaje.type === "text" ? await responder(cliente, mensaje.text.body, mensaje.referral) : TEXTOS.soloTexto;
         const pausa = pausaAleatoria();
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
-        // Orden: fotos, texto, videos y, al final, la pregunta de cierre en su propio mensaje
+        // Orden: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
         const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
         const mensajes = [
-          ...fotos.map((foto) => () => enviarFoto(cliente, foto)),
           ...(Array.isArray(texto) ? texto : [texto]).map((t) => () => enviarTexto(cliente, t)),
+          ...fotos.map((foto) => () => enviarFoto(cliente, foto)),
           ...videos.map((video) => () => enviarVideo(cliente, video)),
           ...(cierre ? [() => enviarTexto(cliente, cierre)] : []),
         ];
