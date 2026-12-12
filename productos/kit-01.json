@@ -1,0 +1,31 @@
+{
+  "codigo": "KIT-01",
+  "nombre": "Traje impermeable de 2 piezas con franja reflectiva (kit para lluvia)",
+  "precio": 27.9,
+  "colores": ["negro"],
+  "anuncios": [],
+  "videos": [
+    { "archivo": "kit-01-video-1.mp4" },
+    { "archivo": "kit-01-video-2.mp4" },
+    { "archivo": "kit-01-video-3.mp4" }
+  ],
+  "palabras": ["kit para lluvia", "traje impermeable", "kit impermeable", "impermeable"],
+  "respuestas": {
+    "saludo": "¡Hola! 😊 Te cuento sobre el traje impermeable de 2 piezas. Cuesta $27.90 con envío gratis y pagas en efectivo al recibir. ¿Qué talla usas?",
+    "precio": "El traje cuesta $27.90 con envío gratis 💵. Pagas en efectivo al recibir.",
+    "envio": "Llega en 2 a 3 días hábiles 🚚. Con las lluvias puede tardar un poco más.",
+    "retiro": "Sí, puedes retirarlo en agencia 😊. Tienes máximo 3 días para hacerlo. ¿En qué ciudad estás?",
+    "garantia": "Somos una empresa confiable. Si no te queda o llega dañado, te lo cambiamos 😊",
+    "confianza": "Sí, somos una empresa confiable 😊. Si no te queda o llega dañado, te lo cambiamos.",
+    "ubicacion": "Estamos en Pelileo 📍. Te lo enviamos a domicilio con Servientrega o Gintracom, o puedes retirarlo en agencia.",
+    "material": "Es de material grueso y reforzado, y es 100% impermeable 🌧️. Está pensado para la lluvia.",
+    "colores": "Ahorita tenemos el color negro 🖤. El verde militar lo confirmamos en breve.",
+    "medidas": "Las medidas exactas por talla te las confirma el equipo en breve 😊.",
+    "talla": "Tenemos talla L, XL, XXL y XXXL. Te recomiendo una talla más para que te quede cómodo. Si usas M, te recomiendo XL. ¿Qué talla usas?",
+    "formulario": "¡Genial! 😊 Para registrar tu pedido necesito estos datos:\n1. Nombre y apellido\n2. WhatsApp\n3. Provincia y ciudad\n4. Calle principal y calle secundaria\n5. Número de casa y referencia\n6. Talla",
+    "formulario_retiro": "¡Genial! 😊 Para registrar tu pedido necesito estos datos:\n1. Nombre y apellido\n2. WhatsApp\n3. Provincia y ciudad\n4. Agencia donde lo retiras\n5. Talla",
+    "video": "Claro 😊 Te envío el video.",
+    "video_no_disponible": "Ahorita no tengo el video a la mano 😊. Déjame confirmarlo con el equipo.",
+    "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"
+  }
+}
