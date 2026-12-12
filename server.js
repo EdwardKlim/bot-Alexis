@@ -89,6 +89,7 @@ function sesionDe(cliente) {
       seguimientos: 0, // seguimientos enviados desde el último mensaje del cliente (máximo 2)
       ultimoSeguimiento: null,
       jornadaSeguimiento: null, // "M" o "T": jornada del último seguimiento
+      pendienteRecordatorio: false, // hay datos del formulario sin terminar que todavía no se recordaron
     });
   }
   return sesiones.get(cliente);
@@ -126,6 +127,8 @@ const TEXTO_CIERRE_FORMULARIO = "Si te sirve, te dejo el pedido listo 😊 ¿Me 
 
 const CIUDADES =
   /tungurahua|pelileo|ambato|pichincha|quito|guayas|guayaquil|azuay|cuenca|manabi|manta|portoviejo|el oro|machala|santo domingo|loja|imbabura|ibarra|cotopaxi|latacunga|chimborazo|riobamba|los rios|babahoyo|esmeraldas|santa elena|orellana|sucumbios|napo|pastaza|morona|zamora|galapagos|carchi|canar|bolivar|duran|milagro|daule|samborondon|la libertad|sangolqui|tena|puyo|tulcan/;
+const PROVINCIAS =
+  /azuay|bolivar|canar|carchi|chimborazo|cotopaxi|el oro|esmeraldas|galapagos|guayas|imbabura|loja|los rios|manabi|morona|napo|orellana|pastaza|pichincha|santa elena|santo domingo|sucumbios|tungurahua|zamora/;
 
 // Revisa que el formulario tenga todos los datos. Devuelve lo que falta.
 // "conocidos" son la talla y la ciudad que el cliente ya dio antes en el chat: no se vuelven a pedir.
@@ -146,10 +149,13 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
       !/calle|avenida|\bav\b|talla|provincia|ciudad|canton|referencia|frente|agencia|retir/.test(norm(v))
   );
   const ciudad = CIUDADES.test(t) || /provincia|ciudad|canton/.test(t);
+  const provincia = PROVINCIAS.test(t) || /provincia/.test(t);
   const marcas = (t.match(/\b(calle|av|avenida|pasaje|via|callejon|barrio|sector|bulevar)\b/g) || []).length;
   const conector = /\s(y|e|entre|esquina|con)\s|\/|&/.test(t);
   const calles = marcas >= 2 || (marcas >= 1 && conector);
   const numero = /\d/.test(sinTelefono);
+  // Descripción del domicilio: número de casa, color de la casa o un local cercano
+  const descripcion = numero || /color|blanc|roja|azul|verde|amarill|negr|gris|cafe|naranj|rosad|celeste|porton|edificio|departamento|depto|piso|local|casa/.test(t);
   const referencia =
     /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro/.test(t);
   const tallaM = t.match(/\b(xxxl|xxl|xl|l)\b/);
@@ -161,11 +167,12 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   if (!nombre) faltan.push("nombre");
   if (!telefono) faltan.push("telefono");
   if (!ciudad && !conocidos.ciudad) faltan.push("ciudad");
+  if (!provincia) faltan.push("provincia");
   if (esRetiro) {
     if (!/agencia|servientrega|gintracom|oficina/.test(t)) faltan.push("agencia");
   } else {
     if (!calles) faltan.push("calles");
-    if (!numero) faltan.push("numero");
+    if (!descripcion) faltan.push("numero");
     if (!referencia) faltan.push("referencia");
   }
   if (!talla && !conocidos.talla) faltan.push(esM ? "talla_m" : "talla");
@@ -176,11 +183,12 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
 const PEDIR = {
   nombre: "tu nombre y apellido",
   telefono: "tu número de WhatsApp",
-  ciudad: "tu provincia y ciudad",
+  ciudad: "tu ciudad",
+  provincia: "tu provincia",
   agencia: "la agencia donde lo retiras",
   calles: 'la calle principal y la calle secundaria (con "frente a" o "al lado de" no alcanza para la entrega)',
-  numero: "el número de casa",
-  referencia: "una referencia clara (color de la casa, esquina o local cercano)",
+  numero: "la descripción de tu domicilio (número de casa, color o un local cercano)",
+  referencia: "la referencia del domicilio (un lugar cercano para encontrarte)",
   talla: "la talla",
   talla_m: "confirmar la talla (si usas M, te recomiendo XL)",
   color: "confirmar el color (por ahora tenemos negro)",
@@ -527,15 +535,13 @@ async function responder(cliente, texto, referral) {
     }
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
+    // Mientras el cliente manda sus datos, el bot no responde: espera a que termine.
+    // Si se queda en pausa y faltan datos, un recordatorio lo ayuda (ver recordatoriosFormulario)
     if (faltan.length) {
-      s.intentos += 1;
-      if (s.intentos >= 3) {
-        s.estado = "humano";
-        console.log("HANDOFF", cliente, faltan.join(","));
-        return "Te paso con una persona del equipo para terminar tu pedido 😊";
-      }
-      return mensajeFaltan(faltan);
+      s.pendienteRecordatorio = true;
+      return null;
     }
+    s.pendienteRecordatorio = false;
     s.estado = "confirmacion";
     return resumen(s, producto);
   }
@@ -639,6 +645,10 @@ async function procesar(body) {
         if (mensaje.referral) console.log("REFERRAL", cliente, JSON.stringify(mensaje.referral));
         const respuesta =
           mensaje.type === "text" ? await responder(cliente, mensaje.text.body, mensaje.referral) : TEXTOS.soloTexto;
+        if (respuesta === null) {
+          guardarSesiones(); // silencio: el cliente sigue mandando sus datos
+          continue;
+        }
         if (mensaje.type === "text") registrarRespuesta(cliente, respuesta);
         guardarSesiones();
         const pausa = pausaAleatoria();
@@ -846,10 +856,30 @@ async function ejecutarSeguimientos(ahora = Date.now()) {
   guardarSesiones();
 }
 
+// ---------- Recordatorio de datos pendientes ----------
+// Si el cliente deja de mandar datos y todavía faltan, después de una pausa le recordamos qué falta.
+// Solo en horario de escribir (mañana y tarde), y una sola vez por pausa.
+const RECORDATORIO_PAUSA_MS = Number(process.env.RECORDATORIO_PAUSA_MS) || 5 * 60 * 1000;
+
+async function recordatoriosFormulario(ahora = Date.now()) {
+  for (const [cliente, s] of sesiones) {
+    if (s.estado !== "formulario" || !s.pendienteRecordatorio || !s.ultimoMensaje || !s.producto) continue;
+    const desde = ahora - s.ultimoMensaje;
+    if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
+    if (!jornadaActual(ahora)) continue;
+    s.pendienteRecordatorio = false;
+    const { faltan } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+    if (!faltan.length) continue;
+    const lista = faltan.map((f) => PEDIR[f]).join("; ");
+    await enviarTexto(cliente, `Ya casi 😊 Para registrar tu pedido todavía me falta: ${lista}.`);
+  }
+  guardarSesiones();
+}
+
 cargarSesiones();
-setInterval(
-  () => ejecutarSeguimientos().catch((err) => console.error("Error en seguimientos:", err)),
-  Number(process.env.SEGUIMIENTO_INTERVALO_MS) || 5 * 60 * 1000
-);
+setInterval(() => {
+  recordatoriosFormulario().catch((err) => console.error("Error en recordatorios:", err));
+  ejecutarSeguimientos().catch((err) => console.error("Error en seguimientos:", err));
+}, Number(process.env.SEGUIMIENTO_INTERVALO_MS) || 5 * 60 * 1000);
 
 app.listen(PORT, () => console.log(`Bot escuchando en el puerto ${PORT}`));
