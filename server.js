@@ -19,8 +19,6 @@ const {
   PAUSA_MENSAJES_MS = "1500", // pausa entre un mensaje y el siguiente, para que se sienta más natural (0 = sin pausa)
   ANTHROPIC_API_KEY = "", // clave de la API de Claude; si está vacía, el bot responde solo con reglas
   ANTHROPIC_MODEL = "claude-haiku-5-5",
-  PLANTILLA_SEGUIMIENTO = "", // nombre de la plantilla aprobada por Meta para los seguimientos (vacío = no hay seguimientos)
-  PLANTILLA_IDIOMA = "es", // idioma con el que se creó la plantilla en Meta
   DATOS_DIR = path.join(__dirname, "datos"), // carpeta de las conversaciones; en Coolify debe ser un volumen persistente
 } = process.env;
 
@@ -757,6 +755,7 @@ async function enviarTexto(para, texto) {
     }),
   });
   if (!res.ok) console.error("Error al enviar:", res.status, await res.text());
+  return res.ok;
 }
 
 // ---------- Conversaciones guardadas en disco ----------
@@ -785,12 +784,12 @@ function guardarSesiones() {
 }
 
 // ---------- Seguimientos ----------
-// Solo a clientes con producto que no terminaron el pedido. Máximo 2: el primero a partir de 24 horas
-// del último mensaje del cliente, el segundo en la otra jornada, y nada después de 48 horas.
-// Escribe de 9:00 a 12:00 (mañana) y de 14:00 a 19:30 (tarde), hora de Ecuador.
-// Después de 24 horas WhatsApp solo deja enviar plantillas aprobadas por Meta: por eso se usa PLANTILLA_SEGUIMIENTO.
-const SEGUIMIENTO_PRIMERO_MS = 24 * 60 * 60 * 1000;
-const SEGUIMIENTO_LIMITE_MS = 48 * 60 * 60 * 1000;
+// Solo a clientes con producto que no terminaron el pedido. Se escriben dentro de las 24 horas del último
+// mensaje del cliente (así WhatsApp permite texto libre, sin plantilla) y solo el mismo día.
+// Máximo 2: el primero al menos 2 horas después del último mensaje, el segundo en la otra jornada.
+// Jornadas (hora de Ecuador): mañana de 9:00 a 12:00 y tarde de 14:00 a 19:30.
+const SEGUIMIENTO_VENTANA_MS = 24 * 60 * 60 * 1000;
+const SEGUIMIENTO_ESPERA_MS = 2 * 60 * 60 * 1000;
 const MAX_SEGUIMIENTOS = 2;
 
 // "M" (mañana), "T" (tarde) o null si no es hora de escribir
@@ -809,26 +808,22 @@ function jornadaActual(ahora) {
   return null;
 }
 
-async function enviarPlantilla(para) {
-  const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${WHATSAPP_TOKEN}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to: para,
-      type: "template",
-      template: { name: PLANTILLA_SEGUIMIENTO, language: { code: PLANTILLA_IDIOMA } },
-    }),
-  });
-  if (!res.ok) console.error("Error al enviar plantilla:", res.status, await res.text());
-  return res.ok;
+// Día del calendario en Ecuador (AAAA-MM-DD), para saber si el seguimiento cae el mismo día
+function diaEcuador(ms) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Guayaquil",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(ms));
 }
 
-let avisoSinPlantilla = false;
+function textoSeguimiento(s) {
+  return s.estado === "formulario"
+    ? "Hola 😊 Te escribo para ver si todavía quieres el kit para la lluvia. Solo me faltan tus datos para dejarte el pedido listo."
+    : "Hola 😊 ¿Sigues interesado en el kit para la lluvia? Si quieres, dime tu talla y tu ciudad y te dejo el pedido listo.";
+}
+
 async function ejecutarSeguimientos(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
     if (!s.ultimoMensaje || !s.producto) continue;
@@ -836,17 +831,13 @@ async function ejecutarSeguimientos(ahora = Date.now()) {
     const enviados = s.seguimientos || 0;
     if (enviados >= MAX_SEGUIMIENTOS) continue;
     const desde = ahora - s.ultimoMensaje;
-    if (desde > SEGUIMIENTO_LIMITE_MS) continue; // pasadas 48 horas se termina el seguimiento
-    if (enviados === 0 && desde < SEGUIMIENTO_PRIMERO_MS) continue;
+    if (desde > SEGUIMIENTO_VENTANA_MS) continue; // se cerró la ventana de 24 horas
+    if (diaEcuador(ahora) !== diaEcuador(s.ultimoMensaje)) continue; // solo el mismo día
+    if (enviados === 0 && desde < SEGUIMIENTO_ESPERA_MS) continue;
     const jornada = jornadaActual(ahora);
     if (!jornada) continue; // de noche no se escribe
     if (enviados === 1 && jornada === s.jornadaSeguimiento) continue; // el segundo va en la otra jornada
-    if (!PLANTILLA_SEGUIMIENTO) {
-      if (!avisoSinPlantilla) console.error("SEGUIMIENTO_SIN_PLANTILLA: falta la variable PLANTILLA_SEGUIMIENTO");
-      avisoSinPlantilla = true;
-      continue;
-    }
-    if (!(await enviarPlantilla(cliente))) continue;
+    if (!(await enviarTexto(cliente, textoSeguimiento(s)))) continue;
     s.seguimientos = enviados + 1;
     s.jornadaSeguimiento = jornada;
     s.ultimoSeguimiento = ahora;
