@@ -209,7 +209,7 @@ async function responder(cliente, texto, referral) {
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
-      return producto.respuestas.saludo;
+      return respuestaSaludo(producto);
     }
     return respuestaPara(texto);
   }
@@ -318,6 +318,7 @@ function firmaValida(req) {
 
 // Los videos de los productos se sirven desde esta ruta; WhatsApp los descarga desde la URL pública
 app.use("/videos", express.static(path.join(__dirname, "productos", "videos")));
+app.use("/fotos", express.static(path.join(__dirname, "productos", "fotos")));
 
 app.post("/webhook", (req, res) => {
   if (!req.rawBody || !firmaValida(req)) return res.sendStatus(401);
@@ -339,7 +340,9 @@ async function procesar(body) {
           mensaje.type === "text" ? await responder(cliente, mensaje.text.body, mensaje.referral) : TEXTOS.soloTexto;
         const pausa = pausaAleatoria();
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
-        const { texto, videos } = typeof respuesta === "string" ? { texto: respuesta, videos: [] } : respuesta;
+        const { texto, videos = [], fotos = [] } =
+          typeof respuesta === "string" ? { texto: respuesta, videos: [], fotos: [] } : respuesta;
+        for (const foto of fotos) await enviarFoto(cliente, foto); // las fotos van antes del texto, para que la pregunta quede al final
         await enviarTexto(cliente, texto);
         for (const video of videos) await enviarVideo(cliente, video);
       }
@@ -374,6 +377,35 @@ function respuestaVideo(producto) {
   });
   if (!videos.length) return producto.respuestas.video_no_disponible;
   return { texto: producto.respuestas.video, videos };
+}
+
+// Bienvenida: el texto del producto y las fotos que existan en la carpeta productos/fotos
+function respuestaSaludo(producto) {
+  const fotos = (producto.fotos || []).filter((f) => {
+    const existe = fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo));
+    if (!existe) console.error("FOTO_NO_ENCONTRADA", f.archivo);
+    return existe;
+  });
+  if (!fotos.length) return producto.respuestas.saludo;
+  return { texto: producto.respuestas.saludo, fotos };
+}
+
+async function enviarFoto(para, foto) {
+  const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${WHATSAPP_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: para,
+      type: "image",
+      image: { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}` },
+    }),
+  });
+  if (!res.ok) console.error("Error al enviar foto:", res.status, await res.text());
 }
 
 async function enviarVideo(para, video) {
