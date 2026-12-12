@@ -119,7 +119,7 @@ function intencion(tn) {
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
 const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
-const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar)\b/;
+const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar)\b/;
 
 // Dentro del formulario, cada dos preguntas el bot vuelve a pedir los datos para cerrar la venta
 const PREGUNTAS_PARA_CIERRE = 2;
@@ -152,10 +152,11 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   const provincia = PROVINCIAS.test(t) || /provincia/.test(t);
   const marcas = (t.match(/\b(calle|av|avenida|pasaje|via|callejon|barrio|sector|bulevar)\b/g) || []).length;
   const conector = /\s(y|e|entre|esquina|con)\s|\/|&/.test(t);
-  const calles = marcas >= 2 || (marcas >= 1 && conector);
+  // Calles: "calle X y calle Y", "Av. X y Y" o solo los nombres: "Luxemburgo y Portugal"
+  const calles = marcas >= 2 || (marcas >= 1 && conector) || (conector && /[a-zñ]{4,}\s(y|e)\s[a-zñ]{4,}/.test(t));
   const numero = /\d/.test(sinTelefono);
   // Descripción del domicilio: número de casa, color de la casa o un local cercano
-  const descripcion = numero || /color|blanc|roja|azul|verde|amarill|negr|gris|cafe|naranj|rosad|celeste|porton|edificio|departamento|depto|piso|local|casa/.test(t);
+  const descripcion = numero || /color|blanc|roja|azul|verde|amarill|negr|gris|cafe|naranj|rosad|celeste|porton|edificio|departamento|depto|piso|local|casa|marron|beige|crema|plomo|morad|dorad/.test(t);
   const referencia =
     /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro/.test(t);
   const tallaM = t.match(/\b(xxxl|xxl|xl|l)\b/);
@@ -186,7 +187,7 @@ const PEDIR = {
   ciudad: "tu ciudad",
   provincia: "tu provincia",
   agencia: "la agencia donde lo retiras",
-  calles: 'la calle principal y la calle secundaria (con "frente a" o "al lado de" no alcanza para la entrega)',
+  calles: "la calle principal y la calle secundaria (por ejemplo: Luxemburgo y Portugal)",
   numero: "la descripción de tu domicilio (número de casa, color o un local cercano)",
   referencia: "la referencia del domicilio (un lugar cercano para encontrarte)",
   talla: "la talla",
@@ -215,7 +216,7 @@ function resumen(s, producto) {
     `Precio: $${producto.precio.toFixed(2)}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
     `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
-    "¿Confirmas el pedido? Responde sí 😊",
+    "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊",
   ].join("\n");
 }
 
@@ -304,6 +305,19 @@ const esSocial = (tn) =>
   /^(j[aeiou]){2,}$/.test(tn) ||
   /^[^a-z0-9]+$/.test(tn);
 
+// "Este WhatsApp" o "mismo número": el número desde el que escribe el cliente es su teléfono de contacto
+const DICE_MI_NUMERO = /\b(este|mismo|ese)\s+(mismo\s+)?(whatsapp|wasap|wa|numero|número|celular|cel|telefono|teléfono)\b/i;
+function numeroDeQuienEscribe(cliente) {
+  const d = String(cliente).replace(/\D/g, "");
+  return /^593\d{9}$/.test(d) ? `0${d.slice(3)}` : d;
+}
+const reemplazarNumero = (texto, cliente) =>
+  DICE_MI_NUMERO.test(texto) ? texto.replace(DICE_MI_NUMERO, numeroDeQuienEscribe(cliente)) : texto;
+
+// Emojis que cuentan como "sí" cuando el cliente reacciona al resumen del pedido
+const POSITIVOS = ["👍", "👌", "✅", "✔", "😊", "🙌", "🙏", "❤", "🔥", "💯", "👏", "😍", "🥰", "😃", "😄", "😀", "😁", "🤝", "🆗", "💪", "🎉", "☺"];
+const esPositivo = (emoji) => POSITIVOS.some((e) => String(emoji || "").trim().startsWith(e));
+
 // Un mensaje que trae datos del pedido (nombre, WhatsApp, dirección) y no es una pregunta
 const esDatoSuelto = (texto) => {
   if (/[?¿]/.test(texto)) return false;
@@ -342,6 +356,10 @@ function mensajesParaIA(historial) {
 
 const dato = (etiqueta, valor) => (valor ? `- ${etiqueta}: ${valor}` : "");
 
+// Dentro del formulario la IA solo responde dudas: los datos los pide el sistema, no la IA
+const ETAPA_FORMULARIO =
+  "Etapa: el cliente está enviando sus datos de envío en mensajes sueltos. Responde solo su duda o reacciona en una frase corta. No pidas datos, no hagas preguntas y no repitas la lista: el sistema se encarga de eso.";
+
 // Qué debe hacer la IA según la etapa en que está el cliente
 function etapaIA(s) {
   const r = s.producto.respuestas;
@@ -358,7 +376,7 @@ function etapaIA(s) {
   return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va al final de la respuesta.`;
 }
 
-function promptIA(s) {
+function promptIA(s, modo = "venta") {
   const reglas = [
     "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
     "Tu objetivo: reaccionar a lo que escribe el cliente, resolver su duda y llevarlo a hacer su pedido.",
@@ -404,14 +422,14 @@ function promptIA(s) {
     dato("Colores", r.colores),
     "",
     `Lo que ya sabemos del cliente: ${conocido}.`,
-    etapaIA(s),
+    modo === "formulario" ? ETAPA_FORMULARIO : etapaIA(s),
   ]
     .filter((linea) => linea !== "")
     .join("\n");
 }
 
 // Pide la respuesta a la IA de Claude. Devuelve null si no hay clave o si falla: entonces se usa la respuesta de reglas.
-async function respuestaIA(s) {
+async function respuestaIA(s, modo = "venta") {
   if (!ANTHROPIC_API_KEY) return null;
   const messages = mensajesParaIA(s.historial);
   if (!messages.length) return null;
@@ -425,7 +443,7 @@ async function respuestaIA(s) {
         "x-api-key": ANTHROPIC_API_KEY,
         "anthropic-version": "2023-06-01",
       },
-      body: JSON.stringify({ model: ANTHROPIC_MODEL, max_tokens: 500, system: promptIA(s), messages }),
+      body: JSON.stringify({ model: ANTHROPIC_MODEL, max_tokens: 500, system: promptIA(s, modo), messages }),
       signal: controlador.signal,
     });
     if (!res.ok) {
@@ -464,6 +482,7 @@ function leerRespuestaIA(texto) {
 // "referral" llega solo en el primer mensaje de un clic en un anuncio de WhatsApp.
 async function responder(cliente, texto, referral) {
   const s = sesionDe(cliente);
+  texto = reemplazarNumero(texto, cliente); // "este WhatsApp" pasa a ser el número real
   const tn = norm(texto).trim();
 
   if (["menu", "inicio"].includes(tn)) {
@@ -502,7 +521,7 @@ async function responder(cliente, texto, referral) {
   }
 
   if (s.estado === "confirmacion") {
-    if (/^(si|confirmo|ok|dale|listo|correcto|asi es)\b/.test(tn)) {
+    if (/^(si|confirmo|ok|dale|listo|correcto|asi es)\b/.test(tn) || esPositivo(texto)) {
       s.estado = "pedido_recibido";
       const pedido = {
         cliente,
@@ -517,7 +536,7 @@ async function responder(cliente, texto, referral) {
       return "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.";
     }
     if (esSocial(tn)) {
-      const ia = await respuestaIA(s);
+      const ia = await respuestaIA(s, "formulario");
       if (ia) return ia;
     }
     s.estado = "formulario"; // el cliente cambió algún dato: se vuelve a revisar
@@ -553,7 +572,7 @@ async function responder(cliente, texto, referral) {
     }
 
     if (esSocial(tn)) {
-      const ia = await respuestaIA(s);
+      const ia = await respuestaIA(s, "formulario");
       if (ia) return ia;
     }
     // Un mensaje sin ningún dato (por ejemplo "se ven finos") no se guarda en el pedido: el bot
@@ -568,7 +587,10 @@ async function responder(cliente, texto, referral) {
     const aportaDato = !antes.length || pareceDato || PISTA_DATO.test(tn) || quitados.some((x) => x !== "nombre" || nombreClaro);
     if (!aportaDato) {
       s.textoFormulario = textoAntes;
-      return (await respuestaIA(s)) || mensajePedirDatos(faltan);
+      // Si pregunta algo, la IA responde sin pedir datos. Lo demás no se contesta: el recordatorio dice qué falta
+      if (/[?¿]/.test(texto)) return (await respuestaIA(s, "formulario")) || null;
+      s.pendienteRecordatorio = true;
+      return null;
     }
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
@@ -680,8 +702,12 @@ async function procesar(body) {
         sesion.jornadaSeguimiento = null;
         // Para comprobar el ID del anuncio: si el cliente llegó desde un anuncio, aquí aparece el referral
         if (mensaje.referral) console.log("REFERRAL", cliente, JSON.stringify(mensaje.referral));
-        const respuesta =
-          mensaje.type === "text" ? await responder(cliente, mensaje.text.body, mensaje.referral) : TEXTOS.soloTexto;
+        // Una reacción con emoji positivo al resumen cuenta como "ok". El resto de reacciones no se contestan
+        let respuesta;
+        if (mensaje.type === "text") respuesta = await responder(cliente, mensaje.text.body, mensaje.referral);
+        else if (mensaje.type === "reaction")
+          respuesta = esPositivo(mensaje.reaction?.emoji) && sesion.estado === "confirmacion" ? await responder(cliente, "ok") : null;
+        else respuesta = TEXTOS.soloTexto;
         if (respuesta === null) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
