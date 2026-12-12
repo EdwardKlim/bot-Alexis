@@ -19,6 +19,9 @@ const {
   PAUSA_MENSAJES_MS = "1500", // pausa entre un mensaje y el siguiente, para que se sienta más natural (0 = sin pausa)
   ANTHROPIC_API_KEY = "", // clave de la API de Claude; si está vacía, el bot responde solo con reglas
   ANTHROPIC_MODEL = "claude-haiku-5-5",
+  PLANTILLA_SEGUIMIENTO = "", // nombre de la plantilla aprobada por Meta para los seguimientos (vacío = no hay seguimientos)
+  PLANTILLA_IDIOMA = "es", // idioma con el que se creó la plantilla en Meta
+  DATOS_DIR = path.join(__dirname, "datos"), // carpeta de las conversaciones; en Coolify debe ser un volumen persistente
 } = process.env;
 
 for (const [nombre, valor] of Object.entries({ WHATSAPP_TOKEN, PHONE_NUMBER_ID, VERIFY_TOKEN, APP_SECRET })) {
@@ -83,6 +86,11 @@ function sesionDe(cliente) {
       intentos: 0,
       textoFormulario: "",
       historial: [], // últimos mensajes del cliente y del bot, para que la IA responda con contexto
+      preguntasSinCierre: 0, // preguntas respondidas dentro del formulario desde el último cierre
+      ultimoMensaje: null, // última vez que escribió el cliente (en ms)
+      seguimientos: 0, // seguimientos enviados desde el último mensaje del cliente (máximo 2)
+      ultimoSeguimiento: null,
+      jornadaSeguimiento: null, // "M" o "T": jornada del último seguimiento
     });
   }
   return sesiones.get(cliente);
@@ -113,6 +121,10 @@ function intencion(tn) {
 const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar)\b/;
+
+// Dentro del formulario, cada dos preguntas el bot vuelve a pedir los datos para cerrar la venta
+const PREGUNTAS_PARA_CIERRE = 2;
+const TEXTO_CIERRE_FORMULARIO = "Si te sirve, te dejo el pedido listo 😊 ¿Me ayudas con tus datos?";
 
 const CIUDADES =
   /tungurahua|pelileo|ambato|pichincha|quito|guayas|guayaquil|azuay|cuenca|manabi|manta|portoviejo|el oro|machala|santo domingo|loja|imbabura|ibarra|cotopaxi|latacunga|chimborazo|riobamba|los rios|babahoyo|esmeraldas|santa elena|orellana|sucumbios|napo|pastaza|morona|zamora|galapagos|carchi|canar|bolivar|duran|milagro|daule|samborondon|la libertad|sangolqui|tena|puyo|tulcan/;
@@ -241,6 +253,7 @@ const titulo = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
 // Pide el formulario. Si ya hay talla y ciudad, no vuelve a pedirlas.
 function pedirFormulario(s, r) {
+  s.preguntasSinCierre = 0; // al pedir el formulario se reinicia la cuenta de preguntas
   const listo = Boolean(s.talla && s.ciudad);
   if (s.retiro) return listo && r.formulario_retiro_listo ? r.formulario_retiro_listo : r.formulario_retiro;
   return listo && r.formulario_listo ? r.formulario_listo : r.formulario;
@@ -488,7 +501,12 @@ async function responder(cliente, texto, referral) {
     const intent = intencion(tn);
     const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || texto.length > 60;
     if (intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato) {
-      return intent === "video" ? respuestaVideo(producto) : r[intent];
+      const respuesta = intent === "video" ? respuestaVideo(producto) : r[intent];
+      s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
+      if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return respuesta;
+      // Después de varias preguntas el bot no se queda solo respondiendo: vuelve a pedir los datos para cerrar
+      const base = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+      return { ...base, texto: [...[base.texto].flat(), TEXTO_CIERRE_FORMULARIO, pedirFormulario(s, r)] };
     }
 
     if (esSocial(tn)) {
@@ -510,6 +528,7 @@ async function responder(cliente, texto, referral) {
       return (await respuestaIA(s)) || mensajePedirDatos(faltan);
     }
     if (talla) s.talla = talla;
+    s.preguntasSinCierre = 0;
     if (faltan.length) {
       s.intentos += 1;
       if (s.intentos >= 3) {
@@ -612,11 +631,18 @@ async function procesar(body) {
       if (valor.metadata?.phone_number_id !== PHONE_NUMBER_ID) continue;
       for (const mensaje of valor.messages || []) {
         const cliente = mensaje.from;
+        // Cualquier mensaje del cliente reinicia el plazo de seguimiento
+        const sesion = sesionDe(cliente);
+        sesion.ultimoMensaje = Date.now();
+        sesion.seguimientos = 0;
+        sesion.ultimoSeguimiento = null;
+        sesion.jornadaSeguimiento = null;
         // Para comprobar el ID del anuncio: si el cliente llegó desde un anuncio, aquí aparece el referral
         if (mensaje.referral) console.log("REFERRAL", cliente, JSON.stringify(mensaje.referral));
         const respuesta =
           mensaje.type === "text" ? await responder(cliente, mensaje.text.body, mensaje.referral) : TEXTOS.soloTexto;
         if (mensaje.type === "text") registrarRespuesta(cliente, respuesta);
+        guardarSesiones();
         const pausa = pausaAleatoria();
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
         // Orden: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
@@ -732,5 +758,107 @@ async function enviarTexto(para, texto) {
   });
   if (!res.ok) console.error("Error al enviar:", res.status, await res.text());
 }
+
+// ---------- Conversaciones guardadas en disco ----------
+// Así no se pierden al reiniciar o redesplegar: los seguimientos dependen de la fecha del último mensaje
+const ARCHIVO_SESIONES = path.join(DATOS_DIR, "sesiones.json");
+
+function cargarSesiones() {
+  try {
+    const datos = JSON.parse(fs.readFileSync(ARCHIVO_SESIONES, "utf8"));
+    for (const [cliente, s] of Object.entries(datos)) sesiones.set(cliente, s);
+    console.log("SESIONES_CARGADAS", sesiones.size);
+  } catch (err) {
+    if (err.code !== "ENOENT") console.error("No se pudieron leer las conversaciones:", err.message);
+  }
+}
+
+function guardarSesiones() {
+  try {
+    fs.mkdirSync(DATOS_DIR, { recursive: true });
+    const temporal = `${ARCHIVO_SESIONES}.tmp`;
+    fs.writeFileSync(temporal, JSON.stringify(Object.fromEntries(sesiones)));
+    fs.renameSync(temporal, ARCHIVO_SESIONES);
+  } catch (err) {
+    console.error("No se pudieron guardar las conversaciones:", err.message);
+  }
+}
+
+// ---------- Seguimientos ----------
+// Solo a clientes con producto que no terminaron el pedido. Máximo 2: el primero a partir de 24 horas
+// del último mensaje del cliente, el segundo en la otra jornada, y nada después de 48 horas.
+// Escribe de 9:00 a 12:00 (mañana) y de 14:00 a 19:30 (tarde), hora de Ecuador.
+// Después de 24 horas WhatsApp solo deja enviar plantillas aprobadas por Meta: por eso se usa PLANTILLA_SEGUIMIENTO.
+const SEGUIMIENTO_PRIMERO_MS = 24 * 60 * 60 * 1000;
+const SEGUIMIENTO_LIMITE_MS = 48 * 60 * 60 * 1000;
+const MAX_SEGUIMIENTOS = 2;
+
+// "M" (mañana), "T" (tarde) o null si no es hora de escribir
+function jornadaActual(ahora) {
+  const partes = new Intl.DateTimeFormat("es-EC", {
+    timeZone: "America/Guayaquil",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ahora));
+  const hora = Number(partes.find((p) => p.type === "hour").value);
+  const minuto = Number(partes.find((p) => p.type === "minute").value);
+  const minutos = hora * 60 + minuto;
+  if (minutos >= 9 * 60 && minutos < 12 * 60) return "M";
+  if (minutos >= 14 * 60 && minutos < 19 * 60 + 30) return "T";
+  return null;
+}
+
+async function enviarPlantilla(para) {
+  const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${WHATSAPP_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: para,
+      type: "template",
+      template: { name: PLANTILLA_SEGUIMIENTO, language: { code: PLANTILLA_IDIOMA } },
+    }),
+  });
+  if (!res.ok) console.error("Error al enviar plantilla:", res.status, await res.text());
+  return res.ok;
+}
+
+let avisoSinPlantilla = false;
+async function ejecutarSeguimientos(ahora = Date.now()) {
+  for (const [cliente, s] of sesiones) {
+    if (!s.ultimoMensaje || !s.producto) continue;
+    if (["pedido_recibido", "humano"].includes(s.estado)) continue;
+    const enviados = s.seguimientos || 0;
+    if (enviados >= MAX_SEGUIMIENTOS) continue;
+    const desde = ahora - s.ultimoMensaje;
+    if (desde > SEGUIMIENTO_LIMITE_MS) continue; // pasadas 48 horas se termina el seguimiento
+    if (enviados === 0 && desde < SEGUIMIENTO_PRIMERO_MS) continue;
+    const jornada = jornadaActual(ahora);
+    if (!jornada) continue; // de noche no se escribe
+    if (enviados === 1 && jornada === s.jornadaSeguimiento) continue; // el segundo va en la otra jornada
+    if (!PLANTILLA_SEGUIMIENTO) {
+      if (!avisoSinPlantilla) console.error("SEGUIMIENTO_SIN_PLANTILLA: falta la variable PLANTILLA_SEGUIMIENTO");
+      avisoSinPlantilla = true;
+      continue;
+    }
+    if (!(await enviarPlantilla(cliente))) continue;
+    s.seguimientos = enviados + 1;
+    s.jornadaSeguimiento = jornada;
+    s.ultimoSeguimiento = ahora;
+    console.log("SEGUIMIENTO", cliente, s.seguimientos, jornada);
+  }
+  guardarSesiones();
+}
+
+cargarSesiones();
+setInterval(
+  () => ejecutarSeguimientos().catch((err) => console.error("Error en seguimientos:", err)),
+  Number(process.env.SEGUIMIENTO_INTERVALO_MS) || 5 * 60 * 1000
+);
 
 app.listen(PORT, () => console.log(`Bot escuchando en el puerto ${PORT}`));
