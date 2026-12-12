@@ -17,6 +17,8 @@ const {
   PEDIDOS_TOKEN = "", // clave que debe coincidir con la del script
   PUBLIC_BASE_URL = "https://bot.alexisarakne.com", // dirección pública donde WhatsApp descarga los videos
   PAUSA_MENSAJES_MS = "1500", // pausa entre un mensaje y el siguiente, para que se sienta más natural (0 = sin pausa)
+  ANTHROPIC_API_KEY = "", // clave de la API de Claude; si está vacía, el bot responde solo con reglas
+  ANTHROPIC_MODEL = "claude-haiku-5-5",
 } = process.env;
 
 for (const [nombre, valor] of Object.entries({ WHATSAPP_TOKEN, PHONE_NUMBER_ID, VERIFY_TOKEN, APP_SECRET })) {
@@ -80,6 +82,7 @@ function sesionDe(cliente) {
       ciudad: null,
       intentos: 0,
       textoFormulario: "",
+      historial: [], // últimos mensajes del cliente y del bot, para que la IA responda con contexto
     });
   }
   return sesiones.get(cliente);
@@ -256,6 +259,160 @@ function responderCierre({ talla, ciudad }, s, producto) {
   return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre: r.cierre_talla };
 }
 
+// ----- RESPUESTAS CON IA: para cualquier mensaje que las reglas no cubren -----
+// Si ANTHROPIC_API_KEY está vacía, el bot sigue funcionando solo con reglas.
+
+// Reacciones que no traen datos del pedido: "gracias", "ok", "jajaja", solo emojis.
+const esSocial = (tn) =>
+  /^(gracias|muchas gracias|ok|okey|okay|ya|perfecto|genial|excelente|bien|bueno|vale|chevere|buenos dias|buenas tardes|buenas noches)$/.test(
+    tn.replace(/[!.¡?\s]+$/g, "").trim()
+  ) ||
+  /^(j[aeiou]){2,}$/.test(tn) ||
+  /^[^a-z0-9]+$/.test(tn);
+
+function agregarHistorial(s, rol, texto) {
+  s.historial.push({ rol, texto });
+  if (s.historial.length > 12) s.historial.splice(0, s.historial.length - 12);
+}
+
+// Guarda en el historial lo que el bot envió, para que la IA sepa qué ya se dijo
+function registrarRespuesta(cliente, respuesta) {
+  const s = sesionDe(cliente);
+  const bloques = typeof respuesta === "string" ? [respuesta] : [...[respuesta.texto].flat(), respuesta.cierre];
+  const texto = bloques.filter(Boolean).join("\n");
+  if (texto) agregarHistorial(s, "assistant", texto);
+}
+
+// Convierte el historial en mensajes para la API: alterna cliente y bot, y empieza con el cliente
+function mensajesParaIA(historial) {
+  const salida = [];
+  for (const { rol, texto } of historial) {
+    const ultimo = salida[salida.length - 1];
+    if (ultimo && ultimo.role === rol) ultimo.content += `\n${texto}`;
+    else salida.push({ role: rol, content: texto });
+  }
+  while (salida.length && salida[0].role !== "user") salida.shift();
+  return salida;
+}
+
+const dato = (etiqueta, valor) => (valor ? `- ${etiqueta}: ${valor}` : "");
+
+// Qué debe hacer la IA según la etapa en que está el cliente
+function etapaIA(s) {
+  const r = s.producto.respuestas;
+  if (s.estado === "formulario") {
+    return `Etapa: el cliente está enviando sus datos de envío. Si todavía faltan, pídelos sin repetir lo que ya dio. Lista de datos: ${s.retiro ? r.formulario_retiro : r.formulario}`;
+  }
+  if (s.estado === "confirmacion") {
+    return "Etapa: el pedido ya está en resumen y espera que el cliente responda sí para confirmarlo. Si no ha respondido eso, recuérdale que responda sí.";
+  }
+  if (s.estado === "pedido_recibido") {
+    return "Etapa: el pedido ya quedó registrado. No pidas talla ni datos. Responde lo que pregunte y dile que le escribirán para coordinar el despacho.";
+  }
+  const faltan = [!s.talla && "la talla", !s.ciudad && "la ciudad"].filter(Boolean).join(" y ");
+  return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va en el segundo mensaje.`;
+}
+
+function promptIA(s) {
+  const reglas = [
+    "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
+    "Tu objetivo: reaccionar a lo que escribe el cliente, resolver su duda y llevarlo a hacer su pedido.",
+    "Reglas:",
+    "- Habla en español neutro de Ecuador, de tú. Mensajes cortos, como una persona escribiendo por WhatsApp.",
+    "- Reacciona primero a lo que dijo el cliente: si da las gracias, respóndele; si duda, aclara; si pone una objeción, responde con un beneficio real del producto.",
+    "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas ni precios. Si falta un dato, di que el equipo lo confirma en breve.",
+    "- Máximo un emoji por oración y pocos en total.",
+    "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
+    "- Nunca pidas tarjetas, claves ni datos bancarios.",
+    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["reacción y respuesta", "pregunta para el pedido"]}. Máximo 2 mensajes.',
+  ];
+  if (!s.producto) {
+    const catalogo = Object.values(PRODUCTOS)
+      .map((p) => `- ${p.nombre}: $${p.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir`)
+      .join("\n");
+    return [
+      ...reglas,
+      "",
+      "Todavía no sabemos qué producto le interesa al cliente. Productos disponibles:",
+      catalogo,
+      "Responde su mensaje y pregúntale qué producto busca.",
+    ].join("\n");
+  }
+  const p = s.producto;
+  const r = p.respuestas;
+  const conocido = [s.talla && `talla ${s.talla}`, s.ciudad && `ciudad ${s.ciudad}`].filter(Boolean).join(", ") || "nada todavía";
+  return [
+    ...reglas,
+    "",
+    `Producto: ${p.nombre}. Precio $${p.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir. Colores: ${p.colores.join(", ")}.`,
+    "Datos del producto:",
+    dato("Descripción", r.saludo),
+    dato("Envío", r.envio),
+    dato("Retiro en agencia", r.retiro),
+    dato("Garantía", r.garantia),
+    dato("Ubicación", r.ubicacion),
+    dato("Material", r.material),
+    dato("Tallas", r.talla),
+    dato("Medidas", r.medidas),
+    dato("Colores", r.colores),
+    "",
+    `Lo que ya sabemos del cliente: ${conocido}.`,
+    etapaIA(s),
+  ]
+    .filter((linea) => linea !== "")
+    .join("\n");
+}
+
+// Pide la respuesta a la IA de Claude. Devuelve null si no hay clave o si falla: entonces se usa la respuesta de reglas.
+async function respuestaIA(s) {
+  if (!ANTHROPIC_API_KEY) return null;
+  const messages = mensajesParaIA(s.historial);
+  if (!messages.length) return null;
+  const controlador = new AbortController();
+  const tiempo = setTimeout(() => controlador.abort(), 20000);
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({ model: ANTHROPIC_MODEL, max_tokens: 500, system: promptIA(s), messages }),
+      signal: controlador.signal,
+    });
+    if (!res.ok) {
+      console.error("IA_ERROR", res.status);
+      return null;
+    }
+    const datos = await res.json();
+    const texto = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    return leerRespuestaIA(texto);
+  } catch (err) {
+    console.error("IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    return null;
+  } finally {
+    clearTimeout(tiempo);
+  }
+}
+
+// La IA responde en JSON: {"mensajes": [...]}. Si no lo hace bien, no se envía nada de la IA.
+function leerRespuestaIA(texto) {
+  const inicio = texto.indexOf("{");
+  const fin = texto.lastIndexOf("}");
+  if (inicio < 0 || fin < inicio) return null;
+  try {
+    const { mensajes } = JSON.parse(texto.slice(inicio, fin + 1));
+    const lista = (Array.isArray(mensajes) ? mensajes : [])
+      .map((m) => String(m).trim())
+      .filter(Boolean)
+      .slice(0, 2);
+    return lista.length ? { texto: lista } : null;
+  } catch {
+    return null;
+  }
+}
+
 // Devuelve la respuesta para un mensaje de texto de un cliente.
 // "referral" llega solo en el primer mensaje de un clic en un anuncio de WhatsApp.
 async function responder(cliente, texto, referral) {
@@ -266,6 +423,7 @@ async function responder(cliente, texto, referral) {
     sesiones.delete(cliente);
     return TEXTOS.menu;
   }
+  agregarHistorial(s, "user", texto);
   if (!s.producto) {
     // Orden: 1) ID del anuncio de origen, 2) código KIT-01, 3) palabras del mensaje predefinido
     const porAnuncio = referral?.source_id
@@ -280,6 +438,11 @@ async function responder(cliente, texto, referral) {
       s.estado = "producto";
       return respuestaSaludo(producto, s);
     }
+    const opcionFija = ["1", "2", "3", "4", "hola", "menu", "menú", "inicio", "buenas"].includes(texto.trim().toLowerCase());
+    if (!opcionFija) {
+      const ia = await respuestaIA(s);
+      if (ia) return ia;
+    }
     return respuestaPara(texto);
   }
 
@@ -287,7 +450,9 @@ async function responder(cliente, texto, referral) {
   const r = producto.respuestas;
 
   if (s.estado === "humano") return "Ya avisé al equipo. Te responden en breve 😊";
-  if (s.estado === "pedido_recibido") return "Ya recibimos tu pedido 😊. Si necesitas algo más, escríbeme aquí.";
+  if (s.estado === "pedido_recibido") {
+    return (await respuestaIA(s)) || "Ya recibimos tu pedido 😊. Si necesitas algo más, escríbeme aquí.";
+  }
 
   if (s.estado === "confirmacion") {
     if (/^(si|confirmo|ok|dale|listo|correcto|asi es)\b/.test(tn)) {
@@ -304,6 +469,10 @@ async function responder(cliente, texto, referral) {
       guardarPedido(pedido); // no se espera: la respuesta al cliente no depende de la hoja
       return "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.";
     }
+    if (esSocial(tn)) {
+      const ia = await respuestaIA(s);
+      if (ia) return ia;
+    }
     s.estado = "formulario"; // el cliente cambió algún dato: se vuelve a revisar
   }
 
@@ -314,6 +483,10 @@ async function responder(cliente, texto, referral) {
       return intent === "video" ? respuestaVideo(producto) : r[intent];
     }
 
+    if (esSocial(tn)) {
+      const ia = await respuestaIA(s);
+      if (ia) return ia;
+    }
     s.textoFormulario += `\n${texto}`;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
     if (talla) s.talla = talla;
@@ -358,6 +531,8 @@ async function responder(cliente, texto, referral) {
   if (intent === "video") return conCierre(respuestaVideo(producto), s, producto);
   if (intent) return conCierre(r[intent], s, producto);
 
+  const ia = await respuestaIA(s);
+  if (ia) return ia;
   console.log("PREGUNTA SIN RESPUESTA:", cliente, texto);
   return conCierre(r.desconocida, s, producto);
 }
@@ -421,6 +596,7 @@ async function procesar(body) {
         if (mensaje.referral) console.log("REFERRAL", cliente, JSON.stringify(mensaje.referral));
         const respuesta =
           mensaje.type === "text" ? await responder(cliente, mensaje.text.body, mensaje.referral) : TEXTOS.soloTexto;
+        if (mensaje.type === "text") registrarRespuesta(cliente, respuesta);
         const pausa = pausaAleatoria();
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
         // Orden: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
