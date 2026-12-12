@@ -222,9 +222,16 @@ function resumen(s, producto) {
 // Cada respuesta de un producto termina con una pregunta que lleva al pedido: va en un mensaje aparte.
 // Pregunta solo lo que falta: si ya hay talla, pide la ciudad; si ya hay ciudad, pide la talla; si no, pide las dos.
 // Los productos deben tener "cierre_talla_ciudad", "cierre_talla" y "cierre_ciudad" en sus respuestas.
-function conCierre(resp, s, producto) {
+function conCierre(resp, s, producto, siempre = false) {
   const base = typeof resp === "string" ? { texto: resp } : resp;
   const r = producto.respuestas;
+  // La pregunta de talla y ciudad no se repite después de cada respuesta: vuelve cada dos preguntas.
+  // La bienvenida (siempre = true) sí la trae
+  if (!siempre) {
+    s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
+    if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return base;
+    s.preguntasSinCierre = 0;
+  }
   const cierre = s.talla ? r.cierre_ciudad : s.ciudad ? r.cierre_talla : r.cierre_talla_ciudad;
   return cierre ? { ...base, cierre } : base;
 }
@@ -297,6 +304,17 @@ const esSocial = (tn) =>
   /^(j[aeiou]){2,}$/.test(tn) ||
   /^[^a-z0-9]+$/.test(tn);
 
+// Un mensaje que trae datos del pedido (nombre, WhatsApp, dirección) y no es una pregunta
+const esDatoSuelto = (texto) => {
+  if (/[?¿]/.test(texto)) return false;
+  return (
+    /\d{7,}/.test(texto) ||
+    /:|\n/.test(texto) ||
+    /\b(calle|avenida|av|frente|esquina|casa|referencia|servientrega|gintracom|agencia)\b/i.test(texto) ||
+    /\b[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+\s+[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+/.test(texto)
+  );
+};
+
 function agregarHistorial(s, rol, texto) {
   s.historial.push({ rol, texto });
   if (s.historial.length > 12) s.historial.splice(0, s.historial.length - 12);
@@ -337,7 +355,7 @@ function etapaIA(s) {
     return "Etapa: el pedido ya quedó registrado. No pidas talla ni datos. Responde lo que pregunte y dile que le escribirán para coordinar el despacho.";
   }
   const faltan = [!s.talla && "la talla", !s.ciudad && "la ciudad"].filter(Boolean).join(" y ");
-  return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va en el segundo mensaje.`;
+  return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va al final de la respuesta.`;
 }
 
 function promptIA(s) {
@@ -351,7 +369,9 @@ function promptIA(s) {
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
-    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["reacción y respuesta", "pregunta para el pedido"]}. Máximo 2 mensajes.',
+    "- No saludes otra vez: el cliente ya recibió la bienvenida.",
+    "- Solo di que ya tienes un dato si aparece en 'Lo que ya sabemos'. No vuelvas a preguntar lo que el cliente ya contestó.",
+    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["respuesta corta que termina con una sola pregunta"]}. Un solo mensaje.',
   ];
   if (!s.producto) {
     const catalogo = Object.values(PRODUCTOS)
@@ -433,7 +453,7 @@ function leerRespuestaIA(texto) {
     const lista = (Array.isArray(mensajes) ? mensajes : [])
       .map((m) => String(m).trim())
       .filter(Boolean)
-      .slice(0, 2);
+      .slice(0, 1);
     return lista.length ? { texto: lista } : null;
   } catch {
     return null;
@@ -501,6 +521,23 @@ async function responder(cliente, texto, referral) {
       if (ia) return ia;
     }
     s.estado = "formulario"; // el cliente cambió algún dato: se vuelve a revisar
+  }
+
+  // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
+  // después el bot espera en silencio, como en el formulario
+  if (s.estado === "producto" && !leerCierre(tn) && esDatoSuelto(texto)) {
+    s.estado = "formulario";
+    s.textoFormulario = `\n${texto}`;
+    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+    if (talla) s.talla = talla;
+    s.preguntasSinCierre = 0;
+    if (faltan.length) {
+      s.pendienteRecordatorio = true;
+      return pedirFormulario(s, r);
+    }
+    s.pendienteRecordatorio = false;
+    s.estado = "confirmacion";
+    return resumen(s, producto);
   }
 
   if (s.estado === "formulario") {
@@ -707,7 +744,7 @@ function respuestaSaludo(producto, s) {
     if (!existe) console.error("FOTO_NO_ENCONTRADA", f.archivo);
     return existe;
   });
-  return conCierre({ texto: producto.respuestas.saludo, fotos }, s, producto);
+  return conCierre({ texto: producto.respuestas.saludo, fotos }, s, producto, true);
 }
 
 async function enviarFoto(para, foto) {
