@@ -297,7 +297,8 @@ async function responder(cliente, texto, referral) {
     return s.retiro ? r.formulario_retiro : r.formulario;
   }
 
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn)) return conCierre(r.saludo, s, producto);
+  // Un saludo repetido en la misma conversación vuelve a mandar la bienvenida completa, con las fotos
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn)) return respuestaSaludo(producto, s);
 
   const intent = intencion(tn);
   if (intent === "comprar") {
