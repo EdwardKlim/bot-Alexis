@@ -18,6 +18,7 @@
     "saludo": "¡Hola! 😊 Este es un traje impermeable de 2 piezas para protegerte de la lluvia. Es de material grueso y reforzado, y es 100% impermeable. Cuesta $27.90 con envío gratis y pagas en efectivo al recibir.",
     "cierre_talla_ciudad": "¿Qué talla necesitas y a qué ciudad te gustaría que te lo enviemos?",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
+    "cierre_talla": "¿Qué talla necesitas? 😊",
     "precio": "El traje cuesta $27.90 con envío gratis 💵. Pagas en efectivo al recibir.",
     "envio": "Llega en 2 a 3 días hábiles 🚚. Con las lluvias puede tardar un poco más.",
     "retiro": "Sí, puedes retirarlo en agencia 😊. Tienes máximo 3 días para hacerlo.",
@@ -30,6 +31,8 @@
     "talla": "Tenemos talla L, XL, XXL y XXXL. Te recomiendo una talla más para que te quede cómodo. Si usas M, te recomiendo XL.",
     "formulario": "¡Genial! 😊 Para registrar tu pedido necesito estos datos:\n1. Nombre y apellido\n2. WhatsApp\n3. Provincia y ciudad\n4. Calle principal y calle secundaria\n5. Número de casa y referencia\n6. Talla",
     "formulario_retiro": "¡Genial! 😊 Para registrar tu pedido necesito estos datos:\n1. Nombre y apellido\n2. WhatsApp\n3. Provincia y ciudad\n4. Agencia donde lo retiras\n5. Talla",
+    "formulario_listo": "Para registrar tu pedido necesito estos datos:\n1. Nombre y apellido\n2. WhatsApp\n3. Calle principal y calle secundaria\n4. Número de casa y referencia",
+    "formulario_retiro_listo": "Para registrar tu pedido necesito estos datos:\n1. Nombre y apellido\n2. WhatsApp\n3. Agencia donde lo retiras",
     "video": "Claro 😊 Te envío el video.",
     "video_no_disponible": "Ahorita no tengo el video a la mano 😊. Déjame confirmarlo con el equipo.",
     "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"

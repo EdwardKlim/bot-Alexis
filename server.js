@@ -77,6 +77,7 @@ function sesionDe(cliente) {
       estado: "inicio", // inicio | producto | formulario | confirmacion | pedido_recibido | humano
       retiro: false,
       talla: null,
+      ciudad: null,
       intentos: 0,
       textoFormulario: "",
     });
@@ -112,7 +113,8 @@ const CIUDADES =
   /tungurahua|pelileo|ambato|pichincha|quito|guayas|guayaquil|azuay|cuenca|manabi|manta|portoviejo|el oro|machala|santo domingo|loja|imbabura|ibarra|cotopaxi|latacunga|chimborazo|riobamba|los rios|babahoyo|esmeraldas|santa elena|orellana|sucumbios|napo|pastaza|morona|zamora|galapagos|carchi|canar|bolivar|duran|milagro|daule|samborondon|la libertad|sangolqui|tena|puyo|tulcan/;
 
 // Revisa que el formulario tenga todos los datos. Devuelve lo que falta.
-function revisarDatos(texto, esRetiro) {
+// "conocidos" son la talla y la ciudad que el cliente ya dio antes en el chat: no se vuelven a pedir.
+function revisarDatos(texto, esRetiro, conocidos = {}) {
   const t = norm(texto);
   const valores = texto
     .split(/\n|,|;/)
@@ -143,7 +145,7 @@ function revisarDatos(texto, esRetiro) {
   const faltan = [];
   if (!nombre) faltan.push("nombre");
   if (!telefono) faltan.push("telefono");
-  if (!ciudad) faltan.push("ciudad");
+  if (!ciudad && !conocidos.ciudad) faltan.push("ciudad");
   if (esRetiro) {
     if (!/agencia|servientrega|gintracom|oficina/.test(t)) faltan.push("agencia");
   } else {
@@ -151,7 +153,7 @@ function revisarDatos(texto, esRetiro) {
     if (!numero) faltan.push("numero");
     if (!referencia) faltan.push("referencia");
   }
-  if (!talla) faltan.push(esM ? "talla_m" : "talla");
+  if (!talla && !conocidos.talla) faltan.push(esM ? "talla_m" : "talla");
   if (pideVerde) faltan.push("color");
   return { faltan, talla };
 }
@@ -189,22 +191,69 @@ function resumen(s, producto) {
 }
 
 // Cada respuesta de un producto termina con una pregunta que lleva al pedido: va en un mensaje aparte.
-// Si el cliente ya dio su talla, la pregunta pide la ciudad; si no, pide talla y ciudad.
-// Los productos deben tener "cierre_talla_ciudad" y "cierre_ciudad" en sus respuestas.
+// Pregunta solo lo que falta: si ya hay talla, pide la ciudad; si ya hay ciudad, pide la talla; si no, pide las dos.
+// Los productos deben tener "cierre_talla_ciudad", "cierre_talla" y "cierre_ciudad" en sus respuestas.
 function conCierre(resp, s, producto) {
   const base = typeof resp === "string" ? { texto: resp } : resp;
-  const cierre = s.talla ? producto.respuestas.cierre_ciudad : producto.respuestas.cierre_talla_ciudad;
+  const r = producto.respuestas;
+  const cierre = s.talla ? r.cierre_ciudad : s.ciudad ? r.cierre_talla : r.cierre_talla_ciudad;
   return cierre ? { ...base, cierre } : base;
 }
 
 const AFIRMA = /^(si|claro|dale|ok|listo|quiero|si quiero|me lo llevo|comprar)$/;
 
-// Respuestas a la pregunta de cierre: solo una talla, solo una ciudad o un "sí". Sin signo de pregunta.
-function esRespuestaDeCierre(tn, texto) {
-  if (/[?¿]/.test(texto)) return false;
-  const talla = /^(talla )?(xxxl|xxl|xl|l|m)$/.test(tn);
-  const ciudad = new RegExp(`^(?:(?:soy de|estoy en|estoy|en|de|a) )?(?:${CIUDADES.source})$`).test(tn);
-  return AFIRMA.test(tn) || talla || ciudad;
+// Palabras que pueden acompañar a la talla o a la ciudad ("talla XL para Quito")
+const RELLENO_CIERRE = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|ciudad|provincia|quiero|lo|enviar|envio|vivo|por|favor|porfa|porfavor|gracias)$/;
+
+// Lee una respuesta corta con talla y/o ciudad: "XL", "Quito", "XL, Quito", "talla L para Guayaquil".
+// Si trae otras palabras, devuelve null y el mensaje se trata como una pregunta normal.
+function leerCierre(tn) {
+  let resto = ` ${tn.replace(/[,.;:!]+/g, " ").replace(/\s+/g, " ").trim()} `;
+  let talla = null;
+  let ciudad = null;
+  const mt = resto.match(/ (xxxl|xxl|xl|l|m) /);
+  if (mt) {
+    talla = mt[1];
+    resto = resto.replace(mt[0], " ");
+  }
+  const mc = resto.match(new RegExp(`(?<![a-z])(?:${CIUDADES.source})(?![a-z])`));
+  if (mc) {
+    ciudad = mc[0];
+    resto = resto.replace(mc[0], " ");
+  }
+  if (!talla && !ciudad) return null;
+  const sobra = resto.trim().split(/\s+/).filter(Boolean).some((w) => !RELLENO_CIERRE.test(w));
+  return sobra ? null : { talla, ciudad };
+}
+
+const titulo = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
+
+// Pide el formulario. Si ya hay talla y ciudad, no vuelve a pedirlas.
+function pedirFormulario(s, r) {
+  const listo = Boolean(s.talla && s.ciudad);
+  if (s.retiro) return listo && r.formulario_retiro_listo ? r.formulario_retiro_listo : r.formulario_retiro;
+  return listo && r.formulario_listo ? r.formulario_listo : r.formulario;
+}
+
+// Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
+function responderCierre({ talla, ciudad }, s, producto) {
+  const r = producto.respuestas;
+  const esM = talla === "m";
+  if (talla) s.talla = esM ? "XL" : talla.toUpperCase();
+  if (ciudad) s.ciudad = titulo(ciudad);
+
+  if (s.talla && s.ciudad) {
+    s.estado = "formulario";
+    s.textoFormulario = "";
+    s.intentos = 0;
+    const aviso = esM ? "Si usas M, te recomiendo XL. " : "";
+    return { texto: [`${aviso}Perfecto, talla ${s.talla} para ${s.ciudad} 😊`, pedirFormulario(s, r)] };
+  }
+  if (s.talla) {
+    const texto = esM ? "Si usas M, te recomiendo XL. Te la anoto en talla XL." : `Anotado, talla ${s.talla}.`;
+    return { texto, cierre: r.cierre_ciudad };
+  }
+  return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre: r.cierre_talla };
 }
 
 // Devuelve la respuesta para un mensaje de texto de un cliente.
@@ -266,7 +315,7 @@ async function responder(cliente, texto, referral) {
     }
 
     s.textoFormulario += `\n${texto}`;
-    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro);
+    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
     if (talla) s.talla = talla;
     if (faltan.length) {
       s.intentos += 1;
@@ -281,20 +330,17 @@ async function responder(cliente, texto, referral) {
     return resumen(s, producto);
   }
 
-  // El cliente responde a la pregunta de cierre (talla, ciudad o "sí"): empezamos el pedido
-  if (s.estado === "producto" && esRespuestaDeCierre(tn, texto)) {
+  // El cliente responde a la pregunta de cierre: "sí" empieza el pedido; una talla, una ciudad o las dos
+  // se reciben y el bot responde a eso antes de hacer la siguiente pregunta
+  if (s.estado === "producto" && AFIRMA.test(tn)) {
     s.estado = "formulario";
     s.textoFormulario = "";
     s.intentos = 0;
-    if (AFIRMA.test(tn)) return s.retiro ? r.formulario_retiro : r.formulario;
-    s.textoFormulario = `\n${texto}`;
-    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro);
-    if (talla) s.talla = talla;
-    if (!faltan.length) {
-      s.estado = "confirmacion";
-      return resumen(s, producto);
-    }
-    return s.retiro ? r.formulario_retiro : r.formulario;
+    return pedirFormulario(s, r);
+  }
+  if (s.estado === "producto" && !/[?¿]/.test(texto)) {
+    const cierre = leerCierre(tn);
+    if (cierre) return responderCierre(cierre, s, producto);
   }
 
   // Un saludo repetido en la misma conversación vuelve a mandar la bienvenida completa, con las fotos
@@ -305,7 +351,7 @@ async function responder(cliente, texto, referral) {
     s.estado = "formulario";
     s.textoFormulario = "";
     s.intentos = 0;
-    return s.retiro ? r.formulario_retiro : r.formulario;
+    return pedirFormulario(s, r);
   }
   if (/domicilio/.test(tn)) s.retiro = false;
   if (/retir|agencia/.test(tn)) s.retiro = true;
