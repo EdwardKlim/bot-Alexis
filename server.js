@@ -111,6 +111,8 @@ function intencion(tn) {
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
 const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video"];
+// Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
+const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar)\b/;
 
 const CIUDADES =
   /tungurahua|pelileo|ambato|pichincha|quito|guayas|guayaquil|azuay|cuenca|manabi|manta|portoviejo|el oro|machala|santo domingo|loja|imbabura|ibarra|cotopaxi|latacunga|chimborazo|riobamba|los rios|babahoyo|esmeraldas|santa elena|orellana|sucumbios|napo|pastaza|morona|zamora|galapagos|carchi|canar|bolivar|duran|milagro|daule|samborondon|la libertad|sangolqui|tena|puyo|tulcan/;
@@ -177,6 +179,12 @@ const PEDIR = {
 function mensajeFaltan(faltan) {
   const lista = faltan.map((f) => PEDIR[f]).join("; ");
   return `Gracias por tus datos. Para registrar tu pedido todavía me falta: ${lista}. Sin esos datos no puedo registrar el pedido, así que envíamelos por favor 😊`;
+}
+
+// Respuesta a un mensaje que no trae datos: reacciona y pide lo que falta, sin decir que recibió datos
+function mensajePedirDatos(faltan) {
+  const lista = faltan.map((f) => PEDIR[f]).join("; ");
+  return `Te leo 😊. Para registrar tu pedido todavía me falta: ${lista}. Sin esos datos no puedo registrarlo, así que envíamelos por favor.`;
 }
 
 function resumen(s, producto) {
@@ -487,8 +495,20 @@ async function responder(cliente, texto, referral) {
       const ia = await respuestaIA(s);
       if (ia) return ia;
     }
+    // Un mensaje sin ningún dato (por ejemplo "se ven finos") no se guarda en el pedido: el bot
+    // reacciona a lo que dijo y vuelve a pedir lo que falta, sin sumar intentos
+    const antes = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad }).faltan;
+    const textoAntes = s.textoFormulario;
     s.textoFormulario += `\n${texto}`;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+    // Un nombre suelto solo cuenta si va con mayúsculas ("Juan Pérez"): "se ven finos" no es un nombre
+    const quitados = antes.filter((x) => !faltan.includes(x));
+    const nombreClaro = /\b[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+\s+[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+/.test(texto);
+    const aportaDato = !antes.length || pareceDato || PISTA_DATO.test(tn) || quitados.some((x) => x !== "nombre" || nombreClaro);
+    if (!aportaDato) {
+      s.textoFormulario = textoAntes;
+      return (await respuestaIA(s)) || mensajePedirDatos(faltan);
+    }
     if (talla) s.talla = talla;
     if (faltan.length) {
       s.intentos += 1;
