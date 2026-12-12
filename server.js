@@ -16,6 +16,7 @@ const {
   PEDIDOS_WEBHOOK_URL = "", // URL del script de Google que guarda los pedidos en la hoja (opcional)
   PEDIDOS_TOKEN = "", // clave que debe coincidir con la del script
   PUBLIC_BASE_URL = "https://bot.alexisarakne.com", // dirección pública donde WhatsApp descarga los videos
+  PAUSA_MENSAJES_MS = "1500", // pausa entre un mensaje y el siguiente, para que se sienta más natural (0 = sin pausa)
 } = process.env;
 
 for (const [nombre, valor] of Object.entries({ WHATSAPP_TOKEN, PHONE_NUMBER_ID, VERIFY_TOKEN, APP_SECRET })) {
@@ -187,6 +188,25 @@ function resumen(s, producto) {
   ].join("\n");
 }
 
+// Cada respuesta de un producto termina con una pregunta que lleva al pedido: va en un mensaje aparte.
+// Si el cliente ya dio su talla, la pregunta pide la ciudad; si no, pide talla y ciudad.
+// Los productos deben tener "cierre_talla_ciudad" y "cierre_ciudad" en sus respuestas.
+function conCierre(resp, s, producto) {
+  const base = typeof resp === "string" ? { texto: resp } : resp;
+  const cierre = s.talla ? producto.respuestas.cierre_ciudad : producto.respuestas.cierre_talla_ciudad;
+  return cierre ? { ...base, cierre } : base;
+}
+
+const AFIRMA = /^(si|claro|dale|ok|listo|quiero|si quiero|me lo llevo|comprar)$/;
+
+// Respuestas a la pregunta de cierre: solo una talla, solo una ciudad o un "sí". Sin signo de pregunta.
+function esRespuestaDeCierre(tn, texto) {
+  if (/[?¿]/.test(texto)) return false;
+  const talla = /^(talla )?(xxxl|xxl|xl|l|m)$/.test(tn);
+  const ciudad = new RegExp(`^(?:(?:soy de|estoy en|estoy|en|de|a) )?(?:${CIUDADES.source})$`).test(tn);
+  return AFIRMA.test(tn) || talla || ciudad;
+}
+
 // Devuelve la respuesta para un mensaje de texto de un cliente.
 // "referral" llega solo en el primer mensaje de un clic en un anuncio de WhatsApp.
 async function responder(cliente, texto, referral) {
@@ -209,7 +229,7 @@ async function responder(cliente, texto, referral) {
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
-      return respuestaSaludo(producto);
+      return respuestaSaludo(producto, s);
     }
     return respuestaPara(texto);
   }
@@ -261,7 +281,23 @@ async function responder(cliente, texto, referral) {
     return resumen(s, producto);
   }
 
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn)) return r.saludo;
+  // El cliente responde a la pregunta de cierre (talla, ciudad o "sí"): empezamos el pedido
+  if (s.estado === "producto" && esRespuestaDeCierre(tn, texto)) {
+    s.estado = "formulario";
+    s.textoFormulario = "";
+    s.intentos = 0;
+    if (AFIRMA.test(tn)) return s.retiro ? r.formulario_retiro : r.formulario;
+    s.textoFormulario = `\n${texto}`;
+    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro);
+    if (talla) s.talla = talla;
+    if (!faltan.length) {
+      s.estado = "confirmacion";
+      return resumen(s, producto);
+    }
+    return s.retiro ? r.formulario_retiro : r.formulario;
+  }
+
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn)) return conCierre(r.saludo, s, producto);
 
   const intent = intencion(tn);
   if (intent === "comprar") {
@@ -272,11 +308,11 @@ async function responder(cliente, texto, referral) {
   }
   if (/domicilio/.test(tn)) s.retiro = false;
   if (/retir|agencia/.test(tn)) s.retiro = true;
-  if (intent === "video") return respuestaVideo(producto);
-  if (intent) return r[intent];
+  if (intent === "video") return conCierre(respuestaVideo(producto), s, producto);
+  if (intent) return conCierre(r[intent], s, producto);
 
   console.log("PREGUNTA SIN RESPUESTA:", cliente, texto);
-  return r.desconocida;
+  return conCierre(r.desconocida, s, producto);
 }
 
 function pausaAleatoria() {
@@ -340,11 +376,19 @@ async function procesar(body) {
           mensaje.type === "text" ? await responder(cliente, mensaje.text.body, mensaje.referral) : TEXTOS.soloTexto;
         const pausa = pausaAleatoria();
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
-        const { texto, videos = [], fotos = [] } =
-          typeof respuesta === "string" ? { texto: respuesta, videos: [], fotos: [] } : respuesta;
-        for (const foto of fotos) await enviarFoto(cliente, foto); // las fotos van antes del texto, para que la pregunta quede al final
-        await enviarTexto(cliente, texto);
-        for (const video of videos) await enviarVideo(cliente, video);
+        // Orden: fotos, texto, videos y, al final, la pregunta de cierre en su propio mensaje
+        const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+        const mensajes = [
+          ...fotos.map((foto) => () => enviarFoto(cliente, foto)),
+          ...(Array.isArray(texto) ? texto : [texto]).map((t) => () => enviarTexto(cliente, t)),
+          ...videos.map((video) => () => enviarVideo(cliente, video)),
+          ...(cierre ? [() => enviarTexto(cliente, cierre)] : []),
+        ];
+        const pausaMensajes = Number(PAUSA_MENSAJES_MS) || 0;
+        for (const [i, enviar] of mensajes.entries()) {
+          if (i > 0 && pausaMensajes > 0) await new Promise((resolver) => setTimeout(resolver, pausaMensajes));
+          await enviar();
+        }
       }
     }
   }
@@ -380,14 +424,13 @@ function respuestaVideo(producto) {
 }
 
 // Bienvenida: el texto del producto y las fotos que existan en la carpeta productos/fotos
-function respuestaSaludo(producto) {
+function respuestaSaludo(producto, s) {
   const fotos = (producto.fotos || []).filter((f) => {
     const existe = fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo));
     if (!existe) console.error("FOTO_NO_ENCONTRADA", f.archivo);
     return existe;
   });
-  if (!fotos.length) return producto.respuestas.saludo;
-  return { texto: producto.respuestas.saludo, fotos };
+  return conCierre({ texto: producto.respuestas.saludo, fotos }, s, producto);
 }
 
 async function enviarFoto(para, foto) {
