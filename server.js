@@ -19,6 +19,8 @@ const {
   PAUSA_MENSAJES_MS = "1500", // pausa entre un mensaje y el siguiente, para que se sienta más natural (0 = sin pausa)
   ANTHROPIC_API_KEY = "", // clave de la API de Claude; si está vacía, el bot responde solo con reglas
   ANTHROPIC_MODEL = "claude-haiku-5-5",
+  OPENAI_API_KEY = "", // clave de OpenAI para transcribir los audios; si está vacía, el bot pide que escriban
+  TRANSCRIPCION_MODEL = "gpt-4o-mini-transcribe",
   DATOS_DIR = path.join(__dirname, "datos"), // carpeta de las conversaciones; en Coolify debe ser un volumen persistente
 } = process.env;
 
@@ -51,6 +53,7 @@ const TEXTOS = {
   humano: "Te paso con una persona del equipo. Nuestro horario de atención es [CAMBIAR: horario].",
   noEntendi: "No entendí tu mensaje. Escribe 'menú' para ver las opciones.",
   soloTexto: "Por ahora solo puedo leer mensajes de texto. Escribe 'menú' para ver las opciones.",
+  audioNoEntendi: "No alcancé a escuchar tu audio 😊. ¿Me lo escribes, por favor?",
 };
 
 const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -686,6 +689,58 @@ app.post("/webhook", (req, res) => {
   procesar(req.body).catch((err) => console.error("Error procesando:", err));
 });
 
+// ----- AUDIOS: se transcriben con OpenAI y el texto entra al mismo flujo que un mensaje escrito -----
+async function transcribirAudio(mediaId) {
+  if (!OPENAI_API_KEY || !mediaId) return null;
+  try {
+    // 1) WhatsApp responde con la dirección temporal del archivo
+    const meta = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${mediaId}`, {
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!meta.ok) throw new Error(`media ${meta.status}`);
+    const { url, mime_type } = await meta.json();
+    // 2) Descarga el audio (normalmente ogg/opus)
+    const archivo = await fetch(url, {
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!archivo.ok) throw new Error(`descarga ${archivo.status}`);
+    const audio = new Blob([await archivo.arrayBuffer()], { type: mime_type || "audio/ogg" });
+    // 3) Transcripción en español
+    const form = new FormData();
+    form.append("file", audio, "audio.ogg");
+    form.append("model", TRANSCRIPCION_MODEL);
+    form.append("language", "es");
+    const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${OPENAI_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) throw new Error(`transcripción ${res.status} ${await res.text()}`);
+    const datos = await res.json();
+    const texto = (datos.text || "").trim();
+    console.log(`AUDIO_TRANSCRITO ${texto.length} caracteres`); // no se guarda el contenido en el log
+    return texto || null;
+  } catch (err) {
+    console.error("AUDIO_NO_TRANSCRITO", err.message);
+    return null;
+  }
+}
+
+async function responderAudio(cliente, mensaje) {
+  const texto = await transcribirAudio(mensaje.audio?.id);
+  if (texto) return responder(cliente, texto, mensaje.referral);
+  const s = sesionDe(cliente);
+  // Dentro del formulario no interrumpe: el recordatorio se encarga después de la pausa
+  if (s.estado === "formulario") {
+    s.pendienteRecordatorio = true;
+    return null;
+  }
+  return TEXTOS.audioNoEntendi;
+}
+
 async function procesar(body) {
   for (const entrada of body.entry || []) {
     for (const cambio of entrada.changes || []) {
@@ -707,12 +762,13 @@ async function procesar(body) {
         if (mensaje.type === "text") respuesta = await responder(cliente, mensaje.text.body, mensaje.referral);
         else if (mensaje.type === "reaction")
           respuesta = esPositivo(mensaje.reaction?.emoji) && sesion.estado === "confirmacion" ? await responder(cliente, "ok") : null;
+        else if (mensaje.type === "audio") respuesta = await responderAudio(cliente, mensaje);
         else respuesta = TEXTOS.soloTexto;
         if (respuesta === null) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
         }
-        if (mensaje.type === "text") registrarRespuesta(cliente, respuesta);
+        if (mensaje.type === "text" || mensaje.type === "audio") registrarRespuesta(cliente, respuesta);
         guardarSesiones();
         const pausa = pausaAleatoria();
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
