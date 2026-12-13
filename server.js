@@ -864,7 +864,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
     const productoFoto = PRODUCTOS[fotoCitada.codigo];
     const enProceso = !s.estado || ["inicio", "producto"].includes(s.estado);
     if (productoFoto && enProceso && (!s.producto || s.producto.codigo === productoFoto.codigo)) {
-      return respuestaFotoElegida(s, productoFoto, fotoCitada.archivo);
+      return respuestaFotoElegida(s, productoFoto, fotoCitada.archivo, texto);
     }
   }
   if (!s.producto) {
@@ -1483,14 +1483,31 @@ function intencionCompra(texto) {
   const t = norm(texto).trim();
   return t.length <= 40 && !/[?¿]/.test(texto) && /\b(quiero|este|esta|ese|esa|lo quiero|la quiero|me gusta|comprar|pedir|si|dale|ok|claro)\b/.test(t);
 }
-// El cliente eligió una foto: toma el modelo de esa foto y sigue con talla y ciudad
-function respuestaFotoElegida(s, producto, archivo) {
+// Lo que queda del mensaje al quitar las palabras de "quiero este" (la talla, si la escribió)
+function quitarIntencion(texto) {
+  return norm(texto)
+    .replace(/\b(quiero|este|esta|ese|esa|lo|la|me|gusta|comprar|pedir|si|dale|ok|claro|eso|el|un|una|por|favor|talla)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+// El cliente eligió una foto: toma el modelo de esa foto; si además escribió una talla, se responde como cualquier talla
+function respuestaFotoElegida(s, producto, archivo, texto) {
   if (!s.producto) {
     s.producto = producto;
     s.estado = "producto";
   }
   const foto = (producto.fotos || []).find((f) => f.archivo === archivo);
   const modelo = producto.modelos && foto?.modelo ? foto.modelo : null;
+  if (modelo) s.modelo = modelo;
+  const aviso = (resp) => (modelo ? [`Anotado, modelo ${modelo}.`, resp] : resp);
+  const resto = quitarIntencion(texto);
+  const numero = tallaDeNumero(resto, producto);
+  if (numero?.fuera) return { texto: aviso(producto.respuestas.talla_fuera || "Esa talla no la tenemos 😊. Nuestras tallas son M, L, XL, XXL y XXXL. ¿Cuál usas?") };
+  if (numero?.sinTalla) return { texto: aviso(producto.respuestas.talla_sin || "Esa talla no la manejamos 😊. ¿Cuál te sirve?") };
+  if (numero?.opciones?.length === 1) return responderCierre({ talla: numero.opciones[0].toLowerCase(), ciudad: null, modelo: null }, s, producto);
+  if (numero?.opciones?.length > 1) return { texto: aviso(`Según la tabla, el ${numero.numero} sería talla ${numero.opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`) };
+  const cierre = leerCierre(resto, producto);
+  if (cierre?.talla) return responderCierre({ talla: cierre.talla, ciudad: cierre.ciudad || null, modelo: null }, s, producto);
   if (modelo) return responderCierre({ talla: null, ciudad: null, modelo }, s, producto);
   if (!cierreFaltante(s, producto)) return responderCierre({ talla: null, ciudad: null, modelo: null }, s, producto);
   return { texto: "Buena elección 😊.", cierre: cierreFaltante(s, producto) };
