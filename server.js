@@ -530,7 +530,16 @@ function leerRespuestaIA(texto) {
 
 // Devuelve la respuesta para un mensaje de texto de un cliente.
 // "referral" llega solo en el primer mensaje de un clic en un anuncio de WhatsApp.
+// Reinicio para pruebas: solo los números de PRUEBA_NUMEROS (variable de entorno) pueden borrar su conversación
+const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
+
 async function responder(cliente, texto, referral) {
+  if (PRUEBA_NUMEROS.includes(cliente) && norm(texto).trim() === "reiniciar prueba") {
+    sesiones.delete(cliente);
+    guardarSesiones();
+    console.log("REINICIO_PRUEBA", cliente);
+    return "Listo 😊 Reinicié tu conversación de prueba. Escribe 'hola' para empezar otra vez.";
+  }
   const s = sesionDe(cliente);
   texto = reemplazarNumero(texto, cliente); // "este WhatsApp" pasa a ser el número real
   const tn = norm(texto).trim();
