@@ -443,6 +443,7 @@ function promptIA(s, modo = "venta") {
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
     "- Tabla de tallas por número, usada en Ecuador: 38 es M o L, 40 es L, 42 es XL, 44 es XXL, 46 es XXXL. El 48 y el 50 no los manejamos. Si el cliente dice un número, usa esta tabla para sugerirle la talla.",
     "- Si el cliente da sus datos en un solo mensaje, no le pidas el formulario otra vez: pregúntale solo lo que falta.",
+    "- Nunca digas que reiniciaste la conversación, que borraste datos ni que cambiaste el pedido: no puedes hacerlo desde aquí. Si el cliente quiere corregir un dato del pedido, dile que el equipo lo confirma al coordinar el despacho.",
     "- Si el cliente pide una talla o un color, acéptalo tal cual. No digas que una talla o un color está agotado ni menciones stock.",
     "- Ofrece las tallas y los colores aunque haya poco disponible. No ofrezcas el verde militar por tu cuenta; si preguntan por el color, confirma que también lo tenemos.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
@@ -554,7 +555,7 @@ function tallaDeNumero(tn) {
 const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
 
 async function responder(cliente, texto, referral) {
-  if (PRUEBA_NUMEROS.includes(cliente) && norm(texto).trim() === "reiniciar prueba") {
+  if (PRUEBA_NUMEROS.includes(cliente) && /^reinicias?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
     sesiones.delete(cliente);
     guardarSesiones();
     console.log("REINICIO_PRUEBA", cliente);
