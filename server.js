@@ -796,11 +796,25 @@ async function responderAudio(cliente, mensaje) {
 }
 
 // ----- UBICACIÓN Y FOTOS: cuentan como datos de envío, igual que un mensaje escrito -----
-const PROMPT_FOTO =
-  'Un cliente de una tienda en Ecuador manda esta foto para que le enviemos su pedido a domicilio. Saca solo lo útil para llegar a su casa: calle o nombre de calle si se lee, número de casa, nombre de edificio o conjunto, color de la casa o del portón, y un local o lugar cercano. No describas ni identifiques personas. Responde solo con JSON: {"direccion": "frase corta con esos datos, o vacío si no hay nada útil"}.';
+// Lo que la IA debe hacer con una imagen: dirección, producto o cualquier otra cosa
+function promptImagen(s) {
+  const producto = s.producto
+    ? `Producto que le interesa al cliente: ${s.producto.nombre}, $${s.producto.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir.`
+    : "Todavía no sabemos qué producto le interesa. Nuestro producto es el KIT-01: traje impermeable de 2 piezas para la lluvia, $27.90 con envío gratis.";
+  return [
+    "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
+    producto,
+    "Un cliente te manda una imagen. Interprétala y responde en español neutral de Ecuador, de tú, en una o dos frases cortas que terminen con una pregunta.",
+    '- Si la imagen muestra una dirección o un lugar para llegar, saca solo los datos útiles de llegada: calle o nombre de calle si se lee, número o descripción de la casa, color de la casa o del portón, y un local cercano. Ponlos en "direccion".',
+    '- Si la imagen es del producto, de un anuncio o de una conversación sobre el kit para la lluvia, di qué ves, pregunta qué talla necesita y pon "tipo": "producto".',
+    "- Si la imagen trae una pregunta o un mensaje, responde a eso usando solo la información del producto.",
+    "- No describas ni identifiques personas. No inventes stock, descuentos ni fechas.",
+    '- Responde solo con JSON, sin texto fuera de él: {"tipo": "direccion" | "producto" | "otra", "direccion": "datos de llegada o vacío", "respuesta": "respuesta corta para el cliente"}.',
+  ].join("\n");
+}
 
 // Lee la foto con la IA de Claude y devuelve el texto de la dirección, o null
-async function leerFotoDireccion(bytes, mime, leyenda) {
+async function leerImagen(bytes, mime, leyenda, s) {
   if (!ANTHROPIC_API_KEY) return null;
   const controlador = new AbortController();
   const tiempo = setTimeout(() => controlador.abort(), 25000);
@@ -814,14 +828,14 @@ async function leerFotoDireccion(bytes, mime, leyenda) {
       },
       body: JSON.stringify({
         model: ANTHROPIC_MODEL,
-        max_tokens: 300,
-        system: PROMPT_FOTO,
+        max_tokens: 400,
+        system: promptImagen(s),
         messages: [
           {
             role: "user",
             content: [
               { type: "image", source: { type: "base64", media_type: mime, data: bytes.toString("base64") } },
-              { type: "text", text: leyenda ? `Texto que escribió el cliente con la foto: ${leyenda}` : "El cliente no escribió texto con la foto." },
+              { type: "text", text: leyenda ? `Texto que escribió el cliente con la imagen: ${leyenda}` : "El cliente no escribió texto con la imagen." },
             ],
           },
         ],
@@ -837,8 +851,12 @@ async function leerFotoDireccion(bytes, mime, leyenda) {
     const inicio = texto.indexOf("{");
     const fin = texto.lastIndexOf("}");
     if (inicio < 0 || fin < inicio) return null;
-    const { direccion } = JSON.parse(texto.slice(inicio, fin + 1));
-    return String(direccion || "").trim() || null;
+    const { tipo, direccion, respuesta } = JSON.parse(texto.slice(inicio, fin + 1));
+    return {
+      tipo: String(tipo || "otra"),
+      direccion: String(direccion || "").trim() || null,
+      respuesta: String(respuesta || "").trim() || null,
+    };
   } catch (err) {
     console.error("FOTO_IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
     return null;
@@ -875,19 +893,27 @@ async function responderUbicacion(cliente, ubicacion) {
 
 async function responderFoto(cliente, mensaje) {
   const s = sesionDe(cliente);
-  let direccion = null;
+  let imagen = null;
   try {
     const { bytes, mime } = await descargarMedia(mensaje.image?.id);
-    direccion = await leerFotoDireccion(bytes, mime, mensaje.image?.caption);
+    imagen = await leerImagen(bytes, mime, mensaje.image?.caption, s);
   } catch (err) {
     console.error("FOTO_NO_DESCARGADA", err.message);
   }
-  if (!direccion) {
-    return s.producto
-      ? "Recibí tu foto 📷, gracias. ¿Me escribes la calle principal y la referencia para llegar?"
-      : "Recibí tu foto 📷. ¿Qué producto te interesa?";
+  if (imagen?.direccion) {
+    return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${imagen.direccion}`, "📷 Recibí tu foto, gracias.", cliente);
   }
-  return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${direccion}`, "📷 Recibí tu foto, gracias.", cliente);
+  if (imagen?.respuesta) {
+    // Si la imagen habla del kit y el cliente todavía no tenía producto, queda registrado
+    if (!s.producto && imagen.tipo === "producto" && PRODUCTOS["KIT-01"]) {
+      s.producto = PRODUCTOS["KIT-01"];
+      s.estado = "producto";
+    }
+    return imagen.respuesta;
+  }
+  return s.producto
+    ? "Recibí tu foto 📷, gracias. ¿Me escribes la calle principal y la referencia para llegar?"
+    : "Recibí tu foto 📷. ¿Qué producto te interesa?";
 }
 
 async function procesar(body) {
