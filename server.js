@@ -1484,7 +1484,7 @@ function intencionCompra(texto) {
 // Lo que queda del mensaje al quitar las palabras de "quiero este" (la talla, si la escribió)
 function quitarIntencion(texto) {
   return norm(texto)
-    .replace(/\b(quiero|este|esta|ese|esa|lo|la|me|gusta|comprar|pedir|si|dale|ok|claro|eso|el|un|una|por|favor|talla)\b/g, " ")
+    .replace(/\b(quiero|este|esta|ese|esa|lo|la|me|gusta|comprar|pedir|si|dale|ok|claro|eso|el|un|una|por|favor|talla|en|es|de|para)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
