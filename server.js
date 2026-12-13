@@ -843,7 +843,7 @@ const avisoTalla = (numero, talla, producto) =>
 // Reinicio para pruebas: solo los números de PRUEBA_NUMEROS (variable de entorno) pueden borrar su conversación
 const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
 
-async function responder(cliente, texto, referral) {
+async function responder(cliente, texto, referral, fotoCitada) {
   if (PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
     sesiones.delete(cliente);
     guardarSesiones();
@@ -859,6 +859,13 @@ async function responder(cliente, texto, referral) {
   if (["menu", "inicio"].includes(tn)) {
     const ia = await respuestaIA(s, "menu");
     return ia || respuestaMenuFija();
+  }
+  if (fotoCitada && intencionCompra(texto)) {
+    const productoFoto = PRODUCTOS[fotoCitada.codigo];
+    const enProceso = !s.estado || ["inicio", "producto"].includes(s.estado);
+    if (productoFoto && enProceso && (!s.producto || s.producto.codigo === productoFoto.codigo)) {
+      return respuestaFotoElegida(s, productoFoto, fotoCitada.archivo);
+    }
   }
   if (!s.producto) {
     // Orden: 1) ID del anuncio de origen, 2) código KIT-01, 3) palabras del mensaje predefinido
@@ -1322,7 +1329,9 @@ async function procesar(body) {
         if (mensaje.referral) console.log("REFERRAL", cliente, JSON.stringify(mensaje.referral));
         // Una reacción con emoji positivo al resumen cuenta como "ok". El resto de reacciones no se contestan
         let respuesta;
-        if (mensaje.type === "text") respuesta = await responder(cliente, mensaje.text.body, mensaje.referral);
+        // Si el cliente cita una foto que le mandó el bot, se reconoce por el ID del mensaje citado
+        const fotoCitada = mensaje.context?.id ? sesion.fotosEnviadas?.[mensaje.context.id] : undefined;
+        if (mensaje.type === "text") respuesta = await responder(cliente, mensaje.text.body, mensaje.referral, fotoCitada);
         else if (mensaje.type === "reaction")
           respuesta = esPositivo(mensaje.reaction?.emoji) && sesion.estado === "confirmacion" ? await responder(cliente, "ok") : null;
         else if (mensaje.type === "audio") respuesta = await responderAudio(cliente, mensaje);
@@ -1341,7 +1350,7 @@ async function procesar(body) {
         const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
         const mensajes = [
           ...(Array.isArray(texto) ? texto : [texto]).map((t) => () => enviarTexto(cliente, t)),
-          ...fotos.map((foto) => () => enviarFoto(cliente, foto)),
+          ...fotos.map((foto) => async () => registrarFoto(sesion, await enviarFoto(cliente, foto), foto.archivo, sesion.producto?.codigo)),
           ...videos.map((video) => () => enviarVideo(cliente, video)),
           ...(cierre ? [() => enviarTexto(cliente, cierre)] : []),
         ];
@@ -1452,7 +1461,39 @@ async function enviarFoto(para, foto) {
       image: { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}` },
     }),
   });
-  if (!res.ok) console.error("Error al enviar foto:", res.status, await res.text());
+  if (!res.ok) {
+    console.error("Error al enviar foto:", res.status, await res.text());
+    return null;
+  }
+  // El ID del mensaje sirve para reconocer la foto cuando el cliente responde citándola
+  const datos = await res.json().catch(() => null);
+  return datos?.messages?.[0]?.id || null;
+}
+// Guarda qué foto y qué producto tiene cada mensaje de foto que mandó el bot
+function registrarFoto(sesion, id, archivo, codigo) {
+  if (!id || !archivo) return;
+  sesion.fotosEnviadas = sesion.fotosEnviadas || {};
+  sesion.fotosEnviadas[id] = { archivo, codigo };
+  const ids = Object.keys(sesion.fotosEnviadas);
+  for (const viejo of ids.slice(0, Math.max(0, ids.length - 60))) delete sesion.fotosEnviadas[viejo];
+  guardarSesiones();
+}
+// "quiero este", "este", "me gusta", "sí": el cliente elige la foto que citó
+function intencionCompra(texto) {
+  const t = norm(texto).trim();
+  return t.length <= 40 && !/[?¿]/.test(texto) && /\b(quiero|este|esta|ese|esa|lo quiero|la quiero|me gusta|comprar|pedir|si|dale|ok|claro)\b/.test(t);
+}
+// El cliente eligió una foto: toma el modelo de esa foto y sigue con talla y ciudad
+function respuestaFotoElegida(s, producto, archivo) {
+  if (!s.producto) {
+    s.producto = producto;
+    s.estado = "producto";
+  }
+  const foto = (producto.fotos || []).find((f) => f.archivo === archivo);
+  const modelo = producto.modelos && foto?.modelo ? foto.modelo : null;
+  if (modelo) return responderCierre({ talla: null, ciudad: null, modelo }, s, producto);
+  if (!cierreFaltante(s, producto)) return responderCierre({ talla: null, ciudad: null, modelo: null }, s, producto);
+  return { texto: "Buena elección 😊.", cierre: cierreFaltante(s, producto) };
 }
 
 async function enviarVideo(para, video) {
