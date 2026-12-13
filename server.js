@@ -309,58 +309,70 @@ function ultimaPreguntaFue(s) {
 
 // Si el cliente contesta con un nombre que no conocemos (un pueblo, por ejemplo), la IA decide si es una ciudad de Ecuador.
 // Si no lo es, o no hay IA, devuelve null y el mensaje sigue su camino normal.
-// La IA decide si una palabra dudosa es el lugar de entrega, o si es una calle, un apellido o un nombre
+// La IA decide si una palabra dudosa es el lugar de entrega, o si es una calle, un apellido o un nombre.
+// Devuelve la palabra si es ciudad, null si la IA dice que no, y undefined si la IA no respondió
 const MODELO_INTERPRETE = process.env.MODELO_INTERPRETE || "claude-sonnet-5-5";
+// Palabras comunes que no se toman como ciudad aunque la IA no responda
+const PALABRAS_COMUNES = new Set(["mira", "sur", "norte", "centro", "central", "libre", "buena", "bueno", "sin", "nota", "real", "lomas", "pacto", "quero", "ventanas", "playas", "limon", "cambio", "firma", "deseo", "joya", "monjas", "palmar", "cajas", "colorado", "dorado", "caracol", "pasaje", "union", "victoria", "esperanza", "unidad", "progreso", "nueva", "nuevo"]);
 async function interpretarCiudad(texto, palabras, s) {
-  if (!ANTHROPIC_API_KEY) return null;
+  if (!ANTHROPIC_API_KEY) return undefined;
   const ultimo = [...(s.historial || [])].reverse().find((h) => h.rol === "assistant")?.texto || "";
-  const controlador = new AbortController();
-  const tiempo = setTimeout(() => controlador.abort(), 15000);
-  try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": ANTHROPIC_API_KEY,
-        "anthropic-version": "2023-06-01",
-      },
-      body: JSON.stringify({
-        model: MODELO_INTERPRETE,
-        max_tokens: 60,
-        system:
-          "Eres el asistente de una tienda que envía productos a domicilio en Ecuador, por WhatsApp. " +
-          "Algunas palabras del mensaje pueden ser el nombre de una ciudad, pueblo, cantón o parroquia de Ecuador, " +
-          "pero también pueden ser una calle, un apellido, un nombre de persona o una palabra común. " +
-          "Decide si el cliente da alguna de esas palabras como el lugar al que quiere que le envíen el pedido. " +
-          "Ejemplos: \"Calle Sucre 42, Quito\" -> null (Sucre es una calle); \"Para Vinces, talla L\" -> \"Vinces\"; " +
-          "\"Me llamo Lorenzo Mera\" -> null; \"Av. Pichincha y Olmedo\" -> null; \"Vivo en Pichincha\" -> \"Pichincha\"; " +
-          "\"Mira cómo el bot es redundante\" -> null. " +
-          "Responde solo JSON: {\"ciudad\": \"palabra tal como aparece en el mensaje\"} o {\"ciudad\": null}.",
-        messages: [
-          {
-            role: "user",
-            content: `Mensaje del cliente: "${texto}"\nPalabras que pueden ser ciudad: ${palabras.join(", ")}\nLo último que preguntó el bot: "${ultimo}"`,
-          },
-        ],
-      }),
-      signal: controlador.signal,
-    });
-    if (!res.ok) return null;
-    const datos = await res.json();
-    const salida = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
-    const inicio = salida.indexOf("{");
-    const fin = salida.lastIndexOf("}");
-    if (inicio < 0 || fin < inicio) return null;
-    const { ciudad } = JSON.parse(salida.slice(inicio, fin + 1));
-    if (typeof ciudad !== "string") return null;
-    const limpia = norm(ciudad).trim();
-    return palabras.includes(limpia) ? limpia : null;
-  } catch (err) {
-    console.error("IA_ERROR interpretar", err.name === "AbortError" ? "tiempo agotado" : err.message);
-    return null;
-  } finally {
-    clearTimeout(tiempo);
+  // Si el modelo de interpretación no responde, se prueba con el modelo de la conversación
+  for (const modelo of [...new Set([MODELO_INTERPRETE, ANTHROPIC_MODEL])]) {
+    const controlador = new AbortController();
+    const tiempo = setTimeout(() => controlador.abort(), 15000);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": ANTHROPIC_API_KEY,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: modelo,
+          max_tokens: 60,
+          system:
+            "Eres el asistente de una tienda que envía productos a domicilio en Ecuador, por WhatsApp. " +
+            "Algunas palabras del mensaje pueden ser el nombre de una ciudad, pueblo, cantón o parroquia de Ecuador, " +
+            "pero también pueden ser una calle, un apellido, un nombre de persona o una palabra común. " +
+            "Decide si el cliente da alguna de esas palabras como el lugar al que quiere que le envíen el pedido. " +
+            "Si el mensaje es solo una de esas palabras y no es una palabra común de otro tipo, normalmente es el lugar de entrega. " +
+            "Ejemplos: \"Calle Sucre 42, Quito\" -> null (Sucre es una calle); \"Vinces\" -> \"Vinces\"; " +
+            "\"Para Vinces, talla L\" -> \"Vinces\"; \"Me llamo Lorenzo Mera\" -> null; \"Av. Pichincha y Olmedo\" -> null; " +
+            "\"Vivo en Pichincha\" -> \"Pichincha\"; \"Mira cómo el bot es redundante\" -> null. " +
+            "Responde solo JSON: {\"ciudad\": \"palabra tal como aparece en el mensaje\"} o {\"ciudad\": null}.",
+          messages: [
+            {
+              role: "user",
+              content: `Mensaje del cliente: "${texto}"\nPalabras que pueden ser ciudad: ${palabras.join(", ")}\nLo último que preguntó el bot: "${ultimo}"`,
+            },
+          ],
+        }),
+        signal: controlador.signal,
+      });
+      if (!res.ok) {
+        const detalle = (await res.text()).slice(0, 200);
+        console.error("IA_ERROR interpretar", modelo, res.status, detalle);
+        continue;
+      }
+      const datos = await res.json();
+      const salida = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+      const inicio = salida.indexOf("{");
+      const fin = salida.lastIndexOf("}");
+      if (inicio < 0 || fin < inicio) throw new Error("respuesta sin JSON");
+      const { ciudad } = JSON.parse(salida.slice(inicio, fin + 1));
+      const limpia = typeof ciudad === "string" ? norm(ciudad).trim() : null;
+      const resultado = limpia && palabras.includes(limpia) ? limpia : null;
+      console.log("INTERPRETA", JSON.stringify({ palabras, modelo, resultado }));
+      return resultado;
+    } catch (err) {
+      console.error("IA_ERROR interpretar", modelo, err.name === "AbortError" ? "tiempo agotado" : err.message);
+    } finally {
+      clearTimeout(tiempo);
+    }
   }
+  return undefined;
 }
 
 async function clasificarCiudad(texto) {
@@ -813,7 +825,10 @@ async function responder(cliente, texto, referral) {
   // Una calle o un apellido que se llama igual que un pueblo no cuenta como ciudad
   const dudosas = [...new Set(tn.match(new RegExp(DUDOSAS_RE.source, "g")) || [])];
   if (dudosas.length) {
-    const ciudadIA = await interpretarCiudad(texto, dudosas, s);
+    const unaPalabra = palabrasDe(texto).length === 1 ? tn : null;
+    let ciudadIA = await interpretarCiudad(texto, dudosas, s);
+    // Si la IA no respondió y el mensaje es una sola palabra del listado (que no es común), se toma como ciudad
+    if (ciudadIA === undefined && unaPalabra && dudosas.includes(unaPalabra) && !PALABRAS_COMUNES.has(unaPalabra)) ciudadIA = unaPalabra;
     if (ciudadIA) {
       if (s.estado === "producto" && !/[?¿]/.test(texto)) {
         const sinCiudad = tn.replace(new RegExp(`(?<![a-z])${escaparRegex(ciudadIA)}(?![a-z])`), " ").trim();
@@ -822,6 +837,9 @@ async function responder(cliente, texto, referral) {
         if (palabrasDe(texto).length <= 3) return responderCierre({ talla: null, ciudad: ciudadIA }, s, producto);
       }
       s.ciudad = titulo(ciudadIA);
+    } else if (ciudadIA === null && unaPalabra && s.estado === "producto") {
+      // Una sola palabra que no es ciudad: se vuelve a preguntar la ciudad, sin decir que se consulta con el equipo
+      return { texto: "No te entendí bien 😊.", cierre: r.cierre_ciudad };
     }
   }
 
