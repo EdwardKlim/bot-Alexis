@@ -41,18 +41,8 @@ for (const archivo of fs.readdirSync(carpetaProductos).filter((f) => f.endsWith(
 
 // ----- TEXTOS GENERALES: cambia los [CAMBIAR: ...] por los datos reales de la tienda -----
 const TEXTOS = {
-  menu:
-    "Hola, soy el asistente de Bebop Store. Escribe el número de la opción que necesitas:\n\n" +
-    "1. Productos y precios\n" +
-    "2. Envíos y entregas\n" +
-    "3. Estado de mi pedido\n" +
-    "4. Hablar con una persona",
-  precios: "Revisa nuestros productos y precios aquí: [CAMBIAR: enlace de la tienda]",
-  envios: "Hacemos entregas en [CAMBIAR: ciudades]. El costo y el tiempo dependen de tu ciudad. Escribe 'menú' para volver a las opciones.",
-  pedido: "Para revisar tu pedido, envíanos tu número de pedido y te responderemos lo antes posible.",
-  humano: "Te paso con una persona del equipo. Nuestro horario de atención es [CAMBIAR: horario].",
-  noEntendi: "No entendí tu mensaje. Escribe 'menú' para ver las opciones.",
-  soloTexto: "Por ahora solo puedo leer mensajes de texto. Escribe 'menú' para ver las opciones.",
+  noEntendi: "No entendí bien 😊. ¿Me cuentas qué producto buscas o para qué lo necesitas?",
+  soloTexto: "Por ahora solo puedo leer mensajes de texto y audios 😊. Cuéntame qué necesitas y te ayudo.",
   audioNoEntendi: "No alcancé a escuchar tu audio 😊. ¿Me lo escribes, por favor?",
 };
 
@@ -61,14 +51,18 @@ const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 // Quita artículos para que "kit para la lluvia" y "kit para lluvia" coincidan
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
 
-// Respuestas con opciones fijas para el menú general
+// Lo que mostramos cuando el cliente pide "menú" o saluda sin decir qué busca (sin IA)
+function respuestaMenuFija() {
+  const lista = Object.values(PRODUCTOS)
+    .map((p) => `• ${p.nombre}: $${p.precio.toFixed(2)} con envío gratis, pagas al recibir`)
+    .join("\n");
+  return `Ahorita tenemos estos modelos:\n${lista}\n\n¿Para qué lo necesitas? 😊`;
+}
+
+// Respuesta de reglas cuando todavía no sabemos qué producto busca el cliente
 function respuestaPara(texto) {
-  const t = texto.trim().toLowerCase();
-  if (["hola", "menu", "menú", "inicio", "buenas"].includes(t)) return TEXTOS.menu;
-  if (t === "1") return TEXTOS.precios;
-  if (t === "2") return TEXTOS.envios;
-  if (t === "3") return TEXTOS.pedido;
-  if (t === "4") return TEXTOS.humano;
+  const t = norm(texto).trim();
+  if (["hola", "buenas"].includes(t)) return respuestaMenuFija();
   return TEXTOS.noEntendi;
 }
 
@@ -379,7 +373,23 @@ function etapaIA(s) {
   return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va al final de la respuesta.`;
 }
 
+// Cuando el cliente escribe "menú": la IA muestra solo los modelos que tenemos y pregunta para qué lo necesita
+function promptMenu() {
+  const catalogo = Object.values(PRODUCTOS)
+    .map((p) => `- ${p.nombre}: $${p.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir`)
+    .join("\n");
+  return [
+    "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Habla en español neutral de Ecuador, de tú, en mensajes cortos.",
+    "Etapa: el cliente pidió ver el menú. Responde solo con los modelos que tenemos, en una frase corta, y pregunta para qué lo necesita.",
+    "No uses la palabra menú, no hagas listas numeradas, no ofrezcas opciones y no saludes otra vez.",
+    "Modelos disponibles:",
+    catalogo,
+    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["respuesta corta que termina con una sola pregunta"]}. Un solo mensaje.',
+  ].join("\n");
+}
+
 function promptIA(s, modo = "venta") {
+  if (modo === "menu") return promptMenu();
   const reglas = [
     "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
     "Tu objetivo: reaccionar a lo que escribe el cliente, resolver su duda y llevarlo a hacer su pedido.",
@@ -488,11 +498,12 @@ async function responder(cliente, texto, referral) {
   texto = reemplazarNumero(texto, cliente); // "este WhatsApp" pasa a ser el número real
   const tn = norm(texto).trim();
 
-  if (["menu", "inicio"].includes(tn)) {
-    sesiones.delete(cliente);
-    return TEXTOS.menu;
-  }
   agregarHistorial(s, "user", texto);
+  // "menú": muestra los modelos que tenemos y pregunta para qué lo necesita; no borra lo que ya lleva el cliente
+  if (["menu", "inicio"].includes(tn)) {
+    const ia = await respuestaIA(s, "menu");
+    return ia || respuestaMenuFija();
+  }
   if (!s.producto) {
     // Orden: 1) ID del anuncio de origen, 2) código KIT-01, 3) palabras del mensaje predefinido
     const porAnuncio = referral?.source_id
@@ -507,7 +518,7 @@ async function responder(cliente, texto, referral) {
       s.estado = "producto";
       return respuestaSaludo(producto, s);
     }
-    const opcionFija = ["1", "2", "3", "4", "hola", "menu", "menú", "inicio", "buenas"].includes(texto.trim().toLowerCase());
+    const opcionFija = ["hola", "buenas"].includes(norm(texto).trim());
     if (!opcionFija) {
       const ia = await respuestaIA(s);
       if (ia) return ia;
