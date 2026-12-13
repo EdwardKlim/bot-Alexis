@@ -156,12 +156,9 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   const descripcion = numero || /color|blanc|roja|azul|verde|amarill|negr|gris|cafe|naranj|rosad|celeste|porton|edificio|departamento|depto|piso|local|casa|marron|beige|crema|plomo|morad|dorad/.test(t);
   const referencia =
     /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro/.test(t);
-  const tallaM = t.match(/\b(xxxl|xxl|xl|l)\b/);
+  // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor
+  const tallaM = t.match(/\b(xxxl|xxl|xl|l|m)\b/);
   const talla = tallaM ? tallaM[1].toUpperCase() : null;
-  const esM = !talla && /\bm\b/.test(t);
-  // El color de la casa de la foto no es el color del traje: esa línea no cuenta para el color del producto
-  const sinFoto = norm(texto.replace(/📷 Foto de la dirección:[^\n]*/g, ""));
-  const pideVerde = /verde|militar/.test(sinFoto) && !/negro/.test(t);
 
   // Una ubicación de Google Maps o una foto de la dirección ya cuentan como calle, número y referencia
   const conUbicacion = /maps\.google\.com\/\?q=|Foto de la dirección:/.test(texto);
@@ -177,8 +174,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
     if (!descripcion && !conUbicacion) faltan.push("numero");
     if (!referencia && !conUbicacion) faltan.push("referencia");
   }
-  if (!talla && !conocidos.talla) faltan.push(esM ? "talla_m" : "talla");
-  if (pideVerde) faltan.push("color");
+  if (!talla && !conocidos.talla) faltan.push("talla");
   return { faltan, talla };
 }
 
@@ -207,18 +203,55 @@ function mensajePedirDatos(faltan) {
   return `Te leo 😊. Para registrar tu pedido todavía me falta: ${lista}. Sin esos datos no puedo registrarlo, así que envíamelos por favor.`;
 }
 
-function resumen(s, producto) {
+// Color del traje según lo que escribió el cliente. La foto de la dirección no cuenta: su color es el de la casa
+function colorDe(s, producto) {
+  const t = norm(s.textoFormulario.replace(/📷 Foto de la dirección:[^\n]*/g, ""));
+  return /verde|militar/.test(t) && !/negro/.test(t) ? "verde militar" : producto.colores[0];
+}
+
+// Con ubicación o foto de la dirección el pedido ya queda registrado: el resumen confirma los datos sin pedir OK
+function resumen(s, producto, registrado = false) {
   const entrega = s.retiro ? "Retiro en agencia (máximo 3 días)" : "A domicilio";
   return [
-    "Revisa tu pedido:",
+    registrado ? "Confirmo los datos de tu pedido:" : "Revisa tu pedido:",
     `Producto: ${producto.nombre}`,
     `Talla: ${s.talla || "por confirmar"}`,
-    `Color: ${producto.colores[0]}`,
+    `Color: ${colorDe(s, producto)}`,
     `Precio: $${producto.precio.toFixed(2)}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
     `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
-    "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊",
+    registrado
+      ? "Si algo no está bien, escríbeme antes del despacho 😊"
+      : "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊",
   ].join("\n");
+}
+
+// Registra el pedido en la hoja y en los logs. La respuesta al cliente no depende de la hoja
+function registrarPedido(s, cliente, producto) {
+  s.estado = "pedido_recibido";
+  const pedido = {
+    cliente,
+    producto: producto.codigo,
+    retiro: Boolean(s.retiro),
+    talla: s.talla || "",
+    datos: s.textoFormulario.trim(),
+  };
+  // El pedido queda también en los logs, por si la hoja falla
+  console.log("PEDIDO", JSON.stringify(pedido));
+  guardarPedido(pedido);
+}
+
+// Con todos los datos: si hay ubicación o foto de la dirección, el pedido se registra sin esperar el OK.
+// Si no, el cliente debe responder OK al resumen.
+const DIRECCION_MEDIA = /📍 Ubicación de Google Maps|📷 Foto de la dirección/;
+function cerrarDatos(s, producto, cliente, acuse = null) {
+  if (!DIRECCION_MEDIA.test(s.textoFormulario)) {
+    s.estado = "confirmacion";
+    return resumen(s, producto);
+  }
+  registrarPedido(s, cliente, producto);
+  const texto = [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho."];
+  return { texto: acuse ? [acuse, ...texto] : texto };
 }
 
 // Cada respuesta de un producto termina con una pregunta que lleva al pedido: va en un mensaje aparte.
@@ -277,19 +310,17 @@ function pedirFormulario(s, r) {
 // Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
 function responderCierre({ talla, ciudad }, s, producto) {
   const r = producto.respuestas;
-  const esM = talla === "m";
-  if (talla) s.talla = esM ? "XL" : talla.toUpperCase();
+  if (talla) s.talla = talla.toUpperCase();
   if (ciudad) s.ciudad = titulo(ciudad);
 
   if (s.talla && s.ciudad) {
     s.estado = "formulario";
     s.textoFormulario = "";
     s.intentos = 0;
-    const aviso = esM ? "Si usas M, te recomiendo XL. " : "";
-    return { texto: [`${aviso}Perfecto, talla ${s.talla} para ${s.ciudad} 😊`, pedirFormulario(s, r)] };
+    return { texto: [`Perfecto, talla ${s.talla} para ${s.ciudad} 😊`, pedirFormulario(s, r)] };
   }
   if (s.talla) {
-    const texto = esM ? "Si usas M, te recomiendo XL. Te la anoto en talla XL." : `Anotado, talla ${s.talla}.`;
+    const texto = `Anotado, talla ${s.talla}.`;
     return { texto, cierre: r.cierre_ciudad };
   }
   return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre: r.cierre_talla };
@@ -404,6 +435,8 @@ function promptIA(s, modo = "venta") {
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
+    "- Si el cliente pide una talla o un color, acéptalo tal cual. No digas que una talla o un color está agotado ni menciones stock.",
+    "- Ofrece las tallas y los colores aunque haya poco disponible. No ofrezcas el verde militar por tu cuenta; si preguntan por el color, confirma que también lo tenemos.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
     "- Solo di que ya tienes un dato si aparece en 'Lo que ya sabemos'. No vuelvas a preguntar lo que el cliente ya contestó.",
     '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["respuesta corta que termina con una sola pregunta"]}. Un solo mensaje.',
@@ -540,17 +573,7 @@ async function responder(cliente, texto, referral) {
 
   if (s.estado === "confirmacion") {
     if (/^(si|confirmo|ok|dale|listo|correcto|asi es)\b/.test(tn) || esPositivo(texto)) {
-      s.estado = "pedido_recibido";
-      const pedido = {
-        cliente,
-        producto: producto.codigo,
-        retiro: Boolean(s.retiro),
-        talla: s.talla || "",
-        datos: s.textoFormulario.trim(),
-      };
-      // El pedido queda también en los logs, por si la hoja falla
-      console.log("PEDIDO", JSON.stringify(pedido));
-      guardarPedido(pedido); // no se espera: la respuesta al cliente no depende de la hoja
+      registrarPedido(s, cliente, producto);
       return "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.";
     }
     if (esSocial(tn)) {
@@ -573,14 +596,15 @@ async function responder(cliente, texto, referral) {
       return pedirFormulario(s, r);
     }
     s.pendienteRecordatorio = false;
-    s.estado = "confirmacion";
-    return resumen(s, producto);
+    return cerrarDatos(s, producto, cliente);
   }
 
   if (s.estado === "formulario") {
     const intent = intencion(tn);
     const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || texto.length > 60;
-    if (intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato) {
+    // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
+    const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn);
+    if (intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
       const respuesta = intent === "video" ? respuestaVideo(producto) : r[intent];
       s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
       if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return respuesta;
@@ -619,8 +643,7 @@ async function responder(cliente, texto, referral) {
       return null;
     }
     s.pendienteRecordatorio = false;
-    s.estado = "confirmacion";
-    return resumen(s, producto);
+    return cerrarDatos(s, producto, cliente);
   }
 
   // El cliente responde a la pregunta de cierre: "sí" empieza el pedido; una talla, una ciudad o las dos
@@ -816,7 +839,7 @@ async function leerFotoDireccion(bytes, mime, leyenda) {
 }
 
 // El dato de la ubicación o de la foto entra al formulario; el bot dice qué todavía falta o muestra el resumen
-function recibirDatoDeMedio(s, dato, acuse) {
+function recibirDatoDeMedio(s, dato, acuse, cliente) {
   const producto = s.producto;
   if (!producto) return `${acuse} ¿Qué producto te interesa?`;
   if (!["producto", "formulario", "confirmacion"].includes(s.estado)) return acuse;
@@ -832,14 +855,13 @@ function recibirDatoDeMedio(s, dato, acuse) {
     return `${acuse} Para registrar tu pedido todavía me falta: ${lista} 😊`;
   }
   s.pendienteRecordatorio = false;
-  s.estado = "confirmacion";
-  return { texto: [acuse, resumen(s, producto)] };
+  return cerrarDatos(s, producto, cliente, acuse);
 }
 
 async function responderUbicacion(cliente, ubicacion) {
   const s = sesionDe(cliente);
   const enlace = `https://maps.google.com/?q=${ubicacion.latitude},${ubicacion.longitude}`;
-  return recibirDatoDeMedio(s, `📍 Ubicación de Google Maps: ${enlace}`, "📍 Recibí tu ubicación, gracias.");
+  return recibirDatoDeMedio(s, `📍 Ubicación de Google Maps: ${enlace}`, "📍 Recibí tu ubicación, gracias.", cliente);
 }
 
 async function responderFoto(cliente, mensaje) {
@@ -856,7 +878,7 @@ async function responderFoto(cliente, mensaje) {
       ? "Recibí tu foto 📷, gracias. ¿Me escribes la calle principal y la referencia para llegar?"
       : "Recibí tu foto 📷. ¿Qué producto te interesa?";
   }
-  return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${direccion}`, "📷 Recibí tu foto, gracias.");
+  return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${direccion}`, "📷 Recibí tu foto, gracias.", cliente);
 }
 
 async function procesar(body) {
@@ -1036,13 +1058,14 @@ function guardarSesiones() {
 // Solo a clientes con producto que no terminaron el pedido. Se escriben dentro de las 24 horas del último
 // mensaje del cliente (así WhatsApp permite texto libre, sin plantilla) y solo el mismo día.
 // Máximo 2: el primero al menos 2 horas después del último mensaje, el segundo en la otra jornada.
-// Jornadas (hora de Ecuador): mañana de 9:00 a 12:00 y tarde de 14:00 a 19:30.
+// Jornadas (hora de Ecuador): mañana de 9:00 a 12:00 y tarde de 14:00 a 20:00.
+// Quien escribió de madrugada recibe el primer seguimiento desde las 10:00.
 const SEGUIMIENTO_VENTANA_MS = 24 * 60 * 60 * 1000;
 const SEGUIMIENTO_ESPERA_MS = 2 * 60 * 60 * 1000;
 const MAX_SEGUIMIENTOS = 2;
 
-// "M" (mañana), "T" (tarde) o null si no es hora de escribir
-function jornadaActual(ahora) {
+// Minutos desde medianoche en Ecuador
+function minutosEcuador(ahora) {
   const partes = new Intl.DateTimeFormat("es-EC", {
     timeZone: "America/Guayaquil",
     hour: "2-digit",
@@ -1051,9 +1074,14 @@ function jornadaActual(ahora) {
   }).formatToParts(new Date(ahora));
   const hora = Number(partes.find((p) => p.type === "hour").value);
   const minuto = Number(partes.find((p) => p.type === "minute").value);
-  const minutos = hora * 60 + minuto;
+  return hora * 60 + minuto;
+}
+
+// "M" (mañana), "T" (tarde) o null si no es hora de escribir
+function jornadaActual(ahora) {
+  const minutos = minutosEcuador(ahora);
   if (minutos >= 9 * 60 && minutos < 12 * 60) return "M";
-  if (minutos >= 14 * 60 && minutos < 19 * 60 + 30) return "T";
+  if (minutos >= 14 * 60 && minutos < 20 * 60) return "T";
   return null;
 }
 
@@ -1085,6 +1113,7 @@ async function ejecutarSeguimientos(ahora = Date.now()) {
     if (enviados === 0 && desde < SEGUIMIENTO_ESPERA_MS) continue;
     const jornada = jornadaActual(ahora);
     if (!jornada) continue; // de noche no se escribe
+    if (enviados === 0 && jornada === "M" && minutosEcuador(ahora) < 10 * 60) continue;
     if (enviados === 1 && jornada === s.jornadaSeguimiento) continue; // el segundo va en la otra jornada
     if (!(await enviarTexto(cliente, textoSeguimiento(s)))) continue;
     s.seguimientos = enviados + 1;
