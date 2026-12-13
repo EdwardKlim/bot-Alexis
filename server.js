@@ -283,6 +283,54 @@ function conCierre(resp, s, producto, siempre = false) {
   return cierre ? { ...base, cierre } : base;
 }
 
+// La pregunta que falta según lo que ya tenemos: la talla, la ciudad o las dos
+const cierreFaltante = (s, r) => (s.talla ? r.cierre_ciudad : s.ciudad ? r.cierre_talla : r.cierre_talla_ciudad);
+
+// ¿La última respuesta del bot preguntó por la talla o la ciudad?
+function ultimaPreguntaFue(s) {
+  const ultima = [...s.historial].reverse().find((h) => h.rol === "assistant");
+  return Boolean(ultima && /talla|ciudad/i.test(ultima.texto));
+}
+
+// Si el cliente contesta con un nombre que no conocemos (un pueblo, por ejemplo), la IA decide si es una ciudad de Ecuador.
+// Si no lo es, o no hay IA, devuelve null y el mensaje sigue su camino normal.
+async function clasificarCiudad(texto) {
+  if (!ANTHROPIC_API_KEY) return null;
+  const controlador = new AbortController();
+  const tiempo = setTimeout(() => controlador.abort(), 10000);
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: ANTHROPIC_MODEL,
+        max_tokens: 60,
+        system: 'Clasifica el mensaje de un cliente de Ecuador. Responde solo JSON: {"ciudad": "Nombre"} si el texto es el nombre de una ciudad, pueblo, parroquia o cantón de Ecuador; {"ciudad": null} si no lo es.',
+        messages: [{ role: "user", content: texto }],
+      }),
+      signal: controlador.signal,
+    });
+    if (!res.ok) return null;
+    const datos = await res.json();
+    const salida = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const inicio = salida.indexOf("{");
+    const fin = salida.lastIndexOf("}");
+    if (inicio < 0 || fin < inicio) return null;
+    const { ciudad } = JSON.parse(salida.slice(inicio, fin + 1));
+    const limpia = typeof ciudad === "string" ? ciudad.trim() : "";
+    return /^[a-záéíóúñ ]{3,40}$/i.test(limpia) ? limpia : null;
+  } catch (err) {
+    console.error("IA_ERROR ciudad", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    return null;
+  } finally {
+    clearTimeout(tiempo);
+  }
+}
+
 const AFIRMA = /^(si|claro|dale|ok|listo|quiero|si quiero|me lo llevo|comprar)$/;
 
 // Palabras que pueden acompañar a la talla o a la ciudad ("talla XL para Quito")
@@ -452,6 +500,10 @@ function promptIA(s, modo = "venta") {
     "- Nunca digas que reiniciaste la conversación, que borraste datos ni que cambiaste el pedido: no puedes hacerlo desde aquí. Si el cliente quiere corregir un dato del pedido, dile que el equipo lo confirma al coordinar el despacho.",
     "- Si el cliente pide una talla o un color, acéptalo tal cual. No digas que una talla o un color está agotado ni menciones stock.",
     "- Ofrece las tallas y los colores aunque haya poco disponible. No ofrezcas el verde militar por tu cuenta; si preguntan por el color, confirma que también lo tenemos.",
+    "- Haz una sola pregunta por mensaje. No repitas frases que ya dijiste en esta conversación: revisa el historial.",
+    "- Las tallas que manejamos son M, L, XL, XXL y XXXL. No digas que una talla es la más pequeña o la más grande si no está en esa lista.",
+    "- Si el cliente dice un número que no está en la tabla de tallas (por ejemplo 30), no lo conviertas en talla. Dile cuáles tallas tenemos y pregúntale cuál usa.",
+    "- Si el cliente ya dio su talla o su ciudad, no se las vuelvas a preguntar.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
     "- Solo di que ya tienes un dato si aparece en 'Lo que ya sabemos'. No vuelvas a preguntar lo que el cliente ya contestó.",
     '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["respuesta corta que termina con una sola pregunta"]}. Un solo mensaje.',
@@ -554,6 +606,8 @@ function tallaDeNumero(tn) {
   const numero = Number(m[1]);
   if (TABLA_NUMEROS[numero]) return { numero, opciones: TABLA_NUMEROS[numero] };
   if (NUMEROS_SIN_TALLA.includes(numero)) return { numero, sinTalla: true };
+  // Otro número de talla que no manejamos (30, por ejemplo): no se convierte en ninguna talla
+  if (numero >= 28 && numero <= 60) return { numero, fuera: true };
   return null;
 }
 
@@ -664,7 +718,8 @@ async function responder(cliente, texto, referral) {
   // Un número de talla (38, 42...) se traduce con la tabla y se anota o se sugiere
   const numeroTalla = s.producto && !s.talla ? tallaDeNumero(tn) : null;
   if (numeroTalla) {
-    const { numero, opciones, sinTalla } = numeroTalla;
+    const { numero, opciones, sinTalla, fuera } = numeroTalla;
+    if (fuera) return "Esa talla no la tenemos por número 😊. Nuestras tallas son M, L, XL, XXL y XXXL. ¿Cuál usas?";
     if (sinTalla) return "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
     if (opciones.length > 1) return `Según la tabla, el ${numero} sería talla ${opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
     const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad: null }, s, s.producto);
@@ -683,6 +738,12 @@ async function responder(cliente, texto, referral) {
     }
     const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad }, s, s.producto);
     return conAviso(r, `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`);
+  }
+
+  // Un nombre que el bot no conoce, dicho cuando le preguntamos la talla o la ciudad ("Empalme"): la IA decide si es una ciudad
+  if (s.estado === "producto" && !s.ciudad && !/[?¿\d]/.test(texto) && palabrasDe(texto).length <= 3 && ultimaPreguntaFue(s) && !esSocial(tn) && !intencion(tn) && !leerCierre(tn)) {
+    const ciudad = await clasificarCiudad(texto);
+    if (ciudad) return responderCierre({ talla: null, ciudad }, s, producto);
   }
 
   if (s.estado === "confirmacion") {
@@ -794,6 +855,8 @@ async function responder(cliente, texto, referral) {
   const ia = await respuestaIA(s);
   if (ia) return ia;
   console.log("PREGUNTA SIN RESPUESTA:", cliente, texto);
+  // Si ya le preguntamos la talla o la ciudad, no repetimos la pregunta completa: solo la que falta
+  if (ultimaPreguntaFue(s) && cierreFaltante(s, r)) return { texto: "No te entendí bien 😊.", cierre: cierreFaltante(s, r) };
   return conCierre(r.desconocida, s, producto);
 }
 
