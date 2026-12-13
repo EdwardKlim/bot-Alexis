@@ -825,16 +825,27 @@ async function responder(cliente, texto, referral) {
   // Una calle o un apellido que se llama igual que un pueblo no cuenta como ciudad
   const dudosas = [...new Set(tn.match(new RegExp(DUDOSAS_RE.source, "g")) || [])];
   if (dudosas.length) {
-    const unaPalabra = palabrasDe(texto).length === 1 ? tn : null;
-    let ciudadIA = await interpretarCiudad(texto, dudosas, s);
+    const palabrasMsg = palabrasDe(tn);
+    const unaPalabra = palabrasMsg.length === 1 ? tn : null;
+    // Respuesta corta mientras se pide la talla y la ciudad: "Vinces" o "Vinces 42" sin palabras de dirección son la ciudad; no hace falta la IA
+    const respuestaCiudad =
+      s.estado === "producto" &&
+      !s.ciudad &&
+      palabrasMsg.length <= 3 &&
+      palabrasMsg.filter((p) => dudosas.includes(p) && !PALABRAS_COMUNES.has(p)).length === 1 &&
+      !palabrasMsg.some((p) => PALABRAS_DIRECCION.test(p));
+    let ciudadIA = respuestaCiudad ? palabrasMsg.find((p) => dudosas.includes(p)) : await interpretarCiudad(texto, dudosas, s);
     // Si la IA no respondió y el mensaje es una sola palabra del listado (que no es común), se toma como ciudad
     if (ciudadIA === undefined && unaPalabra && dudosas.includes(unaPalabra) && !PALABRAS_COMUNES.has(unaPalabra)) ciudadIA = unaPalabra;
     if (ciudadIA) {
       if (s.estado === "producto" && !/[?¿]/.test(texto)) {
         const sinCiudad = tn.replace(new RegExp(`(?<![a-z])${escaparRegex(ciudadIA)}(?![a-z])`), " ").trim();
+        // Un número de talla que va con la ciudad: "Vinces 42" es talla XL en Vinces
+        const numero = tallaDeNumero(sinCiudad);
+        if (numero && numero.opciones && numero.opciones.length === 1) return responderCierre({ talla: numero.opciones[0].toLowerCase(), ciudad: ciudadIA }, s, producto);
         const cierre = leerCierre(sinCiudad);
         if (cierre) return responderCierre({ talla: cierre.talla, ciudad: ciudadIA }, s, producto);
-        if (palabrasDe(texto).length <= 3) return responderCierre({ talla: null, ciudad: ciudadIA }, s, producto);
+        if (palabrasMsg.length <= 3) return responderCierre({ talla: null, ciudad: ciudadIA }, s, producto);
       }
       s.ciudad = titulo(ciudadIA);
     } else if (ciudadIA === null && unaPalabra && s.estado === "producto") {
