@@ -1,5 +1,6 @@
 // Saca de la base de logística los nombres de provincias, cantones, ciudades y parroquias de Ecuador.
-// Los guarda en cobertura/lugares.json para que el bot los reconozca en el chat.
+// Guarda en cobertura/lugares.json: "nombres" (todos) y "ambiguos" (los que también son calles, apellidos
+// o palabras comunes; el bot los confirma con la IA en cada mensaje).
 // Uso: node scripts/generar_lugares.js ruta/a/BASE_CONOCIMIENTO_LOGISTICA.md
 const fs = require("fs");
 const path = require("path");
@@ -11,15 +12,15 @@ if (!origen) {
 }
 const lineas = fs.readFileSync(origen, "utf8").split("\n");
 
-// Columnas que nombran lugares (las de sector o barrio no se usan: son nombres de calles y zonas)
+// Columnas que nombran lugares (las de sector o barrio no se usan: son calles y zonas)
 const COLUMNAS_LUGAR = new Set([
   "Provincia", "Provincia corregida", "Provincia original", "Cantón", "Localidad",
   "Ciudad / cantón", "Ciudad/centro", "Ciudad base", "Ciudad", "Otros nombres en las listas",
   "Localidades incluidas", "Localidades excluidas listadas",
 ]);
 
-// Palabras que son nombres de lugar pero también aparecen en el chat de forma normal, o nombres de persona comunes
-const NO_USAR = new Set([
+// Nombres que también son palabras comunes, calles, apellidos o nombres de persona
+const PALABRAS_AMBIGUAS = new Set([
   "mira", "pasaje", "playas", "limon", "ventanas", "central", "progreso", "union", "victoria", "esperanza",
   "asuncion", "unidad", "banos", "palenque", "norte", "sur", "centro", "mirador", "cabecera", "barrio",
   "sector", "ciudad", "canton", "parroquia", "provincia", "general", "urbano", "rural", "sin", "nota",
@@ -29,7 +30,11 @@ const NO_USAR = new Set([
   "mercedes", "pedro", "juan", "sofia", "rafael", "gabriel", "daniel", "esteban", "marcelino", "francisco",
   "tomas", "vicente", "antonio", "manuel", "raul", "teodoro", "isidro", "leonidas", "libre", "buena", "bueno",
   "real", "lomas", "pacto", "chimbo",
-  "angel", "aurora", "americas", "brisas", "carmen", "boliche", "shell", "rios", "cajas", "caracol", "colorado", "dorado", "cambio", "firma", "deseo", "joya", "monjas", "palmar", "merced", "paltas", "nono", "lorena", "julia", "guano", "loreto", "carmelo", "canuto", "lajas", "chota", "colon", "sucre", "olmedo", "espejo", "mejia", "montalvo", "rocafuerte", "vargas", "valdivia", "valencia", "ricaurte", "cevallos", "mera", "benitez", "calderon", "proano", "villegas", "quiroga", "lasso", "vinces", "espindola",
+  "angel", "aurora", "americas", "brisas", "carmen", "boliche", "shell", "rios", "cajas", "caracol", "colorado",
+  "dorado", "cambio", "firma", "deseo", "joya", "monjas", "palmar", "merced", "paltas", "nono", "lorena", "julia",
+  "guano", "loreto", "carmelo", "canuto", "lajas", "chota", "colon", "sucre", "olmedo", "espejo", "mejia",
+  "montalvo", "rocafuerte", "vargas", "valdivia", "valencia", "ricaurte", "cevallos", "mera", "benitez",
+  "calderon", "proano", "villegas", "quiroga", "lasso", "vinces", "espindola",
 ]);
 
 const normalizar = (s) =>
@@ -44,10 +49,11 @@ const normalizar = (s) =>
     .trim();
 
 const nombres = new Set();
+const ambiguos = new Set();
 const agregar = (nombre) => {
   if (nombre.length < 4 || nombre.split(" ").length > 4) return;
-  if (NO_USAR.has(nombre)) return;
   nombres.add(nombre);
+  if (PALABRAS_AMBIGUAS.has(nombre)) ambiguos.add(nombre);
 };
 
 let cabecera = null;
@@ -80,6 +86,7 @@ for (const linea of lineas) {
 const salida = {
   fuente: "BASE MAESTRA DE CONOCIMIENTO — LOGÍSTICA ECUADOR / GOO + LAAR (12/12/2026): provincias, cantones, ciudades y parroquias",
   nombres: [...nombres].sort((a, b) => b.length - a.length || a.localeCompare(b)),
+  ambiguos: [...ambiguos].sort(),
 };
 fs.writeFileSync(path.join(__dirname, "..", "cobertura", "lugares.json"), JSON.stringify(salida, null, 1) + "\n");
-console.log(`nombres: ${salida.nombres.length}, de una palabra: ${salida.nombres.filter((n) => !n.includes(" ")).length}`);
+console.log(`nombres: ${salida.nombres.length}, ambiguos: ${salida.ambiguos.length}`);

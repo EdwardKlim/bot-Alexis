@@ -126,14 +126,19 @@ const TEXTO_CIERRE_FORMULARIO = "Si te sirve, te dejo el pedido listo 😊 ¿Me 
 // Se generan con scripts/generar_lugares.js. Solo reconoce el nombre; no decide si hay envío.
 const CIUDADES_BASE =
   /tungurahua|pelileo|ambato|pichincha|quito|guayas|guayaquil|azuay|cuenca|manabi|manta|portoviejo|el oro|machala|santo domingo|loja|imbabura|ibarra|cotopaxi|latacunga|chimborazo|riobamba|los rios|babahoyo|esmeraldas|santa elena|orellana|sucumbios|napo|pastaza|morona|zamora|galapagos|carchi|canar|bolivar|duran|milagro|daule|samborondon|la libertad|sangolqui|tena|puyo|tulcan/;
-const LUGARES = require("./cobertura/lugares.json").nombres;
+const LUGARES = require("./cobertura/lugares.json");
 const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const CIUDADES = new RegExp(
-  `(?<![a-z])(?:${[...new Set([...LUGARES, ...CIUDADES_BASE.source.split("|")])]
-    .sort((a, b) => b.length - a.length)
-    .map(escaparRegex)
-    .join("|")})(?![a-z])`
-);
+const alternativas = (lista) => [...lista].sort((a, b) => b.length - a.length).map(escaparRegex).join("|");
+// Palabras que también son calles, apellidos, nombres de persona o palabras comunes (Vinces, Sucre, Colón, Mira...).
+// No cuentan como ciudad por sí solas: en cada mensaje la IA decide si el cliente da uno de esos nombres como lugar de entrega (ver interpretarCiudad)
+const AMBIGUOS = new Set([
+  ...LUGARES.ambiguos, "bolivar", "duran", "ibarra", "zamora", "orellana", "milagro", "pichincha", "chimborazo", "cotopaxi", "tungurahua", "carchi", "libertad",
+]);
+const TODOS_LOS_NOMBRES = [...new Set([...LUGARES.nombres, ...CIUDADES_BASE.source.split("|")])];
+// Nombres seguros: el bot los reconoce directo
+const CIUDADES = new RegExp(`(?<![a-z])(?:${alternativas(TODOS_LOS_NOMBRES.filter((n) => !AMBIGUOS.has(n)))})(?![a-z])`);
+// Nombres dudosos: si aparecen en el mensaje, la IA decide
+const DUDOSAS_RE = new RegExp(`(?<![a-z])(?:${alternativas(AMBIGUOS)})(?![a-z])`);
 const PROVINCIAS =
   /azuay|bolivar|canar|carchi|chimborazo|cotopaxi|el oro|esmeraldas|galapagos|guayas|imbabura|loja|los rios|manabi|morona|napo|orellana|pastaza|pichincha|santa elena|santo domingo|sucumbios|tungurahua|zamora/;
 
@@ -304,6 +309,60 @@ function ultimaPreguntaFue(s) {
 
 // Si el cliente contesta con un nombre que no conocemos (un pueblo, por ejemplo), la IA decide si es una ciudad de Ecuador.
 // Si no lo es, o no hay IA, devuelve null y el mensaje sigue su camino normal.
+// La IA decide si una palabra dudosa es el lugar de entrega, o si es una calle, un apellido o un nombre
+const MODELO_INTERPRETE = process.env.MODELO_INTERPRETE || "claude-sonnet-5-5";
+async function interpretarCiudad(texto, palabras, s) {
+  if (!ANTHROPIC_API_KEY) return null;
+  const ultimo = [...(s.historial || [])].reverse().find((h) => h.rol === "assistant")?.texto || "";
+  const controlador = new AbortController();
+  const tiempo = setTimeout(() => controlador.abort(), 15000);
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: MODELO_INTERPRETE,
+        max_tokens: 60,
+        system:
+          "Eres el asistente de una tienda que envía productos a domicilio en Ecuador, por WhatsApp. " +
+          "Algunas palabras del mensaje pueden ser el nombre de una ciudad, pueblo, cantón o parroquia de Ecuador, " +
+          "pero también pueden ser una calle, un apellido, un nombre de persona o una palabra común. " +
+          "Decide si el cliente da alguna de esas palabras como el lugar al que quiere que le envíen el pedido. " +
+          "Ejemplos: \"Calle Sucre 42, Quito\" -> null (Sucre es una calle); \"Para Vinces, talla L\" -> \"Vinces\"; " +
+          "\"Me llamo Lorenzo Mera\" -> null; \"Av. Pichincha y Olmedo\" -> null; \"Vivo en Pichincha\" -> \"Pichincha\"; " +
+          "\"Mira cómo el bot es redundante\" -> null. " +
+          "Responde solo JSON: {\"ciudad\": \"palabra tal como aparece en el mensaje\"} o {\"ciudad\": null}.",
+        messages: [
+          {
+            role: "user",
+            content: `Mensaje del cliente: "${texto}"\nPalabras que pueden ser ciudad: ${palabras.join(", ")}\nLo último que preguntó el bot: "${ultimo}"`,
+          },
+        ],
+      }),
+      signal: controlador.signal,
+    });
+    if (!res.ok) return null;
+    const datos = await res.json();
+    const salida = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const inicio = salida.indexOf("{");
+    const fin = salida.lastIndexOf("}");
+    if (inicio < 0 || fin < inicio) return null;
+    const { ciudad } = JSON.parse(salida.slice(inicio, fin + 1));
+    if (typeof ciudad !== "string") return null;
+    const limpia = norm(ciudad).trim();
+    return palabras.includes(limpia) ? limpia : null;
+  } catch (err) {
+    console.error("IA_ERROR interpretar", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    return null;
+  } finally {
+    clearTimeout(tiempo);
+  }
+}
+
 async function clasificarCiudad(texto) {
   if (!ANTHROPIC_API_KEY) return null;
   const controlador = new AbortController();
@@ -748,6 +807,22 @@ async function responder(cliente, texto, referral) {
     }
     const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad }, s, s.producto);
     return conAviso(r, `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`);
+  }
+
+  // Nombres dudosos (Vinces, Sucre, Colón...): la IA decide en este mensaje si el cliente da un lugar de entrega.
+  // Una calle o un apellido que se llama igual que un pueblo no cuenta como ciudad
+  const dudosas = [...new Set(tn.match(new RegExp(DUDOSAS_RE.source, "g")) || [])];
+  if (dudosas.length) {
+    const ciudadIA = await interpretarCiudad(texto, dudosas, s);
+    if (ciudadIA) {
+      if (s.estado === "producto" && !/[?¿]/.test(texto)) {
+        const sinCiudad = tn.replace(new RegExp(`(?<![a-z])${escaparRegex(ciudadIA)}(?![a-z])`), " ").trim();
+        const cierre = leerCierre(sinCiudad);
+        if (cierre) return responderCierre({ talla: cierre.talla, ciudad: ciudadIA }, s, producto);
+        if (palabrasDe(texto).length <= 3) return responderCierre({ talla: null, ciudad: ciudadIA }, s, producto);
+      }
+      s.ciudad = titulo(ciudadIA);
+    }
   }
 
   // Un nombre que el bot no conoce, dicho cuando le preguntamos la talla o la ciudad ("Empalme"): la IA decide si es una ciudad
