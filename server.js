@@ -159,8 +159,12 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   const tallaM = t.match(/\b(xxxl|xxl|xl|l)\b/);
   const talla = tallaM ? tallaM[1].toUpperCase() : null;
   const esM = !talla && /\bm\b/.test(t);
-  const pideVerde = /verde|militar/.test(t) && !/negro/.test(t);
+  // El color de la casa de la foto no es el color del traje: esa línea no cuenta para el color del producto
+  const sinFoto = norm(texto.replace(/📷 Foto de la dirección:[^\n]*/g, ""));
+  const pideVerde = /verde|militar/.test(sinFoto) && !/negro/.test(t);
 
+  // Una ubicación de Google Maps o una foto de la dirección ya cuentan como calle, número y referencia
+  const conUbicacion = /maps\.google\.com\/\?q=|Foto de la dirección:/.test(texto);
   const faltan = [];
   if (!nombre) faltan.push("nombre");
   if (!telefono) faltan.push("telefono");
@@ -169,9 +173,9 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   if (esRetiro) {
     if (!/agencia|servientrega|gintracom|oficina/.test(t)) faltan.push("agencia");
   } else {
-    if (!calles) faltan.push("calles");
-    if (!descripcion) faltan.push("numero");
-    if (!referencia) faltan.push("referencia");
+    if (!calles && !conUbicacion) faltan.push("calles");
+    if (!descripcion && !conUbicacion) faltan.push("numero");
+    if (!referencia && !conUbicacion) faltan.push("referencia");
   }
   if (!talla && !conocidos.talla) faltan.push(esM ? "talla_m" : "talla");
   if (pideVerde) faltan.push("color");
@@ -700,24 +704,31 @@ app.post("/webhook", (req, res) => {
   procesar(req.body).catch((err) => console.error("Error procesando:", err));
 });
 
+// Descarga un archivo que mandó el cliente (audio o foto) desde WhatsApp
+async function descargarMedia(mediaId) {
+  if (!mediaId) throw new Error("sin id de archivo");
+  // 1) WhatsApp responde con la dirección temporal del archivo
+  const meta = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${mediaId}`, {
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!meta.ok) throw new Error(`media ${meta.status}`);
+  const { url, mime_type } = await meta.json();
+  // 2) Descarga el archivo
+  const archivo = await fetch(url, {
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!archivo.ok) throw new Error(`descarga ${archivo.status}`);
+  return { bytes: Buffer.from(await archivo.arrayBuffer()), mime: mime_type || "application/octet-stream" };
+}
+
 // ----- AUDIOS: se transcriben con OpenAI y el texto entra al mismo flujo que un mensaje escrito -----
 async function transcribirAudio(mediaId) {
   if (!OPENAI_API_KEY || !mediaId) return null;
   try {
-    // 1) WhatsApp responde con la dirección temporal del archivo
-    const meta = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${mediaId}`, {
-      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!meta.ok) throw new Error(`media ${meta.status}`);
-    const { url, mime_type } = await meta.json();
-    // 2) Descarga el audio (normalmente ogg/opus)
-    const archivo = await fetch(url, {
-      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!archivo.ok) throw new Error(`descarga ${archivo.status}`);
-    const audio = new Blob([await archivo.arrayBuffer()], { type: mime_type || "audio/ogg" });
+    const { bytes, mime } = await descargarMedia(mediaId);
+    const audio = new Blob([bytes], { type: mime === "application/octet-stream" ? "audio/ogg" : mime });
     // 3) Transcripción en español
     const form = new FormData();
     form.append("file", audio, "audio.ogg");
@@ -752,6 +763,102 @@ async function responderAudio(cliente, mensaje) {
   return TEXTOS.audioNoEntendi;
 }
 
+// ----- UBICACIÓN Y FOTOS: cuentan como datos de envío, igual que un mensaje escrito -----
+const PROMPT_FOTO =
+  'Un cliente de una tienda en Ecuador manda esta foto para que le enviemos su pedido a domicilio. Saca solo lo útil para llegar a su casa: calle o nombre de calle si se lee, número de casa, nombre de edificio o conjunto, color de la casa o del portón, y un local o lugar cercano. No describas ni identifiques personas. Responde solo con JSON: {"direccion": "frase corta con esos datos, o vacío si no hay nada útil"}.';
+
+// Lee la foto con la IA de Claude y devuelve el texto de la dirección, o null
+async function leerFotoDireccion(bytes, mime, leyenda) {
+  if (!ANTHROPIC_API_KEY) return null;
+  const controlador = new AbortController();
+  const tiempo = setTimeout(() => controlador.abort(), 25000);
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: ANTHROPIC_MODEL,
+        max_tokens: 300,
+        system: PROMPT_FOTO,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image", source: { type: "base64", media_type: mime, data: bytes.toString("base64") } },
+              { type: "text", text: leyenda ? `Texto que escribió el cliente con la foto: ${leyenda}` : "El cliente no escribió texto con la foto." },
+            ],
+          },
+        ],
+      }),
+      signal: controlador.signal,
+    });
+    if (!res.ok) {
+      console.error("FOTO_IA_ERROR", res.status);
+      return null;
+    }
+    const datos = await res.json();
+    const texto = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const inicio = texto.indexOf("{");
+    const fin = texto.lastIndexOf("}");
+    if (inicio < 0 || fin < inicio) return null;
+    const { direccion } = JSON.parse(texto.slice(inicio, fin + 1));
+    return String(direccion || "").trim() || null;
+  } catch (err) {
+    console.error("FOTO_IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    return null;
+  } finally {
+    clearTimeout(tiempo);
+  }
+}
+
+// El dato de la ubicación o de la foto entra al formulario; el bot dice qué todavía falta o muestra el resumen
+function recibirDatoDeMedio(s, dato, acuse) {
+  const producto = s.producto;
+  if (!producto) return `${acuse} ¿Qué producto te interesa?`;
+  if (!["producto", "formulario", "confirmacion"].includes(s.estado)) return acuse;
+  if (s.estado === "producto") s.textoFormulario = "";
+  s.estado = "formulario";
+  s.textoFormulario += `\n${dato}`;
+  const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+  if (talla) s.talla = talla;
+  s.preguntasSinCierre = 0;
+  if (faltan.length) {
+    s.pendienteRecordatorio = true;
+    const lista = faltan.map((f) => PEDIR[f]).join("; ");
+    return `${acuse} Para registrar tu pedido todavía me falta: ${lista} 😊`;
+  }
+  s.pendienteRecordatorio = false;
+  s.estado = "confirmacion";
+  return { texto: [acuse, resumen(s, producto)] };
+}
+
+async function responderUbicacion(cliente, ubicacion) {
+  const s = sesionDe(cliente);
+  const enlace = `https://maps.google.com/?q=${ubicacion.latitude},${ubicacion.longitude}`;
+  return recibirDatoDeMedio(s, `📍 Ubicación de Google Maps: ${enlace}`, "📍 Recibí tu ubicación, gracias.");
+}
+
+async function responderFoto(cliente, mensaje) {
+  const s = sesionDe(cliente);
+  let direccion = null;
+  try {
+    const { bytes, mime } = await descargarMedia(mensaje.image?.id);
+    direccion = await leerFotoDireccion(bytes, mime, mensaje.image?.caption);
+  } catch (err) {
+    console.error("FOTO_NO_DESCARGADA", err.message);
+  }
+  if (!direccion) {
+    return s.producto
+      ? "Recibí tu foto 📷, gracias. ¿Me escribes la calle principal y la referencia para llegar?"
+      : "Recibí tu foto 📷. ¿Qué producto te interesa?";
+  }
+  return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${direccion}`, "📷 Recibí tu foto, gracias.");
+}
+
 async function procesar(body) {
   for (const entrada of body.entry || []) {
     for (const cambio of entrada.changes || []) {
@@ -774,12 +881,14 @@ async function procesar(body) {
         else if (mensaje.type === "reaction")
           respuesta = esPositivo(mensaje.reaction?.emoji) && sesion.estado === "confirmacion" ? await responder(cliente, "ok") : null;
         else if (mensaje.type === "audio") respuesta = await responderAudio(cliente, mensaje);
+        else if (mensaje.type === "location") respuesta = await responderUbicacion(cliente, mensaje.location || {});
+        else if (mensaje.type === "image") respuesta = await responderFoto(cliente, mensaje);
         else respuesta = TEXTOS.soloTexto;
         if (respuesta === null) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
         }
-        if (mensaje.type === "text" || mensaje.type === "audio") registrarRespuesta(cliente, respuesta);
+        if (mensaje.type !== "reaction") registrarRespuesta(cliente, respuesta);
         guardarSesiones();
         const pausa = pausaAleatoria();
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
