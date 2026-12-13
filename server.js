@@ -129,6 +129,17 @@ const PROVINCIAS =
 
 // Revisa que el formulario tenga todos los datos. Devuelve lo que falta.
 // "conocidos" son la talla y la ciudad que el cliente ya dio antes en el chat: no se vuelven a pedir.
+// Nombre dentro de un mensaje largo: "mi nombre es William Iván Palma" o "Miguel Zambrano Vera WhatsApp 0985..."
+const NOMBRE_CON_PALABRA = /(?:nombre(?:\s+completo)?(?:\s+es)?\s*:?|me llamo)\s+((?:[a-záéíóúñ]+\s+){1,3}[a-záéíóúñ]+)/i;
+const NOMBRE_ANTES_DE_DATO = /((?:[a-záéíóúñ]+\s+){1,3}[a-záéíóúñ]+)\s+(?:whatsapp|wpp|whats|número|numero|teléfono|telefono|celular)\b/i;
+const NO_ES_NOMBRE = /calle|avenida|\bav\b|talla|provincia|ciudad|canton|parroquia|sector|referencia|frente|agencia|servientrega|gintracom|envi|casa|colegio|quiero|verde|negro|militar|domicilio|retir|\bde\b|\bmi\b/i;
+function nombreEnTexto(texto) {
+  return [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO].some((re) => {
+    const m = texto.match(re);
+    return Boolean(m) && !NO_ES_NOMBRE.test(m[1]);
+  });
+}
+
 function revisarDatos(texto, esRetiro, conocidos = {}) {
   const t = norm(texto);
   const valores = texto
@@ -139,7 +150,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
 
   const telefono = /(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(t);
   const sinTelefono = t.replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, "");
-  const nombre = valores.some(
+  const nombre = nombreEnTexto(texto) || valores.some(
     (v) =>
       /^[a-zñáéíóú]{2,}\s+[a-zñáéíóú]{2,}/i.test(v) &&
       !/\d/.test(v) &&
@@ -155,7 +166,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   // Descripción del domicilio: número de casa, color de la casa o un local cercano
   const descripcion = numero || /color|blanc|roja|azul|verde|amarill|negr|gris|cafe|naranj|rosad|celeste|porton|edificio|departamento|depto|piso|local|casa|marron|beige|crema|plomo|morad|dorad/.test(t);
   const referencia =
-    /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro/.test(t);
+    /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro|sector|barrio|parroquia|ciudadela|urbanizacion/.test(t);
   // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor
   const tallaM = t.match(/\b(xxxl|xxl|xl|l|m)\b/);
   const talla = tallaM ? tallaM[1].toUpperCase() : null;
@@ -165,8 +176,9 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   const faltan = [];
   if (!nombre) faltan.push("nombre");
   if (!telefono) faltan.push("telefono");
-  if (!ciudad && !conocidos.ciudad) faltan.push("ciudad");
-  if (!provincia) faltan.push("provincia");
+  const agenciaConCiudad = /(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}/.test(t);
+  if (!ciudad && !conocidos.ciudad && !agenciaConCiudad) faltan.push("ciudad");
+  if (!provincia && !(esRetiro && agenciaConCiudad)) faltan.push("provincia");
   if (esRetiro) {
     if (!/agencia|servientrega|gintracom|oficina/.test(t)) faltan.push("agencia");
   } else {
@@ -241,14 +253,8 @@ function registrarPedido(s, cliente, producto) {
   guardarPedido(pedido);
 }
 
-// Con todos los datos: si hay ubicación o foto de la dirección, el pedido se registra sin esperar el OK.
-// Si no, el cliente debe responder OK al resumen.
-const DIRECCION_MEDIA = /📍 Ubicación de Google Maps|📷 Foto de la dirección/;
+// Con todos los datos el pedido se registra y el resumen se manda para revisión: no hace falta el OK
 function cerrarDatos(s, producto, cliente, acuse = null) {
-  if (!DIRECCION_MEDIA.test(s.textoFormulario)) {
-    s.estado = "confirmacion";
-    return resumen(s, producto);
-  }
   registrarPedido(s, cliente, producto);
   const texto = [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho."];
   return { texto: acuse ? [acuse, ...texto] : texto };
@@ -435,6 +441,8 @@ function promptIA(s, modo = "venta") {
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
+    "- Tabla de tallas por número, usada en Ecuador: 38 es M o L, 40 es L, 42 es XL, 44 es XXL, 46 es XXXL. El 48 y el 50 no los manejamos. Si el cliente dice un número, usa esta tabla para sugerirle la talla.",
+    "- Si el cliente da sus datos en un solo mensaje, no le pidas el formulario otra vez: pregúntale solo lo que falta.",
     "- Si el cliente pide una talla o un color, acéptalo tal cual. No digas que una talla o un color está agotado ni menciones stock.",
     "- Ofrece las tallas y los colores aunque haya poco disponible. No ofrezcas el verde militar por tu cuenta; si preguntan por el color, confirma que también lo tenemos.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
@@ -530,6 +538,18 @@ function leerRespuestaIA(texto) {
 
 // Devuelve la respuesta para un mensaje de texto de un cliente.
 // "referral" llega solo en el primer mensaje de un clic en un anuncio de WhatsApp.
+// Tabla de números de talla usada en Ecuador, con su equivalencia en nuestras tallas
+const TABLA_NUMEROS = { 38: ["M", "L"], 40: ["L"], 42: ["XL"], 44: ["XXL"], 46: ["XXXL"] };
+const NUMEROS_SIN_TALLA = [48, 50];
+function tallaDeNumero(tn) {
+  const m = tn.trim().match(/^(?:talla\s+)?(\d{2})$/);
+  if (!m) return null;
+  const numero = Number(m[1]);
+  if (TABLA_NUMEROS[numero]) return { numero, opciones: TABLA_NUMEROS[numero] };
+  if (NUMEROS_SIN_TALLA.includes(numero)) return { numero, sinTalla: true };
+  return null;
+}
+
 // Reinicio para pruebas: solo los números de PRUEBA_NUMEROS (variable de entorno) pueden borrar su conversación
 const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
 
@@ -580,6 +600,17 @@ async function responder(cliente, texto, referral) {
     return (await respuestaIA(s)) || "Ya recibimos tu pedido 😊. Si necesitas algo más, escríbeme aquí.";
   }
 
+  // Un número de talla (38, 42...) se traduce con la tabla y se anota o se sugiere
+  const numeroTalla = s.producto && !s.talla ? tallaDeNumero(tn) : null;
+  if (numeroTalla) {
+    const { numero, opciones, sinTalla } = numeroTalla;
+    if (sinTalla) return "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
+    if (opciones.length > 1) return `Según la tabla, el ${numero} sería talla ${opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
+    const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad: null }, s, s.producto);
+    const aviso = `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`;
+    return typeof r.texto === "string" ? { ...r, texto: `${aviso} ${r.texto}` } : { ...r, texto: [aviso, ...r.texto] };
+  }
+
   if (s.estado === "confirmacion") {
     if (/^(si|confirmo|ok|dale|listo|correcto|asi es)\b/.test(tn) || esPositivo(texto)) {
       registrarPedido(s, cliente, producto);
@@ -602,13 +633,16 @@ async function responder(cliente, texto, referral) {
     s.preguntasSinCierre = 0;
     if (faltan.length) {
       s.pendienteRecordatorio = true;
-      return pedirFormulario(s, r);
+      return mensajePedirDatos(faltan);
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
   }
 
   if (s.estado === "formulario") {
+    // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
+    if (/domicilio/.test(tn)) s.retiro = false;
+    if (/(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
     const intent = intencion(tn);
     const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || texto.length > 60;
     // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
