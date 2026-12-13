@@ -554,11 +554,13 @@ function tallaDeNumero(tn) {
 // "42 Quito" o "talla 42, Quito": el número de la tabla y el resto del mensaje se leen juntos.
 // Si el resto es solo talla o ciudad, devuelve la talla y la ciudad. Con 38 (M o L) y ciudad, devuelve solo la ciudad.
 function leerNumeroConResto(tn) {
-  const m = tn.match(/(?:^|\s)(?:talla\s+)?(38|40|42|44|46)(?=\s|$|[,.;])/);
+  const m = tn.match(/(?:^|\s)(?:talla\s+)?(38|40|42|44|46|48|50)(?=\s|$|[,.;])/);
   if (!m) return null;
   const numero = Number(m[1]);
-  const opciones = TABLA_NUMEROS[numero];
   const resto = tn.replace(m[0], " ");
+  // 48 y 50 no los manejamos: solo cuenta si el mensaje es talla o ciudad, para no confundir un número de calle
+  if (NUMEROS_SIN_TALLA.includes(numero)) return leerCierre(resto) ? { numero, sinTalla: true } : null;
+  const opciones = TABLA_NUMEROS[numero];
   if (opciones.length === 1) {
     const cierre = leerCierre(`${resto} ${opciones[0].toLowerCase()}`);
     return cierre ? { numero, opciones, cierre } : null;
