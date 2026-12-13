@@ -181,8 +181,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const numero = /\d/.test(sinTelefono);
   // Descripción del domicilio: número de casa, color de la casa o un local cercano
   const descripcion = numero || /color|blanc|roja|azul|verde|amarill|negr|gris|cafe|naranj|rosad|celeste|porton|edificio|departamento|depto|piso|local|casa|marron|beige|crema|plomo|morad|dorad/.test(t);
-  const referencia =
-    /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro|sector|barrio|parroquia|ciudadela|urbanizacion/.test(t);
+  const referencia = numero || /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro|sector|barrio|parroquia|ciudadela|urbanizacion/.test(t);
   // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor.
   // Los zapatos (tallas numéricas) no tienen talla con letra
   const tallaM = producto?.tallas?.numericas ? null : t.match(/\b(xxxl|xxl|xl|l|m)\b/);
@@ -206,7 +205,6 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
     if (!/agencia|servientrega|gintracom|oficina/.test(t)) faltan.push("agencia");
   } else {
     if (!calles && !conUbicacion) faltan.push("calles");
-    if (!descripcion && !conUbicacion) faltan.push("numero");
     if (!referencia && !conUbicacion) faltan.push("referencia");
   }
   if (!talla && !conocidos.talla) faltan.push("talla");
@@ -221,9 +219,9 @@ const PEDIR = {
   ciudad: "tu ciudad",
   provincia: "tu provincia",
   agencia: "la agencia donde lo retiras",
-  calles: "la calle principal y la calle secundaria (por ejemplo: Luxemburgo y Portugal)",
+  calles: "las dos calles (por ejemplo: Luxemburgo y Portugal)",
   numero: "la descripción de tu domicilio (número de casa, color o un local cercano)",
-  referencia: "la referencia del domicilio (un lugar cercano para encontrarte)",
+  referencia: "la referencia (número de casa o un lugar cercano)",
   talla: "la talla",
   modelo: "el modelo (mira las fotos y dime cuál)",
   talla_m: "confirmar la talla (si usas M, te recomiendo XL)",
@@ -232,13 +230,13 @@ const PEDIR = {
 
 function mensajeFaltan(faltan) {
   const lista = faltan.map((f) => PEDIR[f]).join("; ");
-  return `Gracias por tus datos. Para registrar tu pedido todavía me falta: ${lista}. Sin esos datos no puedo registrar el pedido, así que envíamelos por favor 😊`;
+  return `Gracias. Para registrar tu pedido me falta: ${lista} 😊`;
 }
 
 // Respuesta a un mensaje que no trae datos: reacciona y pide lo que falta, sin decir que recibió datos
 function mensajePedirDatos(faltan) {
   const lista = faltan.map((f) => PEDIR[f]).join("; ");
-  return `Te leo 😊. Para registrar tu pedido todavía me falta: ${lista}. Sin esos datos no puedo registrarlo, así que envíamelos por favor.`;
+  return `Te leo 😊. Para registrar tu pedido me falta: ${lista}.`;
 }
 
 // Color del traje según lo que escribió el cliente. La foto de la dirección no cuenta: su color es el de la casa
@@ -1274,7 +1272,7 @@ function recibirDatoDeMedio(s, dato, acuse, cliente) {
   if (faltan.length) {
     s.pendienteRecordatorio = true;
     const lista = faltan.map((f) => PEDIR[f]).join("; ");
-    return `${acuse} Para registrar tu pedido todavía me falta: ${lista} 😊`;
+    return `${acuse} Para registrar tu pedido me falta: ${lista} 😊`;
   }
   s.pendienteRecordatorio = false;
   return cerrarDatos(s, producto, cliente, acuse);
