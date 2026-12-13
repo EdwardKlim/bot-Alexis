@@ -1,0 +1,89 @@
+{
+  "codigo": "NB-530",
+  "nombre": "Zapatillas New Balance 530",
+  "precio": 47.9,
+  "precio_dos_pares": 79.99,
+  "tallas": {
+    "numericas": [39, 40, 41, 42, 43]
+  },
+  "modelos": [
+    { "nombre": "negro con blanco", "alias": ["negro con blanco", "todo negro", "negro"] },
+    { "nombre": "blanco con negro", "alias": ["blanco con negro"] },
+    { "nombre": "blanco con plata", "alias": ["blanco con plata", "blanco con plateado", "plata", "plateado"] },
+    { "nombre": "blanco total", "alias": ["blanco total", "todo blanco", "totalmente blanco"] },
+    { "nombre": "blanco con azul", "alias": ["blanco con azul", "azul marino", "azul", "navy"] },
+    { "nombre": "rojo con blanco", "alias": ["rojo con blanco", "rojo"] },
+    { "nombre": "gris", "alias": ["gris"] },
+    { "nombre": "verde con blanco", "alias": ["verde con blanco", "verde"] }
+  ],
+  "colores": [
+    "negro con blanco",
+    "blanco con negro",
+    "blanco con plata",
+    "blanco total",
+    "blanco con azul",
+    "rojo con blanco",
+    "gris",
+    "verde con blanco"
+  ],
+  "anuncios": [],
+  "consulta_antes_de_fotos": true,
+  "video_al_cierre": true,
+  "pedidos_sufijo": "NB530",
+  "seguimiento": "las New Balance 530",
+  "fotos": [
+    { "archivo": "nb-530-foto-1.jpg" },
+    { "archivo": "nb-530-foto-2.jpg" },
+    { "archivo": "nb-530-foto-3.jpg" },
+    { "archivo": "nb-530-foto-4.jpg" },
+    { "archivo": "nb-530-foto-5.jpg" },
+    { "archivo": "nb-530-foto-6.jpg" },
+    { "archivo": "nb-530-foto-7.jpg" },
+    { "archivo": "nb-530-foto-8.jpg" },
+    { "archivo": "nb-530-foto-9.jpg" },
+    { "archivo": "nb-530-foto-10.jpg" },
+    { "archivo": "nb-530-foto-11.jpg" },
+    { "archivo": "nb-530-foto-12.jpg" },
+    { "archivo": "nb-530-foto-13.jpg" },
+    { "archivo": "nb-530-foto-14.jpg" }
+  ],
+  "videos": [
+    { "archivo": "nb-530-video-1.mp4" }
+  ],
+  "palabras": [
+    "new balance",
+    "zapatillas",
+    "zapatos",
+    "tenis",
+    "530"
+  ],
+  "respuestas": {
+    "saludo": "¡Hola! 😊 Te muestro las zapatillas New Balance 530. Cada par cuesta $47.90, o 2 pares por $79.99. Envío gratis y pagas en efectivo al recibir.",
+    "cierre_talla_modelo_ciudad": "¿Qué talla y qué modelo deseas, y a qué ciudad te lo enviamos? 😊",
+    "cierre_talla_modelo": "¿Qué talla y qué modelo deseas? 😊",
+    "cierre_talla_ciudad": "¿Qué talla necesitas y a qué ciudad te lo enviamos? 😊",
+    "cierre_talla": "¿Qué talla necesitas? 😊",
+    "cierre_modelo_ciudad": "¿Qué modelo te gusta y a qué ciudad te lo enviamos? 😊",
+    "cierre_modelo": "¿Qué modelo te gusta? Mira las fotos y dime cuál 😊",
+    "cierre_ciudad": "¿A qué ciudad te lo enviamos? Así te dejo el pedido listo 😊",
+    "precio": "Cada par cuesta $47.90 y 2 pares salen en $79.99, con envío gratis 💵. Pagas en efectivo al recibir.",
+    "envio": "Llega en 2 a 3 días hábiles 🚚. El envío es gratis.",
+    "retiro": "Sí, puedes retirarlo en agencia 😊. Tienes máximo 3 días para hacerlo.",
+    "garantia": "Somos una empresa confiable. Si no te queda o llega dañado, te lo cambiamos 😊",
+    "confianza": "Sí, somos una empresa confiable 😊. Si no te queda o llega dañado, te lo cambiamos.",
+    "ubicacion": "Estamos en Pelileo 📍. Te lo enviamos a domicilio con Servientrega o Gintracom, o puedes retirarlo en agencia.",
+    "material": "Son zapatillas New Balance 530 con malla y suela ABZORB 👟.",
+    "colores": "Tenemos estos modelos 😊: negro con blanco, blanco con negro, blanco con plata, blanco total, blanco con azul, rojo con blanco, gris y verde con blanco. Mira las fotos y dime cuál te gusta.",
+    "medidas": "Las medidas exactas por talla te las confirma el equipo en breve 😊.",
+    "talla": "Tenemos las tallas 39, 40, 41, 42 y 43 😊. ¿Cuál usas?",
+    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos las tallas 39, 40, 41, 42 y 43. ¿Cuál usas?",
+    "talla_sin": "Esa talla no la tenemos 😊. Tenemos las tallas 39, 40, 41, 42 y 43. ¿Cuál usas?",
+    "formulario": "¡Genial! 😊 Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🛣️ Calle principal y calle secundaria\n📍 Referencia del domicilio\n🏠 Descripción del domicilio (número de casa, color o un local cercano)\n👟 Talla y modelo\n\nMándalos como te sea más fácil; te respondo cuando termines 😊",
+    "formulario_retiro": "¡Genial! 😊 Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega o Gintracom)\n👟 Talla y modelo\n\nMándalos como te sea más fácil; te respondo cuando termines 😊",
+    "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n🛣️ Calle principal y calle secundaria\n📍 Referencia del domicilio\n🏠 Descripción del domicilio (número de casa, color o un local cercano)\n\nMándalos como te sea más fácil; te respondo cuando termines 😊",
+    "formulario_retiro_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega o Gintracom)\n\nMándalos como te sea más fácil; te respondo cuando termines 😊",
+    "video": "Claro 😊 Te envío el video.",
+    "video_no_disponible": "Ahorita no tengo el video a la mano 😊. Déjame confirmarlo con el equipo.",
+    "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"
+  }
+}

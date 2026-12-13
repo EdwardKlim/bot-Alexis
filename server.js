@@ -77,6 +77,7 @@ function sesionDe(cliente) {
       estado: "inicio", // inicio | producto | formulario | confirmacion | pedido_recibido | humano
       retiro: false,
       talla: null,
+      modelo: null, // color o modelo del producto (solo los productos con "modelos", como las zapatillas)
       ciudad: null,
       intentos: 0,
       textoFormulario: "",
@@ -116,7 +117,7 @@ function intencion(tn) {
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
 const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
-const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar)\b/;
+const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 
 // Dentro del formulario, cada dos preguntas el bot vuelve a pedir los datos para cerrar la venta
 const PREGUNTAS_PARA_CIERRE = 2;
@@ -155,7 +156,7 @@ function nombreEnTexto(texto) {
   });
 }
 
-function revisarDatos(texto, esRetiro, conocidos = {}) {
+function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const t = norm(texto);
   const valores = texto
     .split(/\n|,|;/)
@@ -182,10 +183,11 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
   const descripcion = numero || /color|blanc|roja|azul|verde|amarill|negr|gris|cafe|naranj|rosad|celeste|porton|edificio|departamento|depto|piso|local|casa|marron|beige|crema|plomo|morad|dorad/.test(t);
   const referencia =
     /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro|sector|barrio|parroquia|ciudadela|urbanizacion/.test(t);
-  // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor
-  const tallaM = t.match(/\b(xxxl|xxl|xl|l|m)\b/);
+  // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor.
+  // Los zapatos (tallas numéricas) no tienen talla con letra
+  const tallaM = producto?.tallas?.numericas ? null : t.match(/\b(xxxl|xxl|xl|l|m)\b/);
   // Si no hay talla con letra, un número de la tabla dicho en el mensaje cuenta (42 → XL). El 38 (M o L) no se decide solo
-  const numeroDeTalla = !tallaM && !conocidos.talla ? buscarNumeroTalla(texto) : null;
+  const numeroDeTalla = !tallaM && !conocidos.talla ? buscarNumeroTalla(texto, producto) : null;
   const talla = tallaM
     ? tallaM[1].toUpperCase()
     : numeroDeTalla && numeroDeTalla.opciones && numeroDeTalla.opciones.length === 1
@@ -208,6 +210,8 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
     if (!referencia && !conUbicacion) faltan.push("referencia");
   }
   if (!talla && !conocidos.talla) faltan.push("talla");
+  // El modelo (color) lo recoge el bot en la conversación (ver capturarModelo); aquí solo se revisa que ya esté
+  if (producto?.modelos && !conocidos.modelo) faltan.push("modelo");
   return { faltan, talla };
 }
 
@@ -221,6 +225,7 @@ const PEDIR = {
   numero: "la descripción de tu domicilio (número de casa, color o un local cercano)",
   referencia: "la referencia del domicilio (un lugar cercano para encontrarte)",
   talla: "la talla",
+  modelo: "el modelo (mira las fotos y dime cuál)",
   talla_m: "confirmar la talla (si usas M, te recomiendo XL)",
   color: "confirmar el color (por ahora tenemos negro)",
 };
@@ -249,8 +254,8 @@ function resumen(s, producto, registrado = false) {
     registrado ? "Confirmo los datos de tu pedido:" : "Revisa tu pedido:",
     `Producto: ${producto.nombre}`,
     `Talla: ${s.talla || "por confirmar"}`,
-    `Color: ${colorDe(s, producto)}`,
-    `Precio: $${producto.precio.toFixed(2)}, envío gratis, pagas al recibir`,
+    producto.modelos ? `Modelo: ${s.modelo || "por confirmar"}` : `Color: ${colorDe(s, producto)}`,
+    `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
     `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
     registrado
@@ -262,16 +267,18 @@ function resumen(s, producto, registrado = false) {
 // Registra el pedido en la hoja y en los logs. La respuesta al cliente no depende de la hoja
 function registrarPedido(s, cliente, producto) {
   s.estado = "pedido_recibido";
+  // En los productos con modelo, el modelo va junto al código: así se ve en la hoja sin cambiar sus columnas
   const pedido = {
     cliente,
-    producto: producto.codigo,
+    producto: producto.modelos ? `${producto.codigo} - ${s.modelo || "sin modelo"}` : producto.codigo,
     retiro: Boolean(s.retiro),
     talla: s.talla || "",
     datos: s.textoFormulario.trim(),
   };
+  if (producto.modelos) pedido.modelo = s.modelo || "";
   // El pedido queda también en los logs, por si la hoja falla
   console.log("PEDIDO", JSON.stringify(pedido));
-  guardarPedido(pedido);
+  guardarPedido(pedido, producto);
 }
 
 // Con todos los datos el pedido se registra y el resumen se manda para revisión: no hace falta el OK
@@ -294,17 +301,21 @@ function conCierre(resp, s, producto, siempre = false) {
     if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return base;
     s.preguntasSinCierre = 0;
   }
-  const cierre = s.talla ? r.cierre_ciudad : s.ciudad ? r.cierre_talla : r.cierre_talla_ciudad;
+  const cierre = cierreFaltante(s, producto);
   return cierre ? { ...base, cierre } : base;
 }
 
-// La pregunta que falta según lo que ya tenemos: la talla, la ciudad o las dos
-const cierreFaltante = (s, r) => (s.talla ? r.cierre_ciudad : s.ciudad ? r.cierre_talla : r.cierre_talla_ciudad);
+// La pregunta que falta según la talla, el modelo y la ciudad que ya tenemos. Null si ya está todo.
+// La clave es cierre_ más lo que falta, en ese orden: cierre_talla_ciudad, cierre_modelo_ciudad...
+function cierreFaltante(s, producto) {
+  const falta = [!s.talla && "talla", producto.modelos && !s.modelo && "modelo", !s.ciudad && "ciudad"].filter(Boolean);
+  return falta.length ? producto.respuestas[`cierre_${falta.join("_")}`] || null : null;
+}
 
-// ¿La última respuesta del bot preguntó por la talla o la ciudad?
+// ¿La última respuesta del bot preguntó por la talla, el modelo o la ciudad?
 function ultimaPreguntaFue(s) {
   const ultima = [...s.historial].reverse().find((h) => h.rol === "assistant");
-  return Boolean(ultima && /talla|ciudad/i.test(ultima.texto));
+  return Boolean(ultima && /talla|ciudad|modelo/i.test(ultima.texto));
 }
 
 // Si el cliente contesta con un nombre que no conocemos (un pueblo, por ejemplo), la IA decide si es una ciudad de Ecuador.
@@ -417,25 +428,73 @@ const AFIRMA = /^(si|claro|dale|ok|listo|quiero|si quiero|me lo llevo|comprar)$/
 // Palabras que pueden acompañar a la talla o a la ciudad ("talla XL para Quito")
 const RELLENO_CIERRE = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|ciudad|provincia|quiero|lo|enviar|envio|vivo|por|favor|porfa|porfavor|gracias)$/;
 
-// Lee una respuesta corta con talla y/o ciudad: "XL", "Quito", "XL, Quito", "talla L para Guayaquil".
-// Si trae otras palabras, devuelve null y el mensaje se trata como una pregunta normal.
-function leerCierre(tn) {
+// En los zapatos también se aceptan estas palabras junto a la talla y el modelo: "quiero los zapatos 40 modelo blanco con azul"
+const RELLENO_CIERRE_NB = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|un|una|uno|par|pares|modelo|color|quiero|necesito|tengo|zapatos|zapatillas|zapato|tenis|new|balance|nb|530|lo|enviar|envio|vivo|por|favor|porfa|porfavor|gracias|ciudad|provincia)$/;
+
+// Modelo (color) de un producto dicho en un texto ya normalizado. Los nombres más largos se buscan primero,
+// así "blanco con azul" no deja que "azul" cuente aparte. Estricto: solo nombres de varias palabras, porque en la
+// hoja de datos "negro" o "verde" pueden ser el color de la casa. Devuelve el modelo solo si nombra uno.
+function quitarModelo(texto, producto, estricto) {
+  const nombres = producto.modelos
+    .flatMap((m) => m.alias.map((a) => ({ a, nombre: m.nombre })))
+    .filter(({ a }) => !estricto || a.includes(" "))
+    .sort((x, y) => y.a.length - x.a.length);
+  let resto = texto;
+  const encontrados = new Set();
+  for (const { a, nombre } of nombres) {
+    const patron = `(?<![a-z])${escaparRegex(a)}(?![a-z])`;
+    if (new RegExp(patron).test(resto)) {
+      encontrados.add(nombre);
+      resto = resto.replace(new RegExp(patron, "g"), " ");
+    }
+  }
+  return { modelo: encontrados.size === 1 ? [...encontrados][0] : null, resto };
+}
+
+// El modelo que el cliente nombra en un texto (null si no nombra ninguno, o nombra varios)
+function modeloEnTexto(texto, producto, estricto = false) {
+  if (!producto?.modelos) return null;
+  return quitarModelo(` ${norm(texto)} `, producto, estricto).modelo;
+}
+
+// En el formulario el modelo se toma del mensaje que lo nombre con claridad (ver quitarModelo)
+function capturarModelo(s, texto) {
+  if (!s.producto?.modelos || s.modelo) return;
+  s.modelo = modeloEnTexto(texto, s.producto, true);
+}
+
+// Lo que el formulario ya sabe de la talla, el modelo y la ciudad
+const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo });
+
+// Lee una respuesta corta con talla, modelo y/o ciudad: "XL", "Quito", "XL, Quito", "talla L para Guayaquil",
+// "40 blanco con azul para Quito". Si trae otras palabras, devuelve null y el mensaje se trata como una pregunta normal.
+function leerCierre(tn, producto = null) {
   let resto = ` ${tn.replace(/[,.;:!]+/g, " ").replace(/\s+/g, " ").trim()} `;
   let talla = null;
   let ciudad = null;
-  const mt = resto.match(/ (xxxl|xxl|xl|l|m) /);
+  let modelo = null;
+  // Las tallas de los zapatos son números (39 a 43); las del traje son letras (M, L, XL...)
+  const mt = producto?.tallas?.numericas
+    ? resto.match(new RegExp(` (${Object.keys(tablaTallas(producto)).join("|")}) `))
+    : resto.match(/ (xxxl|xxl|xl|l|m) /);
   if (mt) {
     talla = mt[1];
     resto = resto.replace(mt[0], " ");
+  }
+  if (producto?.modelos) {
+    const m = quitarModelo(resto, producto, false);
+    modelo = m.modelo;
+    resto = m.resto;
   }
   const mc = resto.match(new RegExp(`(?<![a-z])(?:${CIUDADES.source})(?![a-z])`));
   if (mc) {
     ciudad = mc[0];
     resto = resto.replace(mc[0], " ");
   }
-  if (!talla && !ciudad) return null;
-  const sobra = resto.trim().split(/\s+/).filter(Boolean).some((w) => !RELLENO_CIERRE.test(w));
-  return sobra ? null : { talla, ciudad };
+  if (!talla && !ciudad && !modelo) return null;
+  const relleno = producto?.modelos ? RELLENO_CIERRE_NB : RELLENO_CIERRE;
+  const sobra = resto.trim().split(/\s+/).filter(Boolean).some((w) => !relleno.test(w));
+  return sobra ? null : { talla, ciudad, modelo };
 }
 
 const titulo = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
@@ -443,28 +502,30 @@ const titulo = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 // Pide el formulario. Si ya hay talla y ciudad, no vuelve a pedirlas.
 function pedirFormulario(s, r) {
   s.preguntasSinCierre = 0; // al pedir el formulario se reinicia la cuenta de preguntas
-  const listo = Boolean(s.talla && s.ciudad);
+  const listo = Boolean(s.talla && s.ciudad && (!s.producto?.modelos || s.modelo));
   if (s.retiro) return listo && r.formulario_retiro_listo ? r.formulario_retiro_listo : r.formulario_retiro;
   return listo && r.formulario_listo ? r.formulario_listo : r.formulario;
 }
 
 // Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
-function responderCierre({ talla, ciudad }, s, producto) {
+function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const r = producto.respuestas;
-  if (talla) s.talla = talla.toUpperCase();
+  if (talla) s.talla = String(talla).toUpperCase();
   if (ciudad) s.ciudad = titulo(ciudad);
+  if (modelo) s.modelo = modelo;
+  const partes = [s.talla && `talla ${s.talla}`, s.modelo && producto.modelos && `modelo ${s.modelo}`].filter(Boolean).join(" y ");
 
-  if (s.talla && s.ciudad) {
+  if (s.talla && s.ciudad && (!producto.modelos || s.modelo)) {
     s.estado = "formulario";
     s.textoFormulario = "";
     s.intentos = 0;
-    return { texto: [`Perfecto, talla ${s.talla} para ${s.ciudad} 😊`, pedirFormulario(s, r)] };
+    const f = formularioConVideo(s, producto);
+    return { texto: [`Perfecto, ${partes} para ${s.ciudad} 😊`, f.texto], ...(f.videos ? { videos: f.videos } : {}) };
   }
-  if (s.talla) {
-    const texto = `Anotado, talla ${s.talla}.`;
-    return { texto, cierre: r.cierre_ciudad };
-  }
-  return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre: r.cierre_talla };
+  const cierre = cierreFaltante(s, producto);
+  if (s.ciudad && partes) return { texto: `Perfecto, ${partes} para ${s.ciudad} 😊`, cierre };
+  if (partes) return { texto: `Anotado, ${partes}.`, cierre };
+  return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre };
 }
 
 // ----- RESPUESTAS CON IA: para cualquier mensaje que las reglas no cubren -----
@@ -545,7 +606,7 @@ function etapaIA(s) {
   if (s.estado === "pedido_recibido") {
     return "Etapa: el pedido ya quedó registrado. No pidas talla ni datos. Responde lo que pregunte y dile que le escribirán para coordinar el despacho.";
   }
-  const faltan = [!s.talla && "la talla", !s.ciudad && "la ciudad"].filter(Boolean).join(" y ");
+  const faltan = [!s.talla && "la talla", s.producto.modelos && !s.modelo && "el modelo", !s.ciudad && "la ciudad"].filter(Boolean).join(" y ");
   return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va al final de la respuesta.`;
 }
 
@@ -564,6 +625,26 @@ function promptMenu() {
   ].join("\n");
 }
 
+// Reglas de talla para la IA: el traje va por letras (con su tabla de números); los zapatos van por número directo
+function reglasTalla(producto) {
+  if (producto?.tallas?.numericas) {
+    return ["- Las tallas que manejamos son 39, 40, 41, 42 y 43. Si el cliente dice otra, dile cuáles tenemos y pregúntale cuál usa."];
+  }
+  return [
+    "- Tabla de tallas por número, usada en Ecuador: 38 es M o L, 40 es L, 42 es XL, 44 es XXL, 46 es XXXL. El 48 y el 50 no los manejamos. Si el cliente dice un número, usa esta tabla para sugerirle la talla.",
+    "- Las tallas que manejamos son M, L, XL, XXL y XXXL. No digas que una talla es la más pequeña o la más grande si no está en esa lista.",
+    "- Si el cliente dice un número que no está en la tabla de tallas (por ejemplo 30), no lo conviertas en talla. Dile cuáles tallas tenemos y pregúntale cuál usa.",
+  ];
+}
+
+// Regla de colores: el traje tiene el verde militar, que la IA no ofrece por su cuenta; los zapatos ofrecen sus modelos
+function reglaColores(producto) {
+  if (producto?.modelos) {
+    return "- Ofrece las tallas y los modelos que tenemos aunque haya poco disponible. Si preguntan por los colores, menciona los modelos. Si el cliente nombra un color que no es de ningún modelo, pídele que elija uno de los que tenemos.";
+  }
+  return "- Ofrece las tallas y los colores aunque haya poco disponible. No ofrezcas el verde militar por tu cuenta; si preguntan por el color, confirma que también lo tenemos.";
+}
+
 function promptIA(s, modo = "venta") {
   if (modo === "menu") return promptMenu();
   const reglas = [
@@ -576,15 +657,13 @@ function promptIA(s, modo = "venta") {
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
-    "- Tabla de tallas por número, usada en Ecuador: 38 es M o L, 40 es L, 42 es XL, 44 es XXL, 46 es XXXL. El 48 y el 50 no los manejamos. Si el cliente dice un número, usa esta tabla para sugerirle la talla.",
+    ...reglasTalla(s.producto),
     "- Si el cliente da sus datos en un solo mensaje, no le pidas el formulario otra vez: pregúntale solo lo que falta.",
     "- Nunca digas que reiniciaste la conversación, que borraste datos ni que cambiaste el pedido: no puedes hacerlo desde aquí. Si el cliente quiere corregir un dato del pedido, dile que el equipo lo confirma al coordinar el despacho.",
     "- Si el cliente pide una talla o un color, acéptalo tal cual. No digas que una talla o un color está agotado ni menciones stock.",
-    "- Ofrece las tallas y los colores aunque haya poco disponible. No ofrezcas el verde militar por tu cuenta; si preguntan por el color, confirma que también lo tenemos.",
+    reglaColores(s.producto),
     "- Haz una sola pregunta por mensaje. No repitas frases que ya dijiste en esta conversación: revisa el historial.",
-    "- Las tallas que manejamos son M, L, XL, XXL y XXXL. No digas que una talla es la más pequeña o la más grande si no está en esa lista.",
-    "- Si el cliente dice un número que no está en la tabla de tallas (por ejemplo 30), no lo conviertas en talla. Dile cuáles tallas tenemos y pregúntale cuál usa.",
-    "- Si el cliente ya dio su talla o su ciudad, no se las vuelvas a preguntar.",
+    "- Si el cliente ya dio su talla, su modelo o su ciudad, no se las vuelvas a preguntar.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
     "- Solo di que ya tienes un dato si aparece en 'Lo que ya sabemos'. No vuelvas a preguntar lo que el cliente ya contestó.",
     '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["respuesta corta que termina con una sola pregunta"]}. Un solo mensaje.',
@@ -603,7 +682,7 @@ function promptIA(s, modo = "venta") {
   }
   const p = s.producto;
   const r = p.respuestas;
-  const conocido = [s.talla && `talla ${s.talla}`, s.ciudad && `ciudad ${s.ciudad}`].filter(Boolean).join(", ") || "nada todavía";
+  const conocido = [s.talla && `talla ${s.talla}`, s.modelo && `modelo ${s.modelo}`, s.ciudad && `ciudad ${s.ciudad}`].filter(Boolean).join(", ") || "nada todavía";
   return [
     ...reglas,
     "",
@@ -678,22 +757,32 @@ function leerRespuestaIA(texto) {
 
 // Devuelve la respuesta para un mensaje de texto de un cliente.
 // "referral" llega solo en el primer mensaje de un clic en un anuncio de WhatsApp.
-// Tabla de números de talla usada en Ecuador, con su equivalencia en nuestras tallas
+// Tabla de números de talla usada en Ecuador, con su equivalencia en nuestras tallas (el traje)
 const TABLA_NUMEROS = { 38: ["M", "L"], 40: ["L"], 42: ["XL"], 44: ["XXL"], 46: ["XXXL"] };
 const NUMEROS_SIN_TALLA = [48, 50];
-function tallaDeNumero(tn) {
+// Tallas de cada producto: el traje usa la tabla de arriba; los zapatos (tallas.numericas en su ficha) usan el número directo
+function tablaTallas(producto) {
+  if (!producto?.tallas?.numericas) return TABLA_NUMEROS;
+  return Object.fromEntries(producto.tallas.numericas.map((n) => [String(n), [String(n)]]));
+}
+const sinTallas = (producto) => (producto?.tallas?.numericas ? [] : NUMEROS_SIN_TALLA);
+function tallaDeNumero(tn, producto = null) {
   const m = tn.trim().match(/^(?:talla\s+)?(\d{2})$/);
   if (!m) return null;
   const numero = Number(m[1]);
-  if (TABLA_NUMEROS[numero]) return { numero, opciones: TABLA_NUMEROS[numero] };
-  if (NUMEROS_SIN_TALLA.includes(numero)) return { numero, sinTalla: true };
+  const tabla = tablaTallas(producto);
+  if (tabla[numero]) return { numero, opciones: tabla[numero] };
+  if (sinTallas(producto).includes(numero)) return { numero, sinTalla: true };
   // Otro número de talla que no manejamos (30, por ejemplo): no se convierte en ninguna talla
   if (numero >= 28 && numero <= 60) return { numero, fuera: true };
   return null;
 }
 
-// Número de la tabla de tallas (38 a 50) que no es parte de otra palabra ni de un precio
-const REGEX_NUMERO_TABLA = /(?<![\w.:\/#+$-])(38|40|42|44|46|48|50)(?![\w\/:-]|[,.]\d)/;
+// Número de la tabla de tallas que no es parte de otra palabra ni de un precio (38 a 50 en el traje; 39 a 43 en los zapatos)
+const regexNumeroTabla = (producto) => {
+  const numeros = [...Object.keys(tablaTallas(producto)), ...sinTallas(producto).map(String)];
+  return new RegExp(`(?<![\\w.:/#+$-])(${numeros.join("|")})(?![\\w/:-]|[,.]\\d)`);
+};
 // Palabras que pueden estar junto a una talla: el pedido, las tallas, los colores, el producto, las ciudades y las referencias.
 // Un número junto a otra palabra (un nombre de calle, por ejemplo) se toma como parte de la dirección
 const PALABRAS_JUNTO_TALLA = /^(la|el|de|del|al|para|por|favor|porfa|quiero|necesito|necesita|me|mi|es|seria|uso|usar|tengo|dame|si|a|que|lo|un|una|enviar|envio|ciudad|talla|tallas|xs|s|m|l|xl|xxl|xxxl|negro|verde|militar|kit|lluvia|impermeable|traje|parque|frente|cerca|junto|lado|colegio|escuela|iglesia|mercado|tienda|farmacia|banco|local|referencia|gracias|hola|buenas|buenos|dias|tardes|noches|pueden|puede)$/;
@@ -704,11 +793,11 @@ const palabrasDe = (s) => s.replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter
 // Busca un número de la tabla dicho en el mensaje y decide si es la talla mirando las palabras que lo rodean.
 // "talla 42", "42 Quito", "quiero la 42 para Quito" y "Quito, 42" son talla. "Calle Luxemburgo 42", "casa 42"
 // o "Luxemburgo 42, Quito" son dirección. Ante la duda no lo toma: el bot pregunta la talla.
-function buscarNumeroTalla(texto) {
+function buscarNumeroTalla(texto, producto = null) {
   const t = norm(texto);
   const ciudadExacta = new RegExp(`^(?:${CIUDADES.source})$`);
   const juntoTalla = (w) => /^\d+$/.test(w) || PALABRAS_JUNTO_TALLA.test(w) || ciudadExacta.test(w);
-  const re = new RegExp(REGEX_NUMERO_TABLA.source, "g");
+  const re = new RegExp(regexNumeroTabla(producto).source, "g");
   let m;
   while ((m = re.exec(t))) {
     const partesAntes = t.slice(0, m.index).split(/[,;\n]/);
@@ -725,15 +814,15 @@ function buscarNumeroTalla(texto) {
     const despuesOk = b1 === null || juntoTalla(b1);
     if (a1 === "talla" || (antesOk && despuesOk)) {
       const numero = Number(m[1]);
-      if (NUMEROS_SIN_TALLA.includes(numero)) return { numero, sinTalla: true };
-      return { numero, opciones: TABLA_NUMEROS[numero] };
+      if (sinTallas(producto).includes(numero)) return { numero, sinTalla: true };
+      return { numero, opciones: tablaTallas(producto)[numero] };
     }
   }
   return null;
 }
 
 // ¿Hay un número de la tabla en el mensaje? (no decide si es talla)
-const tieneNumeroTabla = (texto) => REGEX_NUMERO_TABLA.test(norm(texto));
+const tieneNumeroTabla = (texto, producto = null) => regexNumeroTabla(producto).test(norm(texto));
 
 // La ciudad de nuestra lista que aparece en el mensaje, si hay alguna
 function ciudadEnTexto(texto) {
@@ -741,10 +830,15 @@ function ciudadEnTexto(texto) {
   return m ? titulo(m[0]) : null;
 }
 
-// Pone un aviso delante de la respuesta, sea texto, lista o {texto}
+// Pone un aviso delante de la respuesta, sea texto, lista o {texto}. Sin aviso, la respuesta sigue igual
 function conAviso(r, aviso) {
+  if (!aviso) return r;
   return typeof r.texto === "string" ? { ...r, texto: `${aviso} ${r.texto}` } : { ...r, texto: [aviso, ...r.texto] };
 }
+
+// Aviso de la tabla de tallas del traje ("el 42 es talla XL"). En los zapatos el número ya es la talla
+const avisoTalla = (numero, talla, producto) =>
+  producto?.tallas?.numericas ? null : `Según la tabla, el ${numero} es talla ${talla} 😊.`;
 
 // Reinicio para pruebas: solo los números de PRUEBA_NUMEROS (variable de entorno) pueden borrar su conversación
 const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
@@ -797,28 +891,28 @@ async function responder(cliente, texto, referral) {
   }
 
   // Un número de talla (38, 42...) se traduce con la tabla y se anota o se sugiere
-  const numeroTalla = s.producto && !s.talla ? tallaDeNumero(tn) : null;
+  const numeroTalla = s.producto && !s.talla ? tallaDeNumero(tn, producto) : null;
   if (numeroTalla) {
     const { numero, opciones, sinTalla, fuera } = numeroTalla;
-    if (fuera) return "Esa talla no la tenemos por número 😊. Nuestras tallas son M, L, XL, XXL y XXXL. ¿Cuál usas?";
-    if (sinTalla) return "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
+    if (fuera) return r.talla_fuera || "Esa talla no la tenemos por número 😊. Nuestras tallas son M, L, XL, XXL y XXXL. ¿Cuál usas?";
+    if (sinTalla) return r.talla_sin || "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
     if (opciones.length > 1) return `Según la tabla, el ${numero} sería talla ${opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
-    const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad: null }, s, s.producto);
-    return conAviso(r, `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`);
+    const resp = responderCierre({ talla: opciones[0].toLowerCase(), ciudad: null, modelo: null }, s, producto);
+    return conAviso(resp, avisoTalla(numero, opciones[0], producto));
   }
   // Un número de la tabla dicho en cualquier parte del mensaje ("42 Quito", "quiero la 42 para Quito") se relaciona con la talla.
   // Si el mensaje trae datos de dirección, lo lee el formulario (ver más abajo)
-  const numeroEnMensaje = s.estado === "producto" && !s.talla && !/[?¿]/.test(texto) && !esDatoSuelto(texto) ? buscarNumeroTalla(texto) : null;
+  const numeroEnMensaje = s.estado === "producto" && !s.talla && !/[?¿]/.test(texto) && !esDatoSuelto(texto) ? buscarNumeroTalla(texto, producto) : null;
   if (numeroEnMensaje) {
     const { numero, opciones, sinTalla } = numeroEnMensaje;
-    if (sinTalla) return "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
+    if (sinTalla) return r.talla_sin || "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
     const ciudad = ciudadEnTexto(texto);
     if (opciones.length > 1) {
       if (ciudad) s.ciudad = ciudad;
       return `Según la tabla, el ${numero} sería talla ${opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
     }
-    const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad }, s, s.producto);
-    return conAviso(r, `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`);
+    const resp = responderCierre({ talla: opciones[0].toLowerCase(), ciudad, modelo: modeloEnTexto(texto, producto) }, s, producto);
+    return conAviso(resp, avisoTalla(numero, opciones[0], producto));
   }
 
   // Nombres dudosos (Vinces, Sucre, Colón...): la IA decide en este mensaje si el cliente da un lugar de entrega.
@@ -841,11 +935,12 @@ async function responder(cliente, texto, referral) {
       if (s.estado === "producto" && !/[?¿]/.test(texto)) {
         const sinCiudad = tn.replace(new RegExp(`(?<![a-z])${escaparRegex(ciudadIA)}(?![a-z])`), " ").trim();
         // Un número de talla que va con la ciudad: "Vinces 42" es talla XL en Vinces
-        const numero = tallaDeNumero(sinCiudad);
-        if (numero && numero.opciones && numero.opciones.length === 1) return responderCierre({ talla: numero.opciones[0].toLowerCase(), ciudad: ciudadIA }, s, producto);
-        const cierre = leerCierre(sinCiudad);
-        if (cierre) return responderCierre({ talla: cierre.talla, ciudad: ciudadIA }, s, producto);
-        if (palabrasMsg.length <= 3) return responderCierre({ talla: null, ciudad: ciudadIA }, s, producto);
+        const numero = tallaDeNumero(sinCiudad, producto);
+        const modelo = modeloEnTexto(sinCiudad, producto);
+        if (numero && numero.opciones && numero.opciones.length === 1) return responderCierre({ talla: numero.opciones[0].toLowerCase(), ciudad: ciudadIA, modelo }, s, producto);
+        const cierre = leerCierre(sinCiudad, producto);
+        if (cierre) return responderCierre({ talla: cierre.talla, ciudad: ciudadIA, modelo: cierre.modelo || modelo }, s, producto);
+        if (palabrasMsg.length <= 3) return responderCierre({ talla: null, ciudad: ciudadIA, modelo }, s, producto);
       }
       s.ciudad = titulo(ciudadIA);
     } else if (ciudadIA === null && unaPalabra && s.estado === "producto") {
@@ -855,7 +950,7 @@ async function responder(cliente, texto, referral) {
   }
 
   // Un nombre que el bot no conoce, dicho cuando le preguntamos la talla o la ciudad ("Empalme"): la IA decide si es una ciudad
-  if (s.estado === "producto" && !s.ciudad && !/[?¿\d]/.test(texto) && palabrasDe(texto).length <= 3 && ultimaPreguntaFue(s) && !esSocial(tn) && !intencion(tn) && !leerCierre(tn)) {
+  if (s.estado === "producto" && !s.ciudad && !/[?¿\d]/.test(texto) && palabrasDe(texto).length <= 3 && ultimaPreguntaFue(s) && !esSocial(tn) && !intencion(tn) && !leerCierre(tn, producto)) {
     const ciudad = await clasificarCiudad(texto);
     if (ciudad) return responderCierre({ talla: null, ciudad }, s, producto);
   }
@@ -874,10 +969,11 @@ async function responder(cliente, texto, referral) {
 
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
   // después el bot espera en silencio, como en el formulario
-  if (s.estado === "producto" && !leerCierre(tn) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto)))) {
+  if (s.estado === "producto" && !leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))) {
     s.estado = "formulario";
     s.textoFormulario = `\n${texto}`;
-    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+    capturarModelo(s, texto);
+    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
     if (faltan.length) {
@@ -897,7 +993,7 @@ async function responder(cliente, texto, referral) {
     // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
     const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn);
     if (intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
-      const respuesta = intent === "video" ? respuestaVideo(producto) : r[intent];
+      const respuesta = intent === "video" ? respuestaVideo(producto, s) : r[intent];
       s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
       if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return respuesta;
       // Después de varias preguntas el bot no se queda solo respondiendo: vuelve a pedir los datos para cerrar
@@ -911,10 +1007,11 @@ async function responder(cliente, texto, referral) {
     }
     // Un mensaje sin ningún dato (por ejemplo "se ven finos") no se guarda en el pedido: el bot
     // reacciona a lo que dijo y vuelve a pedir lo que falta, sin sumar intentos
-    const antes = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad }).faltan;
+    capturarModelo(s, texto);
+    const antes = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto).faltan;
     const textoAntes = s.textoFormulario;
     s.textoFormulario += `\n${texto}`;
-    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+    const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     // Un nombre suelto solo cuenta si va con mayúsculas ("Juan Pérez"): "se ven finos" no es un nombre
     const quitados = antes.filter((x) => !faltan.includes(x));
     const nombreClaro = /\b[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+\s+[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+/.test(texto);
@@ -944,10 +1041,10 @@ async function responder(cliente, texto, referral) {
     s.estado = "formulario";
     s.textoFormulario = "";
     s.intentos = 0;
-    return pedirFormulario(s, r);
+    return respuestaFormulario(s, producto);
   }
   if (s.estado === "producto" && !/[?¿]/.test(texto)) {
-    const cierre = leerCierre(tn);
+    const cierre = leerCierre(tn, producto);
     if (cierre) return responderCierre(cierre, s, producto);
   }
 
@@ -959,18 +1056,24 @@ async function responder(cliente, texto, referral) {
     s.estado = "formulario";
     s.textoFormulario = "";
     s.intentos = 0;
-    return pedirFormulario(s, r);
+    return respuestaFormulario(s, producto);
   }
   if (/domicilio/.test(tn)) s.retiro = false;
   if (/retir|agencia/.test(tn)) s.retiro = true;
-  if (intent === "video") return conCierre(respuestaVideo(producto), s, producto);
+  if (intent === "video") return conCierre(respuestaVideo(producto, s), s, producto);
   if (intent) return conCierre(r[intent], s, producto);
 
   const ia = await respuestaIA(s);
   if (ia) return ia;
   console.log("PREGUNTA SIN RESPUESTA:", cliente, texto);
+  // Una palabra que coincide con varios modelos ("blanco"): se muestran las opciones
+  const candidatos = modelosCandidatos(texto, s.producto);
+  if (candidatos.length > 1) {
+    const lista = candidatos.length > 2 ? `${candidatos.slice(0, -1).join(", ")} y ${candidatos[candidatos.length - 1]}` : candidatos.join(" y ");
+    return { texto: `Tengo estos modelos: ${lista}. ¿Cuál te gusta? 😊` };
+  }
   // Si ya le preguntamos la talla o la ciudad, no repetimos la pregunta completa: solo la que falta
-  if (ultimaPreguntaFue(s) && cierreFaltante(s, r)) return { texto: "No te entendí bien 😊.", cierre: cierreFaltante(s, r) };
+  if (ultimaPreguntaFue(s) && cierreFaltante(s, producto)) return { texto: "No te entendí bien 😊.", cierre: cierreFaltante(s, producto) };
   return conCierre(r.desconocida, s, producto);
 }
 
@@ -1158,7 +1261,7 @@ function recibirDatoDeMedio(s, dato, acuse, cliente) {
   if (s.estado === "producto") s.textoFormulario = "";
   s.estado = "formulario";
   s.textoFormulario += `\n${dato}`;
-  const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+  const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
   if (talla) s.talla = talla;
   s.preguntasSinCierre = 0;
   if (faltan.length) {
@@ -1252,14 +1355,22 @@ async function procesar(body) {
   }
 }
 
-// Envía el pedido confirmado al script de Google, que lo escribe en la hoja de pedidos
-async function guardarPedido(pedido) {
-  if (!PEDIDOS_WEBHOOK_URL) return;
+// Envía el pedido confirmado al script de Google, que lo escribe en la hoja de pedidos.
+// Cada producto con "pedidos_sufijo" tiene su propia hoja: PEDIDOS_WEBHOOK_URL_<sufijo> y PEDIDOS_TOKEN_<sufijo>.
+// Si esa variable no existe, el pedido no va a la hoja del kit: queda en los logs (PEDIDO y PEDIDO_SIN_HOJA)
+async function guardarPedido(pedido, producto = null) {
+  const sufijo = producto?.pedidos_sufijo;
+  const url = sufijo ? process.env[`PEDIDOS_WEBHOOK_URL_${sufijo}`] : PEDIDOS_WEBHOOK_URL;
+  const token = sufijo ? process.env[`PEDIDOS_TOKEN_${sufijo}`] : PEDIDOS_TOKEN;
+  if (!url) {
+    if (sufijo) console.error("PEDIDO_SIN_HOJA", sufijo, JSON.stringify(pedido));
+    return;
+  }
   try {
-    const res = await fetch(PEDIDOS_WEBHOOK_URL, {
+    const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: PEDIDOS_TOKEN, ...pedido }),
+      body: JSON.stringify({ token, ...pedido }),
     });
     const texto = await res.text();
     if (!res.ok || texto.trim() !== "ok") {
@@ -1270,15 +1381,45 @@ async function guardarPedido(pedido) {
   }
 }
 
-// Respuesta a "quiero ver el video": el texto, y los videos que existan en la carpeta del producto
-function respuestaVideo(producto) {
-  const videos = (producto.videos || []).filter((v) => {
+// Videos del producto que existen en la carpeta productos/videos
+function videosExistentes(producto) {
+  return (producto.videos || []).filter((v) => {
     const existe = fs.existsSync(path.join(__dirname, "productos", "videos", v.archivo));
     if (!existe) console.error("VIDEO_NO_ENCONTRADO", v.archivo);
     return existe;
   });
+}
+
+// Respuesta a "quiero ver el video": el texto, y los videos que existan en la carpeta del producto
+function respuestaVideo(producto, s) {
+  const videos = videosExistentes(producto);
   if (!videos.length) return producto.respuestas.video_no_disponible;
+  if (s) s.videoEnviado = true;
   return { texto: producto.respuestas.video, videos };
+}
+
+// Al pasar al formulario (cierre), los productos con "video_al_cierre" mandan el video aparte, en su propio mensaje.
+// Solo se manda una vez por conversación: si ya salió (porque lo pidieron), no se repite.
+function formularioConVideo(s, producto) {
+  const texto = pedirFormulario(s, producto.respuestas);
+  if (!producto.video_al_cierre || s.videoEnviado) return { texto };
+  const videos = videosExistentes(producto);
+  if (!videos.length) return { texto };
+  s.videoEnviado = true;
+  return { texto, videos };
+}
+function respuestaFormulario(s, producto) {
+  const f = formularioConVideo(s, producto);
+  return f.videos ? f : f.texto;
+}
+
+// Palabras de un mensaje que coinciden con el nombre de varios modelos ("blanco" → blanco con negro, blanco con plata...)
+function modelosCandidatos(texto, producto) {
+  if (!producto?.modelos) return [];
+  const palabras = norm(texto).split(" ").filter((p) => p.length >= 4);
+  return producto.modelos
+    .filter((m) => palabras.some((p) => norm(m.nombre).split(" ").includes(p)))
+    .map((m) => m.nombre);
 }
 
 // Bienvenida: el texto del producto y las fotos que existan en la carpeta productos/fotos
@@ -1288,6 +1429,11 @@ function respuestaSaludo(producto, s) {
     if (!existe) console.error("FOTO_NO_ENCONTRADA", f.archivo);
     return existe;
   });
+  // Los zapatos: primero la pregunta de talla y modelo, y después las fotos para que las vea
+  if (producto.consulta_antes_de_fotos) {
+    const cierre = cierreFaltante(s, producto);
+    return { texto: cierre ? [producto.respuestas.saludo, cierre] : producto.respuestas.saludo, fotos };
+  }
   return conCierre({ texto: producto.respuestas.saludo, fotos }, s, producto, true);
 }
 
@@ -1416,9 +1562,10 @@ function diaEcuador(ms) {
 }
 
 function textoSeguimiento(s) {
+  const producto = s.producto?.seguimiento || "el kit para la lluvia";
   return s.estado === "formulario"
-    ? "Hola 😊 Te escribo para ver si todavía quieres el kit para la lluvia. Solo me faltan tus datos para dejarte el pedido listo."
-    : "Hola 😊 ¿Sigues interesado en el kit para la lluvia? Si quieres, dime tu talla y tu ciudad y te dejo el pedido listo.";
+    ? `Hola 😊 Te escribo para ver si todavía quieres ${producto}. Solo me faltan tus datos para dejarte el pedido listo.`
+    : `Hola 😊 ¿Sigues interesado en ${producto}? Si quieres, dime tu talla y tu ciudad y te dejo el pedido listo.`;
 }
 
 async function ejecutarSeguimientos(ahora = Date.now()) {
@@ -1456,7 +1603,7 @@ async function recordatoriosFormulario(ahora = Date.now()) {
     if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
     if (!jornadaActual(ahora)) continue;
     s.pendienteRecordatorio = false;
-    const { faltan } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
+    const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
     if (!faltan.length) continue;
     const lista = faltan.map((f) => PEDIR[f]).join("; ");
     await enviarTexto(cliente, `Ya casi 😊 Para registrar tu pedido todavía me falta: ${lista}.`);
