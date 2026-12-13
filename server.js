@@ -169,7 +169,13 @@ function revisarDatos(texto, esRetiro, conocidos = {}) {
     /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro|sector|barrio|parroquia|ciudadela|urbanizacion/.test(t);
   // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor
   const tallaM = t.match(/\b(xxxl|xxl|xl|l|m)\b/);
-  const talla = tallaM ? tallaM[1].toUpperCase() : null;
+  // Si no hay talla con letra, un número de la tabla dicho en el mensaje cuenta (42 → XL). El 38 (M o L) no se decide solo
+  const numeroDeTalla = !tallaM && !conocidos.talla ? buscarNumeroTalla(texto) : null;
+  const talla = tallaM
+    ? tallaM[1].toUpperCase()
+    : numeroDeTalla && numeroDeTalla.opciones && numeroDeTalla.opciones.length === 1
+      ? numeroDeTalla.opciones[0]
+      : null;
 
   // Una ubicación de Google Maps o una foto de la dirección ya cuentan como calle, número y referencia
   const conUbicacion = /maps\.google\.com\/\?q=|Foto de la dirección:/.test(texto);
@@ -551,22 +557,42 @@ function tallaDeNumero(tn) {
   return null;
 }
 
-// "42 Quito" o "talla 42, Quito": el número de la tabla y el resto del mensaje se leen juntos.
-// Si el resto es solo talla o ciudad, devuelve la talla y la ciudad. Con 38 (M o L) y ciudad, devuelve solo la ciudad.
-function leerNumeroConResto(tn) {
-  const m = tn.match(/(?:^|\s)(?:talla\s+)?(38|40|42|44|46|48|50)(?=\s|$|[,.;])/);
-  if (!m) return null;
-  const numero = Number(m[1]);
-  const resto = tn.replace(m[0], " ");
-  // 48 y 50 no los manejamos: solo cuenta si el mensaje es talla o ciudad, para no confundir un número de calle
-  if (NUMEROS_SIN_TALLA.includes(numero)) return leerCierre(resto) ? { numero, sinTalla: true } : null;
-  const opciones = TABLA_NUMEROS[numero];
-  if (opciones.length === 1) {
-    const cierre = leerCierre(`${resto} ${opciones[0].toLowerCase()}`);
-    return cierre ? { numero, opciones, cierre } : null;
+// Palabras que, junto a un número, dicen que es parte de una dirección ("calle 42", "casa 42", "42 av")
+const PALABRAS_DIRECCION = /^(calle|c|av|avda|avenida|casa|lote|lt|mz|manzana|km|no|numero|piso|dpto|depto|departamento|edificio|edif|torre|bloque|solar|villa|urb|urbanizacion|conjunto|cdla|ciudadela|sector|barrio|parroquia|y|e|entre|esquina|frente|pasaje|callejon|via|bulevar)$/;
+const MARCAS_DIRECCION = /\b(calle|av|avda|avenida|casa|lote|mz|manzana|km|numero|piso|dpto|depto|departamento|edificio|edif|torre|bloque|urbanizacion|conjunto|cdla|ciudadela|sector|barrio|parroquia|pasaje|callejon|via|bulevar)\b/;
+
+// Busca un número de la tabla (38 a 50) dicho en el mensaje. Un número que es parte de una dirección no cuenta:
+// "talla 42" siempre cuenta; "42 Quito", "Quito, 42" y "quiero la 42" sí; "Calle Luxemburgo 42" o "casa 42" no.
+function buscarNumeroTalla(texto) {
+  const t = norm(texto);
+  const re = /(?<![\w.:\/#+$-])(38|40|42|44|46|48|50)(?![\w\/:-]|[,.]\d)/g;
+  let m;
+  while ((m = re.exec(t))) {
+    const antesSeg = t.slice(0, m.index).split(/[,;\n]/).pop();
+    const despuesSeg = t.slice(m.index + m[0].length).split(/[,;\n]/)[0];
+    const palabraAntes = antesSeg.replace(/[.:]/g, " ").trim().split(/\s+/).pop() || "";
+    const palabraDespues = despuesSeg.replace(/[.:]/g, " ").trim().split(/\s+/)[0] || "";
+    if (palabraAntes !== "talla") {
+      if (PALABRAS_DIRECCION.test(palabraAntes) || PALABRAS_DIRECCION.test(palabraDespues)) continue;
+      // En un segmento con palabras de dirección, el número solo cuenta si va primero ("42 Av Amazonas")
+      if (MARCAS_DIRECCION.test(antesSeg + m[0] + despuesSeg) && antesSeg.trim() !== "") continue;
+    }
+    const numero = Number(m[1]);
+    if (NUMEROS_SIN_TALLA.includes(numero)) return { numero, sinTalla: true };
+    return { numero, opciones: TABLA_NUMEROS[numero] };
   }
-  const solo = leerCierre(resto);
-  return solo && solo.ciudad && !solo.talla ? { numero, opciones, ciudadSola: solo.ciudad } : null;
+  return null;
+}
+
+// La ciudad de nuestra lista que aparece en el mensaje, si hay alguna
+function ciudadEnTexto(texto) {
+  const m = norm(texto).match(new RegExp(`(?<![a-z])(?:${CIUDADES.source})(?![a-z])`));
+  return m ? titulo(m[0]) : null;
+}
+
+// Pone un aviso delante de la respuesta, sea texto, lista o {texto}
+function conAviso(r, aviso) {
+  return typeof r.texto === "string" ? { ...r, texto: `${aviso} ${r.texto}` } : { ...r, texto: [aviso, ...r.texto] };
 }
 
 // Reinicio para pruebas: solo los números de PRUEBA_NUMEROS (variable de entorno) pueden borrar su conversación
@@ -621,19 +647,26 @@ async function responder(cliente, texto, referral) {
 
   // Un número de talla (38, 42...) se traduce con la tabla y se anota o se sugiere
   const numeroTalla = s.producto && !s.talla ? tallaDeNumero(tn) : null;
-  // "42 Quito": el número de la tabla y la ciudad vienen en el mismo mensaje (solo en la etapa de producto)
-  const numeroConResto = s.estado === "producto" && s.producto && !s.talla && !numeroTalla ? leerNumeroConResto(tn) : null;
-  if (numeroConResto && numeroConResto.ciudadSola) {
-    s.ciudad = titulo(numeroConResto.ciudadSola);
-    return `Según la tabla, el ${numeroConResto.numero} sería talla ${numeroConResto.opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
-  }
-  if (numeroTalla || numeroConResto) {
-    const { numero, opciones, sinTalla, cierre } = numeroTalla || numeroConResto;
+  if (numeroTalla) {
+    const { numero, opciones, sinTalla } = numeroTalla;
     if (sinTalla) return "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
     if (opciones.length > 1) return `Según la tabla, el ${numero} sería talla ${opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
-    const r = responderCierre(cierre || { talla: opciones[0].toLowerCase(), ciudad: null }, s, s.producto);
-    const aviso = `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`;
-    return typeof r.texto === "string" ? { ...r, texto: `${aviso} ${r.texto}` } : { ...r, texto: [aviso, ...r.texto] };
+    const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad: null }, s, s.producto);
+    return conAviso(r, `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`);
+  }
+  // Un número de la tabla dicho en cualquier parte del mensaje ("42 Quito", "quiero la 42 para Quito") se relaciona con la talla.
+  // Si el mensaje trae datos de dirección, lo lee el formulario (ver más abajo)
+  const numeroEnMensaje = s.estado === "producto" && !s.talla && !/[?¿]/.test(texto) && !esDatoSuelto(texto) ? buscarNumeroTalla(texto) : null;
+  if (numeroEnMensaje) {
+    const { numero, opciones, sinTalla } = numeroEnMensaje;
+    if (sinTalla) return "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
+    const ciudad = ciudadEnTexto(texto);
+    if (opciones.length > 1) {
+      if (ciudad) s.ciudad = ciudad;
+      return `Según la tabla, el ${numero} sería talla ${opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
+    }
+    const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad }, s, s.producto);
+    return conAviso(r, `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`);
   }
 
   if (s.estado === "confirmacion") {
