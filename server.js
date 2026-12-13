@@ -122,8 +122,18 @@ const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|
 const PREGUNTAS_PARA_CIERRE = 2;
 const TEXTO_CIERRE_FORMULARIO = "Si te sirve, te dejo el pedido listo 😊 ¿Me ayudas con tus datos?";
 
-const CIUDADES =
+// Ciudades base del bot, más las provincias, cantones, ciudades y parroquias de la base de logística (cobertura/lugares.json).
+// Se generan con scripts/generar_lugares.js. Solo reconoce el nombre; no decide si hay envío.
+const CIUDADES_BASE =
   /tungurahua|pelileo|ambato|pichincha|quito|guayas|guayaquil|azuay|cuenca|manabi|manta|portoviejo|el oro|machala|santo domingo|loja|imbabura|ibarra|cotopaxi|latacunga|chimborazo|riobamba|los rios|babahoyo|esmeraldas|santa elena|orellana|sucumbios|napo|pastaza|morona|zamora|galapagos|carchi|canar|bolivar|duran|milagro|daule|samborondon|la libertad|sangolqui|tena|puyo|tulcan/;
+const LUGARES = require("./cobertura/lugares.json").nombres;
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const CIUDADES = new RegExp(
+  `(?<![a-z])(?:${[...new Set([...LUGARES, ...CIUDADES_BASE.source.split("|")])]
+    .sort((a, b) => b.length - a.length)
+    .map(escaparRegex)
+    .join("|")})(?![a-z])`
+);
 const PROVINCIAS =
   /azuay|bolivar|canar|carchi|chimborazo|cotopaxi|el oro|esmeraldas|galapagos|guayas|imbabura|loja|los rios|manabi|morona|napo|orellana|pastaza|pichincha|santa elena|santo domingo|sucumbios|tungurahua|zamora/;
 
