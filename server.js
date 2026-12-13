@@ -557,32 +557,48 @@ function tallaDeNumero(tn) {
   return null;
 }
 
-// Palabras que, junto a un número, dicen que es parte de una dirección ("calle 42", "casa 42", "42 av")
-const PALABRAS_DIRECCION = /^(calle|c|av|avda|avenida|casa|lote|lt|mz|manzana|km|no|numero|piso|dpto|depto|departamento|edificio|edif|torre|bloque|solar|villa|urb|urbanizacion|conjunto|cdla|ciudadela|sector|barrio|parroquia|y|e|entre|esquina|frente|pasaje|callejon|via|bulevar)$/;
-const MARCAS_DIRECCION = /\b(calle|av|avda|avenida|casa|lote|mz|manzana|km|numero|piso|dpto|depto|departamento|edificio|edif|torre|bloque|urbanizacion|conjunto|cdla|ciudadela|sector|barrio|parroquia|pasaje|callejon|via|bulevar)\b/;
+// Número de la tabla de tallas (38 a 50) que no es parte de otra palabra ni de un precio
+const REGEX_NUMERO_TABLA = /(?<![\w.:\/#+$-])(38|40|42|44|46|48|50)(?![\w\/:-]|[,.]\d)/;
+// Palabras que pueden estar junto a una talla: el pedido, las tallas, los colores, el producto, las ciudades y las referencias.
+// Un número junto a otra palabra (un nombre de calle, por ejemplo) se toma como parte de la dirección
+const PALABRAS_JUNTO_TALLA = /^(la|el|de|del|al|para|por|favor|porfa|quiero|necesito|necesita|me|mi|es|seria|uso|usar|tengo|dame|si|a|que|lo|un|una|enviar|envio|ciudad|talla|tallas|xs|s|m|l|xl|xxl|xxxl|negro|verde|militar|kit|lluvia|impermeable|traje|parque|frente|cerca|junto|lado|colegio|escuela|iglesia|mercado|tienda|farmacia|banco|local|referencia|gracias|hola|buenas|buenos|dias|tardes|noches|pueden|puede)$/;
+// Palabras que anuncian una dirección: "calle 42", "casa 42", "av quito 42"
+const PALABRAS_DIRECCION = /^(calle|c|av|avda|avenida|casa|lote|lt|mz|manzana|km|no|numero|piso|dpto|depto|departamento|edificio|edif|torre|bloque|solar|villa|urb|urbanizacion|conjunto|cdla|ciudadela|sector|barrio|pasaje|callejon|via|bulevar|y|e|entre|esquina)$/;
+const palabrasDe = (s) => s.replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
 
-// Busca un número de la tabla (38 a 50) dicho en el mensaje. Un número que es parte de una dirección no cuenta:
-// "talla 42" siempre cuenta; "42 Quito", "Quito, 42" y "quiero la 42" sí; "Calle Luxemburgo 42" o "casa 42" no.
+// Busca un número de la tabla dicho en el mensaje y decide si es la talla mirando las palabras que lo rodean.
+// "talla 42", "42 Quito", "quiero la 42 para Quito" y "Quito, 42" son talla. "Calle Luxemburgo 42", "casa 42"
+// o "Luxemburgo 42, Quito" son dirección. Ante la duda no lo toma: el bot pregunta la talla.
 function buscarNumeroTalla(texto) {
   const t = norm(texto);
-  const re = /(?<![\w.:\/#+$-])(38|40|42|44|46|48|50)(?![\w\/:-]|[,.]\d)/g;
+  const ciudadExacta = new RegExp(`^(?:${CIUDADES.source})$`);
+  const juntoTalla = (w) => /^\d+$/.test(w) || PALABRAS_JUNTO_TALLA.test(w) || ciudadExacta.test(w);
+  const re = new RegExp(REGEX_NUMERO_TABLA.source, "g");
   let m;
   while ((m = re.exec(t))) {
-    const antesSeg = t.slice(0, m.index).split(/[,;\n]/).pop();
-    const despuesSeg = t.slice(m.index + m[0].length).split(/[,;\n]/)[0];
-    const palabraAntes = antesSeg.replace(/[.:]/g, " ").trim().split(/\s+/).pop() || "";
-    const palabraDespues = despuesSeg.replace(/[.:]/g, " ").trim().split(/\s+/)[0] || "";
-    if (palabraAntes !== "talla") {
-      if (PALABRAS_DIRECCION.test(palabraAntes) || PALABRAS_DIRECCION.test(palabraDespues)) continue;
-      // En un segmento con palabras de dirección, el número solo cuenta si va primero ("42 Av Amazonas")
-      if (MARCAS_DIRECCION.test(antesSeg + m[0] + despuesSeg) && antesSeg.trim() !== "") continue;
+    const partesAntes = t.slice(0, m.index).split(/[,;\n]/);
+    const pa = palabrasDe(partesAntes[partesAntes.length - 1]); // mismo segmento, antes del número
+    const pb = partesAntes.length > 1 ? palabrasDe(partesAntes[partesAntes.length - 2]) : []; // segmento anterior
+    const partesDespues = t.slice(m.index + m[0].length).split(/[,;\n]/);
+    const pd = palabrasDe(partesDespues[0]); // mismo segmento, después del número
+    const pn = partesDespues.length > 1 ? palabrasDe(partesDespues[1]) : []; // segmento siguiente
+    const antes = [...pb, ...pa];
+    const a1 = antes.length ? antes[antes.length - 1] : null;
+    const a2 = antes.length > 1 ? antes[antes.length - 2] : null;
+    const b1 = pd.length ? pd[0] : pn.length ? pn[0] : null;
+    const antesOk = a1 === null || (juntoTalla(a1) && !(a2 && PALABRAS_DIRECCION.test(a2)));
+    const despuesOk = b1 === null || juntoTalla(b1);
+    if (a1 === "talla" || (antesOk && despuesOk)) {
+      const numero = Number(m[1]);
+      if (NUMEROS_SIN_TALLA.includes(numero)) return { numero, sinTalla: true };
+      return { numero, opciones: TABLA_NUMEROS[numero] };
     }
-    const numero = Number(m[1]);
-    if (NUMEROS_SIN_TALLA.includes(numero)) return { numero, sinTalla: true };
-    return { numero, opciones: TABLA_NUMEROS[numero] };
   }
   return null;
 }
+
+// ¿Hay un número de la tabla en el mensaje? (no decide si es talla)
+const tieneNumeroTabla = (texto) => REGEX_NUMERO_TABLA.test(norm(texto));
 
 // La ciudad de nuestra lista que aparece en el mensaje, si hay alguna
 function ciudadEnTexto(texto) {
@@ -683,7 +699,7 @@ async function responder(cliente, texto, referral) {
 
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
   // después el bot espera en silencio, como en el formulario
-  if (s.estado === "producto" && !leerCierre(tn) && esDatoSuelto(texto)) {
+  if (s.estado === "producto" && !leerCierre(tn) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto)))) {
     s.estado = "formulario";
     s.textoFormulario = `\n${texto}`;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, { talla: s.talla, ciudad: s.ciudad });
