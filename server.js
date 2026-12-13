@@ -555,7 +555,7 @@ function tallaDeNumero(tn) {
 const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
 
 async function responder(cliente, texto, referral) {
-  if (PRUEBA_NUMEROS.includes(cliente) && /^reinicias?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
+  if (PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
     sesiones.delete(cliente);
     guardarSesiones();
     console.log("REINICIO_PRUEBA", cliente);
