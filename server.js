@@ -551,6 +551,22 @@ function tallaDeNumero(tn) {
   return null;
 }
 
+// "42 Quito" o "talla 42, Quito": el número de la tabla y el resto del mensaje se leen juntos.
+// Si el resto es solo talla o ciudad, devuelve la talla y la ciudad. Con 38 (M o L) y ciudad, devuelve solo la ciudad.
+function leerNumeroConResto(tn) {
+  const m = tn.match(/(?:^|\s)(?:talla\s+)?(38|40|42|44|46)(?=\s|$|[,.;])/);
+  if (!m) return null;
+  const numero = Number(m[1]);
+  const opciones = TABLA_NUMEROS[numero];
+  const resto = tn.replace(m[0], " ");
+  if (opciones.length === 1) {
+    const cierre = leerCierre(`${resto} ${opciones[0].toLowerCase()}`);
+    return cierre ? { numero, opciones, cierre } : null;
+  }
+  const solo = leerCierre(resto);
+  return solo && solo.ciudad && !solo.talla ? { numero, opciones, ciudadSola: solo.ciudad } : null;
+}
+
 // Reinicio para pruebas: solo los números de PRUEBA_NUMEROS (variable de entorno) pueden borrar su conversación
 const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
 
@@ -603,11 +619,17 @@ async function responder(cliente, texto, referral) {
 
   // Un número de talla (38, 42...) se traduce con la tabla y se anota o se sugiere
   const numeroTalla = s.producto && !s.talla ? tallaDeNumero(tn) : null;
-  if (numeroTalla) {
-    const { numero, opciones, sinTalla } = numeroTalla;
+  // "42 Quito": el número de la tabla y la ciudad vienen en el mismo mensaje (solo en la etapa de producto)
+  const numeroConResto = s.estado === "producto" && s.producto && !s.talla && !numeroTalla ? leerNumeroConResto(tn) : null;
+  if (numeroConResto && numeroConResto.ciudadSola) {
+    s.ciudad = titulo(numeroConResto.ciudadSola);
+    return `Según la tabla, el ${numeroConResto.numero} sería talla ${numeroConResto.opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
+  }
+  if (numeroTalla || numeroConResto) {
+    const { numero, opciones, sinTalla, cierre } = numeroTalla || numeroConResto;
     if (sinTalla) return "Esa talla no la manejamos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
     if (opciones.length > 1) return `Según la tabla, el ${numero} sería talla ${opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`;
-    const r = responderCierre({ talla: opciones[0].toLowerCase(), ciudad: null }, s, s.producto);
+    const r = responderCierre(cierre || { talla: opciones[0].toLowerCase(), ciudad: null }, s, s.producto);
     const aviso = `Según la tabla, el ${numero} es talla ${opciones[0]} 😊.`;
     return typeof r.texto === "string" ? { ...r, texto: `${aviso} ${r.texto}` } : { ...r, texto: [aviso, ...r.texto] };
   }
