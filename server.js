@@ -88,6 +88,8 @@ function sesionDe(cliente) {
       ultimoSeguimiento: null,
       jornadaSeguimiento: null, // "M" o "T": jornada del último seguimiento
       pendienteRecordatorio: false, // hay datos del formulario sin terminar que todavía no se recordaron
+      recordatorioClave: null, // lista de datos que falta que ya se mandó al cliente (no se vuelve a mandar igual)
+      humanoHasta: null, // hasta cuándo una persona de la tienda atiende: el bot no manda recordatorios ni seguimientos
     });
   }
   return sesiones.get(cliente);
@@ -164,7 +166,8 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
     .filter(Boolean)
     .map((l) => (l.includes(":") ? l.split(":").slice(1).join(":").trim() : l));
 
-  const telefono = /(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(t);
+  // El número desde el que escribe el cliente es su WhatsApp: no se le vuelve a pedir
+  const telefono = /(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(t) || Boolean(conocidos.telefono);
   const sinTelefono = t.replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, "");
   const nombre = nombreEnTexto(texto) || valores.some(
     (v) =>
@@ -238,6 +241,9 @@ function mensajePedirDatos(faltan) {
   const lista = faltan.map((f) => PEDIR[f]).join("; ");
   return `Te leo 😊. Para registrar tu pedido me falta: ${lista}.`;
 }
+
+// Clave de una lista de datos que falta: si el cliente ya recibió esa misma lista, no se vuelve a mandar
+const claveLista = (faltan) => faltan.join("|");
 
 // Color del traje según lo que escribió el cliente. La foto de la dirección no cuenta: su color es el de la casa
 function colorDe(s, producto) {
@@ -465,7 +471,7 @@ function capturarModelo(s, texto) {
 }
 
 // Lo que el formulario ya sabe de la talla, el modelo y la ciudad
-const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo });
+const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo, telefono: s.telefono });
 
 // Lee una respuesta corta con talla, modelo y/o ciudad: "XL", "Quito", "XL, Quito", "talla L para Guayaquil",
 // "40 blanco con azul para Quito". Si trae otras palabras, devuelve null y el mensaje se trata como una pregunta normal.
@@ -518,7 +524,6 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
 
   if (s.talla && s.ciudad && (!producto.modelos || s.modelo)) {
     s.estado = "formulario";
-    s.textoFormulario = "";
     s.intentos = 0;
     const f = formularioConVideo(s, producto);
     return { texto: [`Perfecto, ${partes} para ${s.ciudad} 😊`, f.texto], ...(f.videos ? { videos: f.videos } : {}) };
@@ -1035,13 +1040,14 @@ async function responder(cliente, texto, referral, fotoCitada) {
   // después el bot espera en silencio, como en el formulario
   if (s.estado === "producto" && !leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))) {
     s.estado = "formulario";
-    s.textoFormulario = `\n${texto}`;
+    s.textoFormulario += `\n${texto}`;
     capturarModelo(s, texto);
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
     if (faltan.length) {
       s.pendienteRecordatorio = true;
+      s.recordatorioClave = claveLista(faltan);
       return mensajePedirDatos(faltan);
     }
     s.pendienteRecordatorio = false;
@@ -1086,13 +1092,20 @@ async function responder(cliente, texto, referral, fotoCitada) {
       s.pendienteRecordatorio = true;
       const ia = await respuestaIA(s, "formulario");
       if (ia) return ia;
-      return antes.length ? { texto: mensajeFaltan(antes) } : null;
+      if (!antes.length) return null;
+      // La lista ya se mandó y el cliente no dio datos nuevos: no se repite
+      if (s.recordatorioClave === claveLista(antes)) return null;
+      s.recordatorioClave = claveLista(antes);
+      return { texto: mensajeFaltan(antes) };
     }
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
     // Cada dato que llega se confirma y se dice qué falta. Si el cliente se queda en pausa, un recordatorio lo ayuda (ver recordatoriosFormulario)
     if (faltan.length) {
       s.pendienteRecordatorio = true;
+      // Si el mensaje no quitó nada de la lista y ya se mandó esa misma lista, no se repite: solo se confirma
+      if (quitados.length === 0 && s.recordatorioClave === claveLista(faltan)) return { texto: "Anotado 😊." };
+      s.recordatorioClave = claveLista(faltan);
       return { texto: mensajeFaltan(faltan) };
     }
     s.pendienteRecordatorio = false;
@@ -1103,7 +1116,6 @@ async function responder(cliente, texto, referral, fotoCitada) {
   // se reciben y el bot responde a eso antes de hacer la siguiente pregunta
   if (s.estado === "producto" && AFIRMA.test(tn)) {
     s.estado = "formulario";
-    s.textoFormulario = "";
     s.intentos = 0;
     return respuestaFormulario(s, producto);
   }
@@ -1118,7 +1130,6 @@ async function responder(cliente, texto, referral, fotoCitada) {
   const intent = intencion(tn);
   if (intent === "comprar") {
     s.estado = "formulario";
-    s.textoFormulario = "";
     s.intentos = 0;
     return respuestaFormulario(s, producto);
   }
@@ -1322,7 +1333,6 @@ function recibirDatoDeMedio(s, dato, acuse, cliente) {
   const producto = s.producto;
   if (!producto) return `${acuse} ¿Qué producto te interesa?`;
   if (!["producto", "formulario", "confirmacion"].includes(s.estado)) return acuse;
-  if (s.estado === "producto") s.textoFormulario = "";
   s.estado = "formulario";
   s.textoFormulario += `\n${dato}`;
   const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
@@ -1330,6 +1340,7 @@ function recibirDatoDeMedio(s, dato, acuse, cliente) {
   s.preguntasSinCierre = 0;
   if (faltan.length) {
     s.pendienteRecordatorio = true;
+    s.recordatorioClave = claveLista(faltan);
     const lista = faltan.map((f) => PEDIR[f]).join("; ");
     return `${acuse} Para registrar tu pedido me falta: ${lista} 😊`;
   }
@@ -1368,16 +1379,37 @@ async function responderFoto(cliente, mensaje) {
     : "Recibí tu foto 📷. ¿Qué producto te interesa?";
 }
 
+// ---------- Cuando atiende una persona ----------
+// Si alguien de la tienda escribe al cliente desde la app de WhatsApp Business (y Meta lo envía como eco),
+// el bot se hace a un lado 12 horas: no manda recordatorios ni seguimientos. Los mensajes del propio bot no cuentan.
+const PAUSA_HUMANA_MS = 12 * 60 * 60 * 1000;
+const enviadosPorBot = new Set();
+function registrarEnvio(id) {
+  if (!id) return;
+  enviadosPorBot.add(id);
+  if (enviadosPorBot.size > 500) enviadosPorBot.delete(enviadosPorBot.values().next().value);
+}
+function registrarActividadHumana(cliente, idMensaje) {
+  if (!cliente || (idMensaje && enviadosPorBot.has(idMensaje))) return;
+  const s = sesionDe(String(cliente));
+  s.humanoHasta = Date.now() + PAUSA_HUMANA_MS;
+  s.pendienteRecordatorio = false;
+  guardarSesiones();
+}
+const pausadoPorPersona = (s, ahora = Date.now()) => Boolean(s.humanoHasta && ahora < s.humanoHasta);
+
 async function procesar(body) {
   for (const entrada of body.entry || []) {
     for (const cambio of entrada.changes || []) {
       const valor = cambio.value || {};
       // Solo atendemos mensajes que llegan al número del bot
       if (valor.metadata?.phone_number_id !== PHONE_NUMBER_ID) continue;
+      for (const eco of valor.message_echoes || []) registrarActividadHumana(eco.to || eco.recipient_id, eco.id);
       for (const mensaje of valor.messages || []) {
         const cliente = mensaje.from;
         // Cualquier mensaje del cliente reinicia el plazo de seguimiento
         const sesion = sesionDe(cliente);
+        sesion.telefono = numeroDeQuienEscribe(cliente); // el número del chat es el WhatsApp del cliente
         sesion.ultimoMensaje = Date.now();
         sesion.seguimientos = 0;
         sesion.ultimoSeguimiento = null;
@@ -1650,6 +1682,7 @@ async function enviarTexto(para, texto) {
     }),
   });
   if (!res.ok) console.error("Error al enviar:", res.status, await res.text());
+  if (res.ok) registrarEnvio((await res.json().catch(() => ({}))).messages?.[0]?.id);
   return res.ok;
 }
 
@@ -1730,6 +1763,7 @@ async function ejecutarSeguimientos(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
     if (!s.ultimoMensaje || !s.producto) continue;
     if (["pedido_recibido", "humano"].includes(s.estado)) continue;
+    if (pausadoPorPersona(s, ahora)) continue;
     const enviados = s.seguimientos || 0;
     if (enviados >= MAX_SEGUIMIENTOS) continue;
     const desde = ahora - s.ultimoMensaje;
@@ -1761,8 +1795,12 @@ async function recordatoriosFormulario(ahora = Date.now()) {
     if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
     if (!jornadaActual(ahora)) continue;
     s.pendienteRecordatorio = false;
+    if (pausadoPorPersona(s, ahora)) continue;
     const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
     if (!faltan.length) continue;
+    // Nunca se repite la misma lista que el cliente ya recibió
+    if (s.recordatorioClave === claveLista(faltan)) continue;
+    s.recordatorioClave = claveLista(faltan);
     const lista = faltan.map((f) => PEDIR[f]).join("; ");
     await enviarTexto(cliente, `Ya casi 😊 Para registrar tu pedido todavía me falta: ${lista}.`);
   }
