@@ -1444,6 +1444,9 @@ function respuestaSaludo(producto, s) {
   return conCierre({ texto: producto.respuestas.saludo, fotos }, s, producto, true);
 }
 
+// Pie de cada foto: aclara que la imagen es una referencia de cómo llega el producto (kit y NB-530)
+const TEXTO_FOTO_REFERENCIA = "Foto de referencia: así te llega el producto";
+
 async function enviarFoto(para, foto) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
   const res = await fetch(url, {
@@ -1456,7 +1459,7 @@ async function enviarFoto(para, foto) {
       messaging_product: "whatsapp",
       to: para,
       type: "image",
-      image: { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}` },
+      image: { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}`, caption: TEXTO_FOTO_REFERENCIA },
     }),
   });
   if (!res.ok) {
