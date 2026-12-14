@@ -675,7 +675,9 @@ function promptMenu() {
 // Reglas de talla para la IA: el traje va por letras (con su tabla de números); los zapatos van por número directo
 function reglasTalla(producto) {
   if (producto?.tallas?.numericas) {
-    return ["- Las tallas que manejamos son 39, 40, 41, 42 y 43. Si el cliente dice otra, dile cuáles tenemos y pregúntale cuál usa."];
+    const t = producto.tallas.numericas;
+    const lista = t.length > 1 ? `${t.slice(0, -1).join(", ")} y ${t[t.length - 1]}` : String(t[0]);
+    return [`- Las tallas que manejamos son ${lista}. Si el cliente dice otra, dile cuáles tenemos y pregúntale cuál usa.`];
   }
   return [
     "- Tabla de tallas por número, usada en Ecuador: 38 es M o L, 40 es L, 42 es XL, 44 es XXL, 46 es XXXL. El 48 y el 50 no los manejamos. Si el cliente dice un número, usa esta tabla para sugerirle la talla.",
