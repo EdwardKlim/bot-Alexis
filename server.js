@@ -1504,7 +1504,9 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   if (numero?.sinTalla) return { texto: aviso(producto.respuestas.talla_sin || "Esa talla no la manejamos 😊. ¿Cuál te sirve?") };
   if (numero?.opciones?.length === 1) return responderCierre({ talla: numero.opciones[0].toLowerCase(), ciudad: null, modelo: null }, s, producto);
   if (numero?.opciones?.length > 1) return { texto: aviso(`Según la tabla, el ${numero.numero} sería talla ${numero.opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`) };
-  const cierre = leerCierre(resto, producto);
+  // La provincia ("Pichincha") no es talla ni ciudad: se quita antes de leer el mensaje
+  const sinProvincia = resto.replace(new RegExp(`(?<![a-z])(?:${PROVINCIAS.source})(?![a-z])`, "g"), " ");
+  const cierre = leerCierre(sinProvincia, producto);
   if (cierre?.talla) return responderCierre({ talla: cierre.talla, ciudad: cierre.ciudad || null, modelo: null }, s, producto);
   if (modelo) return responderCierre({ talla: null, ciudad: null, modelo }, s, producto);
   if (!cierreFaltante(s, producto)) return responderCierre({ talla: null, ciudad: null, modelo: null }, s, producto);
