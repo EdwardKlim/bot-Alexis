@@ -1553,7 +1553,9 @@ async function procesar(body) {
           sesion.postventa = true;
           console.log("POSTVENTA_SILENCIO", cliente);
         }
-        if (sesion.estado === "pedido_recibido" || sesion.proveedor || sesion.postventa) {
+        // El reinicio de prueba (solo PRUEBA_NUMEROS) pasa aunque el pedido ya esté tomado; si no, nunca se podría volver a probar
+        const reinicioPrueba = mensaje.type === "text" && PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(mensaje.text?.body || "").trim());
+        if (!reinicioPrueba && (sesion.estado === "pedido_recibido" || sesion.proveedor || sesion.postventa)) {
           console.log("PEDIDO_TOMADO_SILENCIO", cliente);
           guardarSesiones();
           continue;
