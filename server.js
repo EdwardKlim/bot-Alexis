@@ -660,6 +660,7 @@ function promptIA(s, modo = "venta") {
     "- Reacciona primero a lo que dijo el cliente: si da las gracias, respóndele; si duda, aclara; si pone una objeción, responde con un beneficio real del producto.",
     "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas, precios ni características técnicas (peso, amortiguación, materiales) que no estén en los datos.",
     "- Si preguntan si son originales o auténticos, no lo afirmes ni lo niegues: di que somos una empresa confiable y que el equipo confirma los detalles de cada par.",
+    "- No digas de dónde vienen los productos (país de origen, si son importados o de qué país) salvo que esté en los datos de abajo. Si preguntan, di que el equipo lo confirma.",
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
