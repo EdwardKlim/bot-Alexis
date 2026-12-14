@@ -119,6 +119,7 @@ function sesionDe(cliente) {
       pendienteRecordatorio: false, // hay datos del formulario sin terminar que todavía no se recordaron
       recordatorioClave: null, // lista de datos que falta que ya se mandó al cliente (no se vuelve a mandar igual)
       humanoHasta: null, // hasta cuándo una persona de la tienda atiende: el bot no manda recordatorios ni seguimientos
+      proveedor: false, // chat de un proveedor (la tienda le pidió fotos y videos): el bot no contesta
     });
   }
   return sesiones.get(cliente);
@@ -1464,6 +1465,17 @@ function registrarEnvio(id) {
   enviadosPorBot.add(id);
   if (enviadosPorBot.size > 500) enviadosPorBot.delete(enviadosPorBot.values().next().value);
 }
+// Mensaje con el que la tienda se presenta a un proveedor y pide fotos o videos de un producto
+const esMensajeProveedor = (texto) => {
+  const t = norm(String(texto || ""));
+  return /interesad[oa]s? en (este|el) producto/.test(t) && /foto|video/.test(t);
+};
+function marcarProveedor(cliente) {
+  if (!cliente) return;
+  sesionDe(String(cliente)).proveedor = true;
+  guardarSesiones();
+  console.log("PROVEEDOR_SILENCIO", cliente);
+}
 function registrarActividadHumana(cliente, idMensaje) {
   if (!cliente || (idMensaje && enviadosPorBot.has(idMensaje))) return;
   const s = sesionDe(String(cliente));
@@ -1479,7 +1491,12 @@ async function procesar(body) {
       const valor = cambio.value || {};
       // Solo atendemos mensajes que llegan al número del bot
       if (valor.metadata?.phone_number_id !== PHONE_NUMBER_ID) continue;
-      for (const eco of valor.message_echoes || []) registrarActividadHumana(eco.to || eco.recipient_id, eco.id);
+      for (const eco of valor.message_echoes || []) {
+        const destino = eco.to || eco.recipient_id;
+        // Si la tienda se presenta y pide fotos o videos, es un proveedor: el bot ya no le contesta
+        if (esMensajeProveedor(eco.text?.body)) marcarProveedor(destino);
+        registrarActividadHumana(destino, eco.id);
+      }
       for (const mensaje of valor.messages || []) {
         const cliente = mensaje.from;
         if (esAtendidoAMano(cliente)) {
@@ -1494,7 +1511,7 @@ async function procesar(body) {
         sesion.ultimoSeguimiento = null;
         sesion.jornadaSeguimiento = null;
         // Pedido ya tomado: el equipo sigue la conversación y el bot no contesta nada (ni texto, ni fotos, ni audios)
-        if (sesion.estado === "pedido_recibido") {
+        if (sesion.estado === "pedido_recibido" || sesion.proveedor) {
           console.log("PEDIDO_TOMADO_SILENCIO", cliente);
           guardarSesiones();
           continue;
@@ -1848,7 +1865,7 @@ async function ejecutarSeguimientos(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
     if (esAtendidoAMano(cliente)) continue;
     if (!s.ultimoMensaje || !s.producto) continue;
-    if (["pedido_recibido", "humano"].includes(s.estado)) continue;
+    if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor) continue;
     if (pausadoPorPersona(s, ahora)) continue;
     const enviados = s.seguimientos || 0;
     if (enviados >= MAX_SEGUIMIENTOS) continue;
@@ -1877,7 +1894,7 @@ const RECORDATORIO_PAUSA_MS = Number(process.env.RECORDATORIO_PAUSA_MS) || 5 * 6
 async function recordatoriosFormulario(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
     if (esAtendidoAMano(cliente)) continue;
-    if (s.estado !== "formulario" || !s.pendienteRecordatorio || !s.ultimoMensaje || !s.producto) continue;
+    if (s.estado !== "formulario" || !s.pendienteRecordatorio || !s.ultimoMensaje || !s.producto || s.proveedor) continue;
     const desde = ahora - s.ultimoMensaje;
     if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
     if (!jornadaActual(ahora)) continue;
