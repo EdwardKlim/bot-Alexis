@@ -41,7 +41,7 @@ for (const archivo of fs.readdirSync(carpetaProductos).filter((f) => f.endsWith(
 
 // ----- TEXTOS GENERALES: cambia los [CAMBIAR: ...] por los datos reales de la tienda -----
 const TEXTOS = {
-  noEntendi: "No entendí bien 😊. ¿Me cuentas qué producto buscas o para qué lo necesitas?",
+  noEntendi: "No entendí bien 😊. ¿Me lo escribes de otra forma?",
   soloTexto: "Por ahora solo puedo leer mensajes de texto y audios 😊. Cuéntame qué necesitas y te ayudo.",
   audioNoEntendi: "No alcancé a escuchar tu audio 😊. ¿Me lo escribes, por favor?",
 };
@@ -470,6 +470,16 @@ function capturarModelo(s, texto) {
   s.modelo = modeloEnTexto(texto, s.producto, true);
 }
 
+// Palabras de saludo o agradecimiento. Un mensaje hecho solo de estas no pide nada: no se le ofrece ningún producto
+const PALABRAS_CORTESIA = new Set(["hola", "buenas", "buenos", "buen", "dias", "tardes", "noches", "estimado", "estimada", "gracias", "muchas", "ok", "okey", "okay", "bien", "bueno", "perfecto", "genial", "excelente", "listo", "chevere", "vale", "si", "claro", "con", "gusto", "saludos", "jaja", "jajaja", "ya"]);
+function esCortesia(texto) {
+  if (/[?¿]/.test(texto)) return false;
+  const palabras = norm(texto).match(/[a-z]+/g) || [];
+  return palabras.length > 0 && palabras.length <= 6 && palabras.every((p) => PALABRAS_CORTESIA.has(p));
+}
+const RESPUESTA_CORTESIA = (texto) =>
+  /hola|buen/.test(norm(texto)) ? "¡Hola! 😊 Estamos para ayudarte en lo que necesites." : "¡Con gusto! 😊 Estamos para ayudarte en lo que necesites.";
+
 // Lo que el formulario ya sabe de la talla, el modelo y la ciudad
 const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo, telefono: s.telefono });
 
@@ -610,7 +620,7 @@ function etapaIA(s) {
     return "Etapa: el pedido ya está en resumen y espera que el cliente responda sí para confirmarlo. Si no ha respondido eso, recuérdale que responda sí.";
   }
   if (s.estado === "pedido_recibido") {
-    return "Etapa: el pedido ya quedó registrado. No pidas talla ni datos. Responde lo que pregunte y dile que le escribirán para coordinar el despacho.";
+    return "Etapa: el pedido ya quedó registrado. No pidas talla ni datos. Responde lo que pregunte y dile que le escribirán para coordinar el despacho. No le ofrezcas otros productos ni le preguntes cuál quiere.";
   }
   const faltan = [!s.talla && "la talla", s.producto.modelos && !s.modelo && "el modelo", !s.ciudad && "la ciudad"].filter(Boolean).join(" y ");
   return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va al final de la respuesta.`;
@@ -699,7 +709,7 @@ function promptIA(s, modo = "venta") {
       "Todavía no sabemos qué producto le interesa al cliente. Productos disponibles:",
       catalogo,
       "Si el cliente habla de la chompa, el pantalón, el traje, el impermeable, la lluvia o la franja reflectiva, ya habla del KIT-01: responde sobre el KIT-01 y NO le preguntes qué producto busca ni le menciones zapatillas.",
-      "Solo si su mensaje no tiene que ver con ningún producto, pregúntale una vez qué producto busca.",
+      "No le preguntes qué producto le interesa ni le ofrezcas la lista de productos, salvo que pida algo para comprar y no diga qué.",
     ].join("\n");
   }
   const p = s.producto;
@@ -944,6 +954,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
       s.estado = "producto";
       return respuestaSaludo(producto, s);
     }
+    if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
     const opcionFija = ["hola", "buenas"].includes(norm(texto).trim());
     if (!opcionFija) {
       const ia = await respuestaIA(s);
@@ -957,6 +968,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
 
   if (s.estado === "humano") return "Ya avisé al equipo. Te responden en breve 😊";
   if (s.estado === "pedido_recibido") {
+    if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
     return (await respuestaIA(s)) || "Ya recibimos tu pedido 😊. Si necesitas algo más, escríbeme aquí.";
   }
 
