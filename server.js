@@ -1395,7 +1395,7 @@ async function responderFoto(cliente, mensaje) {
 // Clientes que ya tienen toda su información y los atiende una persona: el bot no les escribe nada.
 // Para devolver un número al bot, quítalo de esta lista y vuelve a desplegar.
 // Números de clientes que ya tienen su pedido y los atiende una persona. No se guardan en el código (el repositorio es público):
-// van en la variable de entorno ATENDIDOS_A_MANO, separados por coma, con formato 593 + número sin el 0 (ej.: 593981719636).
+// van en la variable de entorno ATENDIDOS_A_MANO, separados por coma, con formato 593 + número sin el 0 (ej.: 593XXXXXXXXX).
 const ATENDIDOS_A_MANO = new Set((process.env.ATENDIDOS_A_MANO || "").split(/[,\s]+/).map((n) => n.replace(/\D/g, "")).filter(Boolean));
 const esAtendidoAMano = (cliente) => ATENDIDOS_A_MANO.has(String(cliente).replace(/\D/g, ""));
 
