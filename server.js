@@ -120,6 +120,7 @@ function sesionDe(cliente) {
       recordatorioClave: null, // lista de datos que falta que ya se mandó al cliente (no se vuelve a mandar igual)
       humanoHasta: null, // hasta cuándo una persona de la tienda atiende: el bot no manda recordatorios ni seguimientos
       proveedor: false, // chat de un proveedor (la tienda le pidió fotos y videos): el bot no contesta
+      postventa: false, // cliente que ya compró y pregunta por su pedido: el equipo lo atiende, el bot no contesta
     });
   }
   return sesiones.get(cliente);
@@ -1465,6 +1466,11 @@ function registrarEnvio(id) {
   enviadosPorBot.add(id);
   if (enviadosPorBot.size > 500) enviadosPorBot.delete(enviadosPorBot.values().next().value);
 }
+// Cliente que ya compró y pregunta por su pedido (enviado, retiro, cuándo llega): lo atiende el equipo
+const esPostventa = (texto) => {
+  const t = norm(String(texto || ""));
+  return /\bya (compre|pedi|hice|realice)\b(?! (info|informacion|precio|cotiz))|\bmi (pedido|compra)\b|\bcuando llega mi\b|\bel pedido que\b|ojala.*enviad|\bya (se )?(envi|enviaron|enviado)\b|acercar a retirar|retirar (mi|el) pedido/.test(t);
+};
 // Mensaje con el que la tienda se presenta a un proveedor y pide fotos o videos de un producto
 const esMensajeProveedor = (texto) => {
   const t = norm(String(texto || ""));
@@ -1511,7 +1517,12 @@ async function procesar(body) {
         sesion.ultimoSeguimiento = null;
         sesion.jornadaSeguimiento = null;
         // Pedido ya tomado: el equipo sigue la conversación y el bot no contesta nada (ni texto, ni fotos, ni audios)
-        if (sesion.estado === "pedido_recibido" || sesion.proveedor) {
+        // Un cliente que ya compró no está en el formulario: si pregunta por su pedido, lo atiende el equipo
+        if (mensaje.type === "text" && !["formulario", "confirmacion"].includes(sesion.estado) && esPostventa(mensaje.text?.body)) {
+          sesion.postventa = true;
+          console.log("POSTVENTA_SILENCIO", cliente);
+        }
+        if (sesion.estado === "pedido_recibido" || sesion.proveedor || sesion.postventa) {
           console.log("PEDIDO_TOMADO_SILENCIO", cliente);
           guardarSesiones();
           continue;
@@ -1865,7 +1876,7 @@ async function ejecutarSeguimientos(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
     if (esAtendidoAMano(cliente)) continue;
     if (!s.ultimoMensaje || !s.producto) continue;
-    if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor) continue;
+    if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor || s.postventa) continue;
     if (pausadoPorPersona(s, ahora)) continue;
     const enviados = s.seguimientos || 0;
     if (enviados >= MAX_SEGUIMIENTOS) continue;
@@ -1894,7 +1905,7 @@ const RECORDATORIO_PAUSA_MS = Number(process.env.RECORDATORIO_PAUSA_MS) || 5 * 6
 async function recordatoriosFormulario(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
     if (esAtendidoAMano(cliente)) continue;
-    if (s.estado !== "formulario" || !s.pendienteRecordatorio || !s.ultimoMensaje || !s.producto || s.proveedor) continue;
+    if (s.estado !== "formulario" || !s.pendienteRecordatorio || !s.ultimoMensaje || !s.producto || s.proveedor || s.postventa) continue;
     const desde = ahora - s.ultimoMensaje;
     if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
     if (!jornadaActual(ahora)) continue;
