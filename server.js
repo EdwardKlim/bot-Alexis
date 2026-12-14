@@ -1349,7 +1349,7 @@ async function procesar(body) {
         const mensajes = [
           ...(Array.isArray(texto) ? texto : [texto]).map((t) => () => enviarTexto(cliente, t)),
           ...fotos.map((foto) => async () => registrarFoto(sesion, await enviarFoto(cliente, foto), foto.archivo, sesion.producto?.codigo)),
-          ...videos.map((video) => () => enviarVideo(cliente, video)),
+          ...videos.map((video, i) => () => enviarVideo(cliente, video, i === 0)),
           ...(cierre ? [() => enviarTexto(cliente, cierre)] : []),
         ];
         const pausaMensajes = Number(PAUSA_MENSAJES_MS) || 0;
@@ -1444,8 +1444,8 @@ function respuestaSaludo(producto, s) {
   return conCierre({ texto: producto.respuestas.saludo, fotos }, s, producto, true);
 }
 
-// Pie de cada foto: aclara que la imagen es una referencia de cómo llega el producto (kit y NB-530)
-const TEXTO_FOTO_REFERENCIA = "Foto de referencia: así te llega el producto";
+// Pie de cada video: aclara que es una referencia de cómo llega el producto (kit y NB-530)
+const TEXTO_VIDEO_REFERENCIA = "Video de referencia: así te llega el producto";
 
 async function enviarFoto(para, foto) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
@@ -1459,7 +1459,7 @@ async function enviarFoto(para, foto) {
       messaging_product: "whatsapp",
       to: para,
       type: "image",
-      image: { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}`, caption: TEXTO_FOTO_REFERENCIA },
+      image: { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}` },
     }),
   });
   if (!res.ok) {
@@ -1530,7 +1530,7 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   return { texto: "Buena elección 😊.", cierre: cierreFaltante(s, producto) };
 }
 
-async function enviarVideo(para, video) {
+async function enviarVideo(para, video, primero = false) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
   const res = await fetch(url, {
     method: "POST",
@@ -1544,7 +1544,7 @@ async function enviarVideo(para, video) {
       type: "video",
       video: {
         link: `${PUBLIC_BASE_URL}/videos/${encodeURIComponent(video.archivo)}`,
-        caption: video.texto || undefined,
+        caption: video.texto || (primero ? TEXTO_VIDEO_REFERENCIA : undefined),
       },
     }),
   });
