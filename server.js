@@ -51,6 +51,35 @@ const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 // Quita artículos para que "kit para la lluvia" y "kit para lluvia" coincidan
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
 
+// Cómo se nombra cada producto en el chat, y las palabras que lo identifican (sin tildes, en minúsculas)
+const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530" };
+const MENCIONES_PRODUCTO = {
+  "KIT-01": /traje|impermeable|chompa|pantalon|franja|\bkit\b|lluvia/,
+  "NB-530": /zapatill|new balance|nb[- ]?530|tenis|zapatos?\b/,
+};
+// Qué productos nombra un texto (el del cliente o el de la IA)
+function productosMencionados(texto) {
+  const t = norm(String(texto || ""));
+  return Object.keys(MENCIONES_PRODUCTO).filter((c) => MENCIONES_PRODUCTO[c].test(t));
+}
+// La IA no habla de un producto que el cliente no preguntó. Si ya hay un producto en el chat, tampoco habla del otro.
+function productoFueraDeLugar(s, respuesta) {
+  const ultimo = [...s.historial].reverse().find((h) => h.rol === "user")?.texto || "";
+  const preguntados = productosMencionados(ultimo);
+  const enfocado = preguntados.length ? preguntados : s.producto ? [s.producto.codigo] : [];
+  if (!enfocado.length) return false;
+  return productosMencionados(respuesta).some((c) => !enfocado.includes(c));
+}
+// "menú" con un producto ya elegido: solo los modelos de ese producto, o su bienvenida si no tiene modelos
+function menuDelProducto(s) {
+  const p = s.producto;
+  if (p.modelos?.length) {
+    const nombres = p.modelos.map((m) => m.nombre).join(", ");
+    return `Tenemos estos modelos de ${p.seguimiento || NOMBRE_CORTO[p.codigo]}: ${nombres}. ¿Cuál te gusta? 😊`;
+  }
+  return respuestaSaludo(p, s);
+}
+
 // Lo que mostramos cuando el cliente pide "menú" o saluda sin decir qué busca (sin IA)
 function respuestaMenuFija() {
   const lista = Object.values(PRODUCTOS)
@@ -710,6 +739,7 @@ function promptIA(s, modo = "venta") {
       catalogo,
       "Si el cliente habla de la chompa, el pantalón, el traje, el impermeable, la lluvia o la franja reflectiva, ya habla del KIT-01: responde sobre el KIT-01 y NO le preguntes qué producto busca ni le menciones zapatillas.",
       "No le preguntes qué producto le interesa ni le ofrezcas la lista de productos, salvo que pida algo para comprar y no diga qué.",
+      "Si el cliente pregunta por un producto concreto, responde solo de ese: no menciones ni compares el otro.",
     ].join("\n");
   }
   const p = s.producto;
@@ -764,6 +794,11 @@ async function respuestaIA(s, modo = "venta") {
     }
     const datos = await res.json();
     const texto = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    // Si la IA habla de un producto que el cliente no preguntó, no se manda: queda la respuesta de reglas
+    if (productoFueraDeLugar(s, texto)) {
+      console.log("IA_OTRO_PRODUCTO", s.producto?.codigo || "sin producto");
+      return null;
+    }
     return leerRespuestaIA(texto, s.producto);
   } catch (err) {
     console.error("IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
@@ -901,6 +936,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
   agregarHistorial(s, "user", texto);
   // "menú": muestra los modelos que tenemos y pregunta para qué lo necesita; no borra lo que ya lleva el cliente
   if (["menu", "inicio"].includes(tn)) {
+    if (s.producto) return menuDelProducto(s);
     const ia = await respuestaIA(s, "menu");
     return ia || respuestaMenuFija();
   }
@@ -946,9 +982,14 @@ async function responder(cliente, texto, referral, fotoCitada) {
       ? Object.values(PRODUCTOS).find((p) => (p.anuncios || []).includes(String(referral.source_id)))
       : undefined;
     const codigo = Object.keys(PRODUCTOS).find((c) => tn.includes(norm(c)));
+    const mencionados = productosMencionados(texto);
+    // Si el mensaje nombra los dos productos, no se manda información de ninguno: se pregunta cuál busca
+    if (!porAnuncio && !codigo && mencionados.length > 1) {
+      return `¿Buscas ${NOMBRE_CORTO["KIT-01"]} o ${NOMBRE_CORTO["NB-530"]}? 😊`;
+    }
     const textoLimpio = quitarArticulos(tn);
     const porPalabra = Object.values(PRODUCTOS).find((p) => p.palabras.some((w) => textoLimpio.includes(w)));
-    const producto = porAnuncio || (codigo ? PRODUCTOS[codigo] : undefined) || porPalabra;
+    const producto = porAnuncio || (codigo ? PRODUCTOS[codigo] : undefined) || (mencionados.length === 1 ? PRODUCTOS[mencionados[0]] : undefined) || porPalabra;
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
@@ -967,6 +1008,20 @@ async function responder(cliente, texto, referral, fotoCitada) {
   const r = producto.respuestas;
 
   if (s.estado === "humano") return "Ya avisé al equipo. Te responden en breve 😊";
+  // Pregunta solo por el otro producto: no se contesta con datos de este. Si todavía no compra, el chat pasa al otro producto
+  const nombrados = productosMencionados(texto);
+  // Solo cuando pregunta algo: un dato de su pedido (una calle, un número) no se toma como otro producto
+  const preguntaOtro = /[?¿]|cuant|precio|cuesta|valen|vale|tienen|tiene|info|quiero|interes/.test(tn) && !PISTA_DATO.test(tn);
+  if (nombrados.length && !nombrados.includes(producto.codigo) && preguntaOtro) {
+    if (["inicio", "producto"].includes(s.estado)) {
+      s.producto = PRODUCTOS[nombrados[0]];
+      s.talla = null;
+      s.modelo = null;
+      s.preguntasSinCierre = 0;
+      return respuestaSaludo(s.producto, s);
+    }
+    return `Eso es otro producto 😊. Aquí seguimos con ${NOMBRE_CORTO[producto.codigo]}. ¿Qué necesitas de ese?`;
+  }
   if (s.estado === "pedido_recibido") {
     if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
     return (await respuestaIA(s)) || "Ya recibimos tu pedido 😊. Si necesitas algo más, escríbeme aquí.";
@@ -1438,6 +1493,12 @@ async function procesar(body) {
         sesion.seguimientos = 0;
         sesion.ultimoSeguimiento = null;
         sesion.jornadaSeguimiento = null;
+        // Pedido ya tomado: el equipo sigue la conversación y el bot no contesta nada (ni texto, ni fotos, ni audios)
+        if (sesion.estado === "pedido_recibido") {
+          console.log("PEDIDO_TOMADO_SILENCIO", cliente);
+          guardarSesiones();
+          continue;
+        }
         // Para comprobar el ID del anuncio: si el cliente llegó desde un anuncio, aquí aparece el referral
         if (mensaje.referral) console.log("REFERRAL", cliente, JSON.stringify(mensaje.referral));
         // Una reacción con emoji positivo al resumen cuenta como "ok". El resto de reacciones no se contestan
