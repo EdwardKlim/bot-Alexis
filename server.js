@@ -132,6 +132,7 @@ const REGLAS_INTENCION = [
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
   ["precio", /precio|cuanto (cuesta|vale|es)|\bvalor\b|\bcosto\b/],
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
+  ["pago", /\bpag|efectivo|cobr|contra ?entrega/],
   ["retiro", /retir|agencia/],
   ["garantia", /garantia|cambi|devol|danad|defect/],
   ["ubicacion", /donde estan|donde queda|donde estas|donde son|donde somos|donde es\b|ubicad|de donde|pelileo/],
@@ -148,9 +149,28 @@ function intencion(tn) {
   const regla = REGLAS_INTENCION.find(([, re]) => re.test(tn));
   return regla ? regla[0] : null;
 }
+// Respuestas que valen para todos los productos. La ficha de cada producto puede tener la suya, y esa es la que se usa
+const RESPUESTAS_GENERALES = {
+  pago: "Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊.",
+};
+function respuestaDe(producto, intent) {
+  return producto?.respuestas?.[intent] ?? RESPUESTAS_GENERALES[intent];
+}
+// Todas las intenciones del mensaje que tienen respuesta, en el orden de REGLAS_INTENCION
+function intencionesDelMensaje(tn, producto) {
+  return REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && respuestaDe(producto, k)).map(([k]) => k);
+}
+// Si el mensaje trae dos preguntas de texto ("el envío y el pago") se contestan las dos. El video va solo
+function respuestaDeVarias(intents, producto, s) {
+  if (intents[0] === "video") return respuestaVideo(producto, s);
+  if (intents.length >= 2 && intents.every((k) => typeof respuestaDe(producto, k) === "string")) {
+    return { texto: intents.map((k) => respuestaDe(producto, k)) };
+  }
+  return respuestaDe(producto, intents[0]);
+}
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 
@@ -1162,11 +1182,13 @@ async function responder(cliente, texto, referral, fotoCitada) {
     if (/domicilio/.test(tn)) s.retiro = false;
     if (/(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
     const intent = intencion(tn);
+    const intents = intencionesDelMensaje(tn, producto);
     const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || texto.length > 60;
     // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
     const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn);
-    if (intent && r[intent] && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
-      const respuesta = intent === "video" ? respuestaVideo(producto, s) : r[intent];
+    if (intent && intents[0] === intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
+      // Si pregunta dos cosas ("el envío y el pago") se contestan las dos
+      const respuesta = respuestaDeVarias(intents.filter((k) => PREGUNTAS_EN_FORMULARIO.includes(k)).slice(0, 3), producto, s);
       s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
       if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return respuesta;
       // Después de varias preguntas el bot no se queda solo respondiendo: vuelve a pedir los datos para cerrar
@@ -1239,7 +1261,8 @@ async function responder(cliente, texto, referral, fotoCitada) {
   if (/domicilio/.test(tn)) s.retiro = false;
   if (/retir|agencia/.test(tn)) s.retiro = true;
   if (intent === "video") return conCierre(respuestaVideo(producto, s), s, producto);
-  if (intent && r[intent]) return conCierre(r[intent], s, producto);
+  const intents = intencionesDelMensaje(tn, producto);
+  if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s), s, producto);
 
   const ia = await respuestaIA(s);
   if (ia) return ia;
