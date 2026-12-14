@@ -1519,6 +1519,9 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   const numeroSuelto = sinDireccion ? norm(texto).match(regexNumeroTabla(producto)) : null;
   const tallaSuelta = numeroSuelto ? tallaDeNumero(numeroSuelto[1], producto) : null;
   if (tallaSuelta?.opciones?.length === 1) return responderCierre({ talla: tallaSuelta.opciones[0].toLowerCase(), ciudad: null, modelo: null }, s, producto);
+  // El kit tiene tallas con letras (M, L, XL...): misma regla, sin mirar direcciones (una letra no es un número de casa)
+  const letraSuelta = producto?.tallas?.numericas ? null : norm(texto).match(/(?<![a-z])(xxxl|xxl|xl|l|m)(?![a-z])/);
+  if (letraSuelta) return responderCierre({ talla: letraSuelta[1], ciudad: null, modelo: null }, s, producto);
   if (modelo) return responderCierre({ talla: null, ciudad: null, modelo }, s, producto);
   if (!cierreFaltante(s, producto)) return responderCierre({ talla: null, ciudad: null, modelo: null }, s, producto);
   return { texto: "Buena elección 😊.", cierre: cierreFaltante(s, producto) };
