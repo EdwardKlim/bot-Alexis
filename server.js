@@ -139,6 +139,7 @@ const REGLAS_INTENCION = [
   ["confianza", /confiable|confianza|estafa|fiable|es real|verdad|seguro/],
   ["pintura", /pintura|\braya|\brall?a|rayar|rasp|maltrat/],
   ["dimension", /dimension|tamano|tamanio|cuanto mide/],
+  ["tallaje", /\b(talla|tallas|zapatos?|calzado|numero)\b.*\b(grand|chic|peque|comun|normal|ajust)|\b(vienen|quedan?|ajustan?)\b.*\b(grand|chic|peque)/],
   ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa/],
   ["colores", /color|verde|negro|militar/],
   ["medidas", /medida|centimetro|\bcm\b|largo|ancho/],
@@ -152,13 +153,16 @@ function intencion(tn) {
 // Respuestas que valen para todos los productos. La ficha de cada producto puede tener la suya, y esa es la que se usa
 const RESPUESTAS_GENERALES = {
   pago: "Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊.",
+  tallaje: "Déjame confirmarlo con el equipo para que la talla te quede bien 😊. Mientras tanto, ¿qué talla usas normalmente?",
 };
 function respuestaDe(producto, intent) {
   return producto?.respuestas?.[intent] ?? RESPUESTAS_GENERALES[intent];
 }
 // Todas las intenciones del mensaje que tienen respuesta, en el orden de REGLAS_INTENCION
 function intencionesDelMensaje(tn, producto) {
-  return REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && respuestaDe(producto, k)).map(([k]) => k);
+  const lista = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && respuestaDe(producto, k)).map(([k]) => k);
+  // "Las tallas vienen grandes" es una pregunta de tallaje: no se suma la respuesta de talla
+  return lista.includes("tallaje") ? lista.filter((k) => k !== "talla") : lista;
 }
 // Si el mensaje trae dos preguntas de texto ("el envío y el pago") se contestan las dos. El video va solo
 function respuestaDeVarias(intents, producto, s) {
@@ -170,7 +174,7 @@ function respuestaDeVarias(intents, producto, s) {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 
@@ -942,7 +946,9 @@ function buscarNumeroTalla(texto, producto = null) {
     const b1 = pd.length ? pd[0] : pn.length ? pn[0] : null;
     const antesOk = a1 === null || (juntoTalla(a1) && !(a2 && PALABRAS_DIRECCION.test(a2)));
     const despuesOk = b1 === null || juntoTalla(b1);
-    if (a1 === "talla" || (antesOk && despuesOk)) {
+    // Con una palabra de zapatos ("Caso 37 en mis zapatos") el número de la tabla es la talla, si el mensaje no trae dirección
+    const enZapatos = /zapat|tenis|calzad|talla/.test(t) && !/\b(calle|avenida|av|avda|casa|lote|mz|manzana|km|piso|dpto|depto|departamento|edificio|torre|bloque|solar|conjunto|sector|barrio|pasaje|via|entre|esquina)\b/.test(t);
+    if (a1 === "talla" || (antesOk && despuesOk) || (enZapatos && producto?.tallas?.numericas)) {
       const numero = Number(m[1]);
       if (sinTallas(producto).includes(numero)) return { numero, sinTalla: true };
       return { numero, opciones: tablaTallas(producto)[numero] };
@@ -1183,7 +1189,9 @@ async function responder(cliente, texto, referral, fotoCitada) {
     if (/(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
     const intent = intencion(tn);
     const intents = intencionesDelMensaje(tn, producto);
-    const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || texto.length > 60;
+    // Una pregunta con signo de interrogación no es un dato solo por ser larga
+    const esPregunta = /[?¿]/.test(texto) && intent && PREGUNTAS_EN_FORMULARIO.includes(intent);
+    const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || (texto.length > 60 && !esPregunta);
     // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
     const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn);
     if (intent && intents[0] === intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
