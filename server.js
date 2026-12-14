@@ -712,6 +712,7 @@ function reglasTalla(producto) {
 
 // Regla de colores: el traje tiene el verde militar, que la IA no ofrece por su cuenta; los zapatos ofrecen sus modelos
 function reglaColores(producto) {
+  if (producto?.sin_talla && !producto?.modelos && producto.colores) return `- Este producto no tiene tallas. Solo viene en ${producto.colores.join(", ")}: si preguntan por otro color, diles que solo tenemos ese.`;
   if (producto?.sin_talla && !producto?.modelos) return "- Este producto no tiene tallas ni modelos para elegir. Si preguntan por colores, dile que el equipo confirma los colores disponibles.";
   if (producto?.modelos) {
     return "- Ofrece las tallas y los modelos que tenemos aunque haya poco disponible. Si preguntan por los colores, menciona los modelos. Si el cliente nombra un color que no es de ningún modelo, pídele que elija uno de los que tenemos.";
@@ -777,7 +778,7 @@ function promptIA(s, modo = "venta") {
   return [
     ...reglas,
     "",
-    `Producto: ${p.nombre}. Precio $${p.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir. Colores: ${p.colores.join(", ")}.`,
+    `Producto: ${p.nombre}. Precio $${p.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir.${p.colores ? ` Colores: ${p.colores.join(", ")}.` : ""}`,
     "Datos del producto:",
     dato("Descripción", r.saludo),
     dato("Envío", r.envio),
