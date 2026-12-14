@@ -3,7 +3,7 @@
   "nombre": "Forro cobertor de carro con felpa (SUV)",
   "precio": 49.7,
   "sin_talla": true,
-  "anuncios": [],
+  "anuncios": ["52628357680542", "52628357619342", "52628357596342", "52628357573342", "52628357072542"],
   "fotos": [
     { "archivo": "forro-01-foto-1.jpg" },
     { "archivo": "forro-01-foto-2.jpg" },
