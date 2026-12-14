@@ -164,6 +164,35 @@ function intencionesDelMensaje(tn, producto) {
   // "Las tallas vienen grandes" es una pregunta de tallaje: no se suma la respuesta de talla
   return lista.includes("tallaje") ? lista.filter((k) => k !== "talla") : lista;
 }
+// Tallas de EE. UU. (zapatos): cada talla de EE. UU. tiene su equivalente en Ecuador, en la tabla tallas_eeuu de la ficha
+function equivalenciaEEUU(texto, producto) {
+  const tabla = producto?.tallas_eeuu;
+  const t = norm(texto);
+  if (!tabla || !/\bee\.?\s?uu\b|eeuu|estados unidos|americ|\bus\b|\busa\b/.test(t)) return null;
+  const numero = t.match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(",", ".");
+  if (!numero) return null;
+  const pide = /hombre|varon|caballero|masculin/.test(t) ? "hombre" : /mujer|dama|femenin|senora/.test(t) ? "mujer" : null;
+  const generos = pide ? [pide] : Object.keys(tabla).filter((g) => tabla[g][numero] !== undefined);
+  if (generos.length === 0) return `No tengo la talla ${numero} de EE. UU. en la tabla 😊. ¿Me confirmas qué talla usas normalmente?`;
+  if (generos.length > 1) return "¿Es para hombre o para mujer? Así te digo la talla en Ecuador 😊.";
+  const genero = generos[0];
+  const ec = tabla[genero][numero];
+  if (ec === undefined) return `No tengo la talla ${numero} de EE. UU. para ${genero} en la tabla 😊. ¿Me confirmas qué talla usas normalmente?`;
+  const tenemos = producto.tallas?.numericas?.includes(ec);
+  return `La talla ${numero} de EE. UU. para ${genero} equivale a la ${ec} en Ecuador 😊. ${tenemos ? "Sí la tenemos." : "Esa talla todavía no la tengo confirmada; déjame confirmarlo con el equipo."}`;
+}
+// Respuesta a una talla de EE. UU. Si también pregunta por los modelos, se suma la lista de modelos
+function respuestaEEUU(texto, tn, producto) {
+  const eq = equivalenciaEEUU(texto, producto);
+  if (!eq) return null;
+  const textos = [eq];
+  // Si pregunta también por el precio, el envío o el pago, se contestan también
+  for (const k of intencionesDelMensaje(tn, producto)) {
+    if (["precio", "envio", "pago"].includes(k)) textos.push(respuestaDe(producto, k));
+  }
+  if (/modelo/.test(tn) && producto.modelos && respuestaDe(producto, "colores")) textos.push(respuestaDe(producto, "colores"));
+  return { texto: textos };
+}
 // Si el mensaje trae dos preguntas de texto ("el envío y el pago") se contestan las dos. El video va solo
 function respuestaDeVarias(intents, producto, s) {
   if (intents[0] === "video") return respuestaVideo(producto, s);
@@ -1184,6 +1213,9 @@ async function responder(cliente, texto, referral, fotoCitada) {
   }
 
   if (s.estado === "formulario") {
+    // Una talla de EE. UU. se contesta con su equivalente en Ecuador
+    const eeuu = respuestaEEUU(texto, tn, producto);
+    if (eeuu) return eeuu;
     // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
     if (/domicilio/.test(tn)) s.retiro = false;
     if (/(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
@@ -1258,7 +1290,8 @@ async function responder(cliente, texto, referral, fotoCitada) {
   }
 
   // Un saludo repetido en la misma conversación vuelve a mandar la bienvenida completa, con las fotos
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn)) return respuestaSaludo(producto, s);
+  // Un saludo con una pregunta ("Buenas noches... tiene talla 13 EEUU y qué modelos tiene?") no reinicia la conversación: se contesta la pregunta
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn) && !/[?¿]/.test(texto) && !equivalenciaEEUU(texto, producto)) return respuestaSaludo(producto, s);
 
   const intent = intencion(tn);
   if (intent === "comprar") {
@@ -1269,6 +1302,8 @@ async function responder(cliente, texto, referral, fotoCitada) {
   if (/domicilio/.test(tn)) s.retiro = false;
   if (/retir|agencia/.test(tn)) s.retiro = true;
   if (intent === "video") return conCierre(respuestaVideo(producto, s), s, producto);
+  const eeuu = respuestaEEUU(texto, tn, producto);
+  if (eeuu) return conCierre(eeuu, s, producto);
   const intents = intencionesDelMensaje(tn, producto);
   if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s), s, producto);
 
