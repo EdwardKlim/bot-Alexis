@@ -1479,7 +1479,11 @@ function registrarFoto(sesion, id, archivo, codigo) {
 // "quiero este", "este", "me gusta", "sí": el cliente elige la foto que citó
 function intencionCompra(texto) {
   const t = norm(texto).trim();
-  return t.length <= 40 && !/[?¿]/.test(texto) && /\b(quiero|este|esta|ese|esa|lo quiero|la quiero|me gusta|comprar|pedir|si|dale|ok|claro)\b/.test(t);
+  return t.length <= 60 && !/[?¿]/.test(texto) && /\b(quiero|este|esta|ese|esa|lo quiero|la quiero|me gusta|comprar|pedir|si|dale|ok|claro)\b/.test(t);
+}
+// Quita el nombre de una provincia del mensaje (las 24 del Ecuador; "Morona Santiago" y "Zamora Chinchipe" completos)
+function quitarProvincias(texto) {
+  return norm(texto).replace(new RegExp(`(?<![a-z])(?:morona santiago|santo domingo de los tsachilas|zamora chinchipe|${PROVINCIAS.source})(?![a-z])`, "g"), " ");
 }
 // Lo que queda del mensaje al quitar las palabras de "quiero este" (la talla, si la escribió)
 function quitarIntencion(texto) {
@@ -1504,10 +1508,17 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   if (numero?.sinTalla) return { texto: aviso(producto.respuestas.talla_sin || "Esa talla no la manejamos 😊. ¿Cuál te sirve?") };
   if (numero?.opciones?.length === 1) return responderCierre({ talla: numero.opciones[0].toLowerCase(), ciudad: null, modelo: null }, s, producto);
   if (numero?.opciones?.length > 1) return { texto: aviso(`Según la tabla, el ${numero.numero} sería talla ${numero.opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`) };
-  // La provincia ("Pichincha") no es talla ni ciudad: se quita antes de leer el mensaje
-  const sinProvincia = resto.replace(new RegExp(`(?<![a-z])(?:${PROVINCIAS.source})(?![a-z])`, "g"), " ");
-  const cierre = leerCierre(sinProvincia, producto);
-  if (cierre?.talla) return responderCierre({ talla: cierre.talla, ciudad: cierre.ciudad || null, modelo: null }, s, producto);
+  // Si la provincia ("Pichincha") estorba al leer la ciudad, se prueba sin ella
+  // "Santo Domingo de los Tsáchilas" también es una ciudad: primero se prueba como ciudad
+  const sinSufijo = quitarIntencion(norm(texto).replace("santo domingo de los tsachilas", "santo domingo"));
+  const restoSinProvincia = quitarIntencion(quitarProvincias(texto));
+  const cierre = [resto, sinSufijo, restoSinProvincia].map((x) => leerCierre(x, producto)).find((c) => c?.talla);
+  if (cierre) return responderCierre({ talla: cierre.talla, ciudad: cierre.ciudad || null, modelo: null }, s, producto);
+  // Si la ciudad no está en la lista (Vinces, Baños de Agua Santa), la talla igual se toma; la ciudad se pide después
+  const sinDireccion = !/\b(calle|av|avda|avenida|casa|lote|mz|manzana|km|piso|dpto|depto|edificio|conjunto|urb|sector|barrio)\b/.test(norm(texto));
+  const numeroSuelto = sinDireccion ? norm(texto).match(regexNumeroTabla(producto)) : null;
+  const tallaSuelta = numeroSuelto ? tallaDeNumero(numeroSuelto[1], producto) : null;
+  if (tallaSuelta?.opciones?.length === 1) return responderCierre({ talla: tallaSuelta.opciones[0].toLowerCase(), ciudad: null, modelo: null }, s, producto);
   if (modelo) return responderCierre({ talla: null, ciudad: null, modelo }, s, producto);
   if (!cierreFaltante(s, producto)) return responderCierre({ talla: null, ciudad: null, modelo: null }, s, producto);
   return { texto: "Buena elección 😊.", cierre: cierreFaltante(s, producto) };
