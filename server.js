@@ -134,8 +134,10 @@ const REGLAS_INTENCION = [
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
   ["retiro", /retir|agencia/],
   ["garantia", /garantia|cambi|devol|danad|defect/],
-  ["ubicacion", /donde estan|donde queda|donde estas|donde son|ubicad|de donde|pelileo/],
+  ["ubicacion", /donde estan|donde queda|donde estas|donde son|donde somos|donde es\b|ubicad|de donde|pelileo/],
   ["confianza", /confiable|confianza|estafa|fiable|es real|verdad|seguro/],
+  ["pintura", /pintura|\braya|\brall?a|rayar|rasp|maltrat/],
+  ["dimension", /dimension|tamano|tamanio|cuanto mide/],
   ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa/],
   ["colores", /color|verde|negro|militar/],
   ["medidas", /medida|centimetro|\bcm\b|largo|ancho/],
@@ -148,7 +150,7 @@ function intencion(tn) {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 
@@ -1163,7 +1165,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
     const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || texto.length > 60;
     // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
     const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn);
-    if (intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
+    if (intent && r[intent] && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
       const respuesta = intent === "video" ? respuestaVideo(producto, s) : r[intent];
       s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
       if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return respuesta;
@@ -1237,7 +1239,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
   if (/domicilio/.test(tn)) s.retiro = false;
   if (/retir|agencia/.test(tn)) s.retiro = true;
   if (intent === "video") return conCierre(respuestaVideo(producto, s), s, producto);
-  if (intent) return conCierre(r[intent], s, producto);
+  if (intent && r[intent]) return conCierre(r[intent], s, producto);
 
   const ia = await respuestaIA(s);
   if (ia) return ia;
