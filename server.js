@@ -136,7 +136,7 @@ const REGLAS_INTENCION = [
   ["garantia", /garantia|cambi|devol|danad|defect/],
   ["ubicacion", /donde estan|donde queda|donde estas|donde son|ubicad|de donde|pelileo/],
   ["confianza", /confiable|confianza|estafa|fiable|es real|verdad|seguro/],
-  ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia/],
+  ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa/],
   ["colores", /color|verde|negro|militar/],
   ["medidas", /medida|centimetro|\bcm\b|largo|ancho/],
   ["talla", /talla|\bxxxl\b|\bxxl\b|\bxl\b|\bl\b|\bm\b/],
