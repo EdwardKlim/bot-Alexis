@@ -648,10 +648,14 @@ function promptIA(s, modo = "venta") {
   const reglas = [
     "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
     "Tu objetivo: reaccionar a lo que escribe el cliente, resolver su duda y llevarlo a hacer su pedido.",
+    "Antes de responder, lee el mensaje completo y encuentra TODO lo que pregunta el cliente (talla, modelo, color, uso, comparación, calidad, precio, envío, pago, retiro, garantía). Responde cada punto en tu mensaje, no solo uno.",
+    "Si pregunta para qué sirve o qué le conviene (trotar, caminar, trabajar, un regalo), recomienda la talla o el modelo que mejor encaja con lo que dice y explica por qué, con una frase positiva basada en los datos del producto.",
+    "Sé positivo: empieza por lo que sí puedes ofrecer y anima a elegir. Nunca respondas con un 'no' seco.",
+    "Si pregunta algo que no está en los datos, no lo inventes: dile que el equipo lo confirma enseguida y sigue ayudando con lo que sí sabes.",
     "Reglas:",
     "- Habla en español neutro de Ecuador, de tú. Mensajes cortos, como una persona escribiendo por WhatsApp.",
     "- Reacciona primero a lo que dijo el cliente: si da las gracias, respóndele; si duda, aclara; si pone una objeción, responde con un beneficio real del producto.",
-    "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas ni precios. Si falta un dato, di que el equipo lo confirma en breve.",
+    "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas, precios ni características técnicas (peso, amortiguación, materiales) que no estén en los datos.",
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
@@ -664,7 +668,8 @@ function promptIA(s, modo = "venta") {
     "- Si el cliente ya dio su talla, su modelo o su ciudad, no se las vuelvas a preguntar.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
     "- Solo di que ya tienes un dato si aparece en 'Lo que ya sabemos'. No vuelvas a preguntar lo que el cliente ya contestó.",
-    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["respuesta corta que termina con una sola pregunta"]}. Un solo mensaje.',
+    "- Si el cliente pide ver modelos o colores, o si recomiendas uno, pon su nombre en 'fotos' para enviarle sus fotos.",
+    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["..."], "fotos": ["..."]}. "mensajes": hasta 2 mensajes cortos; el último termina con una sola pregunta para avanzar la compra. "fotos": nombres de modelos de la lista (o vacío).',
   ];
   if (!s.producto) {
     const catalogo = Object.values(PRODUCTOS)
@@ -695,6 +700,8 @@ function promptIA(s, modo = "venta") {
     dato("Tallas", r.talla),
     dato("Medidas", r.medidas),
     dato("Colores", r.colores),
+    dato("Modelos", (p.modelos || []).map((m) => m.nombre).join(", ")),
+    dato("Ficha técnica", p.ficha),
     "",
     `Lo que ya sabemos del cliente: ${conocido}.`,
     modo === "formulario" ? ETAPA_FORMULARIO : etapaIA(s),
@@ -727,7 +734,7 @@ async function respuestaIA(s, modo = "venta") {
     }
     const datos = await res.json();
     const texto = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
-    return leerRespuestaIA(texto);
+    return leerRespuestaIA(texto, s.producto);
   } catch (err) {
     console.error("IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
     return null;
@@ -737,17 +744,23 @@ async function respuestaIA(s, modo = "venta") {
 }
 
 // La IA responde en JSON: {"mensajes": [...]}. Si no lo hace bien, no se envía nada de la IA.
-function leerRespuestaIA(texto) {
+function leerRespuestaIA(texto, producto = null) {
   const inicio = texto.indexOf("{");
   const fin = texto.lastIndexOf("}");
   if (inicio < 0 || fin < inicio) return null;
   try {
-    const { mensajes } = JSON.parse(texto.slice(inicio, fin + 1));
+    const { mensajes, fotos } = JSON.parse(texto.slice(inicio, fin + 1));
     const lista = (Array.isArray(mensajes) ? mensajes : [])
       .map((m) => String(m).trim())
       .filter(Boolean)
-      .slice(0, 1);
-    return lista.length ? { texto: lista } : null;
+      .slice(0, 2);
+    if (!lista.length) return null;
+    // Fotos de los modelos que la IA pidió (solo modelos de la ficha; máximo 4 fotos)
+    const pedidos = Array.isArray(fotos) ? fotos.map((f) => String(f)) : [];
+    const fotosEnviar = (producto?.fotos || []).filter((f) => f.modelo && pedidos.includes(f.modelo)).slice(0, 4);
+    if (!fotosEnviar.length) return { texto: lista };
+    // Con fotos, la última frase (la pregunta) va después de las fotos
+    return lista.length > 1 ? { texto: [lista[0]], fotos: fotosEnviar, cierre: lista[1] } : { texto: lista, fotos: fotosEnviar };
   } catch {
     return null;
   }
@@ -1346,16 +1359,17 @@ async function procesar(body) {
         if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
         // Orden: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
         const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+        // Las fotos y los videos se mandan seguidos; la pausa de PAUSA_MENSAJES_MS solo va entre textos
         const mensajes = [
-          ...(Array.isArray(texto) ? texto : [texto]).map((t) => () => enviarTexto(cliente, t)),
-          ...fotos.map((foto) => async () => registrarFoto(sesion, await enviarFoto(cliente, foto), foto.archivo, sesion.producto?.codigo)),
-          ...videos.map((video, i) => () => enviarVideo(cliente, video, i === 0)),
-          ...(cierre ? [() => enviarTexto(cliente, cierre)] : []),
+          ...(Array.isArray(texto) ? texto : [texto]).map((t) => ({ media: false, enviar: () => enviarTexto(cliente, t) })),
+          ...fotos.map((foto) => ({ media: true, enviar: async () => registrarFoto(sesion, await enviarFoto(cliente, foto), foto.archivo, sesion.producto?.codigo) })),
+          ...videos.map((video, i) => ({ media: true, enviar: () => enviarVideo(cliente, video, i === 0) })),
+          ...(cierre ? [{ media: false, enviar: () => enviarTexto(cliente, cierre) }] : []),
         ];
         const pausaMensajes = Number(PAUSA_MENSAJES_MS) || 0;
-        for (const [i, enviar] of mensajes.entries()) {
-          if (i > 0 && pausaMensajes > 0) await new Promise((resolver) => setTimeout(resolver, pausaMensajes));
-          await enviar();
+        for (const [i, m] of mensajes.entries()) {
+          if (i > 0 && !m.media && pausaMensajes > 0) await new Promise((resolver) => setTimeout(resolver, pausaMensajes));
+          await m.enviar();
         }
       }
     }
