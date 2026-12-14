@@ -218,7 +218,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const referencia = numero || /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro|sector|barrio|parroquia|ciudadela|urbanizacion/.test(t);
   // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor.
   // Los zapatos (tallas numéricas) no tienen talla con letra
-  const tallaM = producto?.tallas?.numericas ? null : t.match(/\b(xxxl|xxl|xl|l|m)\b/);
+  const tallaM = producto?.tallas?.numericas || producto?.sin_talla ? null : t.match(/\b(xxxl|xxl|xl|l|m)\b/);
   // Si no hay talla con letra, un número de la tabla dicho en el mensaje cuenta (42 → XL). El 38 (M o L) no se decide solo
   const numeroDeTalla = !tallaM && !conocidos.talla ? buscarNumeroTalla(texto, producto) : null;
   const talla = tallaM
@@ -241,7 +241,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
     if (!calles && !conUbicacion) faltan.push("calles");
     if (!referencia && !conUbicacion) faltan.push("referencia");
   }
-  if (!talla && !conocidos.talla) faltan.push("talla");
+  if (!producto?.sin_talla && !talla && !conocidos.talla) faltan.push("talla");
   // El modelo (color) lo recoge el bot en la conversación (ver capturarModelo); aquí solo se revisa que ya esté
   if (producto?.modelos && !conocidos.modelo) faltan.push("modelo");
   return { faltan, talla };
@@ -525,7 +525,7 @@ function leerCierre(tn, producto = null) {
   const mt = producto?.tallas?.numericas
     ? resto.match(new RegExp(` (${Object.keys(tablaTallas(producto)).join("|")}) `))
     : resto.match(/ (xxxl|xxl|xl|l|m) /);
-  if (mt) {
+  if (mt && !producto?.sin_talla) {
     talla = mt[1];
     resto = resto.replace(mt[0], " ");
   }
@@ -561,13 +561,14 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
   if (talla) s.talla = String(talla).toUpperCase();
   if (ciudad) s.ciudad = titulo(ciudad);
   if (modelo) s.modelo = modelo;
-  const partes = [s.talla && `talla ${s.talla}`, s.modelo && producto.modelos && `modelo ${s.modelo}`].filter(Boolean).join(" y ");
+  const partes = [s.talla && !producto.sin_talla && `talla ${s.talla}`, s.modelo && producto.modelos && `modelo ${s.modelo}`].filter(Boolean).join(" y ");
 
   if (s.talla && s.ciudad && (!producto.modelos || s.modelo)) {
     s.estado = "formulario";
     s.intentos = 0;
     const f = formularioConVideo(s, producto);
-    return { texto: [`Perfecto, ${partes} para ${s.ciudad} 😊`, f.texto], ...(f.videos ? { videos: f.videos } : {}) };
+    const confirma = partes ? `Perfecto, ${partes} para ${s.ciudad} 😊` : `Perfecto, te lo enviamos a ${s.ciudad} 😊`;
+    return { texto: [confirma, f.texto], ...(f.videos ? { videos: f.videos } : {}) };
   }
   const cierre = cierreFaltante(s, producto);
   if (s.ciudad && partes) return { texto: `Perfecto, ${partes} para ${s.ciudad} 😊`, cierre };
@@ -674,6 +675,7 @@ function promptMenu() {
 
 // Reglas de talla para la IA: el traje va por letras (con su tabla de números); los zapatos van por número directo
 function reglasTalla(producto) {
+  if (producto?.sin_talla) return ["- Este producto no tiene tallas: no preguntes ni ofrezcas talla."];
   if (producto?.tallas?.numericas) {
     const t = producto.tallas.numericas;
     const lista = t.length > 1 ? `${t.slice(0, -1).join(", ")} y ${t[t.length - 1]}` : String(t[0]);
@@ -688,6 +690,7 @@ function reglasTalla(producto) {
 
 // Regla de colores: el traje tiene el verde militar, que la IA no ofrece por su cuenta; los zapatos ofrecen sus modelos
 function reglaColores(producto) {
+  if (producto?.sin_talla && !producto?.modelos) return "- Este producto no tiene tallas ni modelos para elegir. Si preguntan por colores, dile que el equipo confirma los colores disponibles.";
   if (producto?.modelos) {
     return "- Ofrece las tallas y los modelos que tenemos aunque haya poco disponible. Si preguntan por los colores, menciona los modelos. Si el cliente nombra un color que no es de ningún modelo, pídele que elija uno de los que tenemos.";
   }
@@ -847,6 +850,7 @@ function tablaTallas(producto) {
 }
 const sinTallas = (producto) => (producto?.tallas?.numericas ? [] : NUMEROS_SIN_TALLA);
 function tallaDeNumero(tn, producto = null) {
+  if (producto?.sin_talla) return null;
   const m = tn.trim().match(/^(?:talla\s+)?(\d{2})$/);
   if (!m) return null;
   const numero = Number(m[1]);
@@ -874,6 +878,7 @@ const palabrasDe = (s) => s.replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter
 // "talla 42", "42 Quito", "quiero la 42 para Quito" y "Quito, 42" son talla. "Calle Luxemburgo 42", "casa 42"
 // o "Luxemburgo 42, Quito" son dirección. Ante la duda no lo toma: el bot pregunta la talla.
 function buscarNumeroTalla(texto, producto = null) {
+  if (producto?.sin_talla) return null;
   const t = norm(texto);
   const ciudadExacta = new RegExp(`^(?:${CIUDADES.source})$`);
   const juntoTalla = (w) => /^\d+$/.test(w) || PALABRAS_JUNTO_TALLA.test(w) || ciudadExacta.test(w);
@@ -997,6 +1002,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
+      if (producto.sin_talla) s.talla = "Única";
       return respuestaSaludo(producto, s);
     }
     if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
@@ -1019,7 +1025,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
   if (nombrados.length && !nombrados.includes(producto.codigo) && preguntaOtro) {
     if (["inicio", "producto"].includes(s.estado)) {
       s.producto = PRODUCTOS[nombrados[0]];
-      s.talla = null;
+      s.talla = s.producto.sin_talla ? "Única" : null;
       s.modelo = null;
       s.preguntasSinCierre = 0;
       return respuestaSaludo(s.producto, s);
@@ -1716,6 +1722,7 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   if (!s.producto) {
     s.producto = producto;
     s.estado = "producto";
+    if (producto.sin_talla) s.talla = "Única";
   }
   const foto = (producto.fotos || []).find((f) => f.archivo === archivo);
   const modelo = producto.modelos && foto?.modelo ? foto.modelo : null;
@@ -1740,13 +1747,13 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   if (tallaSuelta?.opciones?.length === 1) return responderCierre({ talla: tallaSuelta.opciones[0].toLowerCase(), ciudad: ciudadEnMensaje(restoSinProvincia, producto), modelo: null }, s, producto);
   if (tallaSuelta?.opciones?.length > 1) return { texto: aviso(`Según la tabla, el ${numeroSuelto[1]} sería talla ${tallaSuelta.opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`) };
   // El kit tiene tallas con letras (M, L, XL...): misma regla, sin mirar direcciones (una letra no es un número de casa)
-  const letraSuelta = producto?.tallas?.numericas ? null : norm(texto).match(/(?<![a-z])(xxxl|xxl|xl|l|m)(?![a-z])/);
+  const letraSuelta = producto?.tallas?.numericas || producto?.sin_talla ? null : norm(texto).match(/(?<![a-z])(xxxl|xxl|xl|l|m)(?![a-z])/);
   if (letraSuelta) return responderCierre({ talla: letraSuelta[1], ciudad: null, modelo: null }, s, producto);
   // Un número de talla que no manejamos (44 en el NB-530, 30 en el kit) aunque venga junto a la ciudad: se avisa y se guarda la ciudad
   const numerosEnTexto = [...norm(texto).matchAll(/(?<![\w.:/#+$-])(\d{2})(?![\w/:-]|[,.]\d)/g)].map((m) => Number(m[1]));
   const tablaNum = tablaTallas(producto);
   const sinT = sinTallas(producto);
-  const fuera = sinDireccion ? numerosEnTexto.find((n) => n >= 28 && n <= 60 && !tablaNum[n]) : undefined;
+  const fuera = sinDireccion && !producto.sin_talla ? numerosEnTexto.find((n) => n >= 28 && n <= 60 && !tablaNum[n]) : undefined;
   if (fuera !== undefined) {
     const soloCiudad = leerCierre(restoSinProvincia.replace(/\b\d{2}\b/g, " "), producto);
     if (soloCiudad?.ciudad) s.ciudad = titulo(soloCiudad.ciudad);

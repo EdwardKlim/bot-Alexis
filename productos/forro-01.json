@@ -1,0 +1,52 @@
+{
+  "codigo": "FORRO-01",
+  "nombre": "Forro cobertor de carro con felpa (SUV)",
+  "precio": 49.7,
+  "sin_talla": true,
+  "anuncios": [],
+  "fotos": [
+    { "archivo": "forro-01-foto-1.jpg" },
+    { "archivo": "forro-01-foto-2.jpg" },
+    { "archivo": "forro-01-foto-3.jpg" }
+  ],
+  "videos": [
+    { "archivo": "forro-01-video-1.mp4" },
+    { "archivo": "forro-01-video-2.mp4" },
+    { "archivo": "forro-01-video-3.mp4" }
+  ],
+  "palabras": [
+    "forro cobertor",
+    "forro para carro",
+    "forro para auto",
+    "forro de carro",
+    "forro de auto",
+    "cobertor de carro",
+    "cobertor de auto",
+    "cubre carro",
+    "felpa",
+    "forro",
+    "cobertor"
+  ],
+  "pedidos_sufijo": "FORRO01",
+  "seguimiento": "el forro cobertor",
+  "respuestas": {
+    "saludo": "¡Hola! 😊 Te presento el forro cobertor de carro con felpa, pensado para carros SUV. Protege tu auto del sol, la lluvia, el polvo y los residuos, y evita que se raye la pintura. Cuesta $49.70 con envío gratis y pagas al recibir. ¿En qué ciudad estás? Así te confirmo la cobertura 😊",
+    "cierre_ciudad": "¿En qué ciudad estás? Así te confirmo la cobertura 😊",
+    "precio": "El forro cuesta $49.70 con envío gratis 💵. Pagas al recibir (contra entrega).",
+    "envio": "Llega en 2 a 3 días hábiles 🚚 a todo Ecuador. El envío es gratis.",
+    "retiro": "Sí, puedes retirarlo en agencia 😊. Tienes máximo 3 días para hacerlo.",
+    "garantia": "Somos una empresa confiable. Si llega dañado, te lo cambiamos 😊",
+    "confianza": "Sí, somos una empresa confiable 😊. Si llega dañado, te lo cambiamos.",
+    "ubicacion": "Estamos en Pelileo 📍. Te lo enviamos a domicilio con Servientrega o Gintracom, o puedes retirarlo en agencia.",
+    "material": "Es un forro impermeable con felpa por dentro 🚗. Protege el carro del sol, la lluvia, el polvo y los residuos, y ayuda a que la pintura no se raye.",
+    "colores": "Por ahora te confirmo los detalles de color con el equipo 😊.",
+    "medidas": "Este forro es generalmente para carros SUV. Si nos dices la marca y el modelo de tu carro, el equipo confirma que te quede 😊.",
+    "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia",
+    "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega o Gintracom)",
+    "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",
+    "formulario_retiro_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega o Gintracom)",
+    "video": "Claro 😊 Te envío los videos.",
+    "video_no_disponible": "Ahorita no tengo el video a la mano 😊. Déjame confirmarlo con el equipo.",
+    "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"
+  }
+}
