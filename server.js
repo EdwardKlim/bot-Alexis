@@ -646,6 +646,14 @@ function reglaColores(producto) {
   return "- Ofrece las tallas y los colores aunque haya poco disponible. No ofrezcas el verde militar por tu cuenta; si preguntan por el color, confirma que también lo tenemos.";
 }
 
+// Solo los productos con originalidad confirmada (dato "originalidad" en su JSON) pueden decir que sí son originales
+function reglaOriginalidad(producto) {
+  if (producto?.originalidad) {
+    return "- Si preguntan si son originales o auténticos, responde que sí, con seguridad y en una frase, usando el dato 'Originalidad' de abajo. No agregues país de origen ni fábrica.";
+  }
+  return "- Si preguntan si son originales o auténticos, no lo afirmes ni lo niegues: di que somos una empresa confiable y que el equipo confirma los detalles de cada par.";
+}
+
 function promptIA(s, modo = "venta") {
   if (modo === "menu") return promptMenu();
   const reglas = [
@@ -659,7 +667,7 @@ function promptIA(s, modo = "venta") {
     "- Habla en español neutro de Ecuador, de tú. Mensajes cortos, como una persona escribiendo por WhatsApp.",
     "- Reacciona primero a lo que dijo el cliente: si da las gracias, respóndele; si duda, aclara; si pone una objeción, responde con un beneficio real del producto.",
     "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas, precios ni características técnicas (peso, amortiguación, materiales) que no estén en los datos.",
-    "- Si preguntan si son originales o auténticos, no lo afirmes ni lo niegues: di que somos una empresa confiable y que el equipo confirma los detalles de cada par.",
+    reglaOriginalidad(s.producto),
     "- No digas de dónde vienen los productos (país de origen, si son importados o de qué país) salvo que esté en los datos de abajo. Si preguntan, di que el equipo lo confirma.",
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
@@ -707,6 +715,7 @@ function promptIA(s, modo = "venta") {
     dato("Colores", r.colores),
     dato("Modelos", (p.modelos || []).map((m) => m.nombre).join(", ")),
     dato("Ficha técnica", p.ficha),
+    dato("Originalidad", p.originalidad),
     "",
     `Lo que ya sabemos del cliente: ${conocido}.`,
     modo === "formulario" ? ETAPA_FORMULARIO : etapaIA(s),
