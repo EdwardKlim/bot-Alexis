@@ -374,10 +374,12 @@ function registrarPedido(s, cliente, producto) {
   guardarPedido(pedido, producto);
 }
 
+// Aviso que recibe todo cliente al registrar su pedido (todos los productos): la entrega puede ser por una agencia
+const AVISO_COBERTURA = "Te aviso desde ahora: si tu zona no tiene cobertura directa, es probable que tu pedido llegue por una agencia de entrega (como Servientrega o Gintracom), por ser una zona de riesgo o por las lluvias 😊.";
 // Con todos los datos el pedido se registra y el resumen se manda para revisión: no hace falta el OK
 function cerrarDatos(s, producto, cliente, acuse = null) {
   registrarPedido(s, cliente, producto);
-  const texto = [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho."];
+  const texto = [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", AVISO_COBERTURA];
   return { texto: acuse ? [acuse, ...texto] : texto };
 }
 
@@ -1185,7 +1187,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
   if (s.estado === "confirmacion") {
     if (/^(si|confirmo|ok|dale|listo|correcto|asi es)\b/.test(tn) || esPositivo(texto)) {
       registrarPedido(s, cliente, producto);
-      return "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.";
+      return { texto: ["¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", AVISO_COBERTURA] };
     }
     if (esSocial(tn)) {
       const ia = await respuestaIA(s, "formulario");
