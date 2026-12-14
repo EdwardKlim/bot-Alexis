@@ -1495,6 +1495,10 @@ function quitarIntencion(texto) {
     .replace(/\s+/g, " ")
     .trim();
 }
+// Ciudad del mensaje, sin contar los números de talla ("42 Quito" -> Quito)
+function ciudadEnMensaje(texto, producto) {
+  return leerCierre(texto.replace(/\b\d{2}\b/g, " "), producto)?.ciudad || null;
+}
 // El cliente eligió una foto: toma el modelo de esa foto; si además escribió una talla, se responde como cualquier talla
 function respuestaFotoElegida(s, producto, archivo, texto) {
   if (!s.producto) {
@@ -1521,10 +1525,24 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   const sinDireccion = !/\b(calle|av|avda|avenida|casa|lote|mz|manzana|km|piso|dpto|depto|edificio|conjunto|urb|sector|barrio)\b/.test(norm(texto));
   const numeroSuelto = sinDireccion ? norm(texto).match(regexNumeroTabla(producto)) : null;
   const tallaSuelta = numeroSuelto ? tallaDeNumero(numeroSuelto[1], producto) : null;
-  if (tallaSuelta?.opciones?.length === 1) return responderCierre({ talla: tallaSuelta.opciones[0].toLowerCase(), ciudad: null, modelo: null }, s, producto);
+  if (tallaSuelta?.opciones?.length === 1) return responderCierre({ talla: tallaSuelta.opciones[0].toLowerCase(), ciudad: ciudadEnMensaje(restoSinProvincia, producto), modelo: null }, s, producto);
+  if (tallaSuelta?.opciones?.length > 1) return { texto: aviso(`Según la tabla, el ${numeroSuelto[1]} sería talla ${tallaSuelta.opciones.join(" o ")} 😊. ¿Cuál te queda mejor?`) };
   // El kit tiene tallas con letras (M, L, XL...): misma regla, sin mirar direcciones (una letra no es un número de casa)
   const letraSuelta = producto?.tallas?.numericas ? null : norm(texto).match(/(?<![a-z])(xxxl|xxl|xl|l|m)(?![a-z])/);
   if (letraSuelta) return responderCierre({ talla: letraSuelta[1], ciudad: null, modelo: null }, s, producto);
+  // Un número de talla que no manejamos (44 en el NB-530, 30 en el kit) aunque venga junto a la ciudad: se avisa y se guarda la ciudad
+  const numerosEnTexto = [...norm(texto).matchAll(/(?<![\w.:/#+$-])(\d{2})(?![\w/:-]|[,.]\d)/g)].map((m) => Number(m[1]));
+  const tablaNum = tablaTallas(producto);
+  const sinT = sinTallas(producto);
+  const fuera = sinDireccion ? numerosEnTexto.find((n) => n >= 28 && n <= 60 && !tablaNum[n]) : undefined;
+  if (fuera !== undefined) {
+    const soloCiudad = leerCierre(restoSinProvincia.replace(/\b\d{2}\b/g, " "), producto);
+    if (soloCiudad?.ciudad) s.ciudad = titulo(soloCiudad.ciudad);
+    const mensajeFuera = sinT.includes(fuera)
+      ? producto.respuestas?.talla_sin || "Esa talla no la manejamos 😊. ¿Cuál te sirve?"
+      : producto.respuestas?.talla_fuera || "Esa talla no la tenemos 😊. Nuestras tallas son M, L, XL, XXL y XXXL. ¿Cuál usas?";
+    return { texto: aviso(mensajeFuera) };
+  }
   if (modelo) return responderCierre({ talla: null, ciudad: null, modelo }, s, producto);
   if (!cierreFaltante(s, producto)) return responderCierre({ talla: null, ciudad: null, modelo: null }, s, producto);
   return { texto: "Buena elección 😊.", cierre: cierreFaltante(s, producto) };
