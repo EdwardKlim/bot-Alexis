@@ -698,7 +698,8 @@ function promptIA(s, modo = "venta") {
       "",
       "Todavía no sabemos qué producto le interesa al cliente. Productos disponibles:",
       catalogo,
-      "Responde su mensaje y pregúntale qué producto busca.",
+      "Si el cliente habla de la chompa, el pantalón, el traje, el impermeable, la lluvia o la franja reflectiva, ya habla del KIT-01: responde sobre el KIT-01 y NO le preguntes qué producto busca ni le menciones zapatillas.",
+      "Solo si su mensaje no tiene que ver con ningún producto, pregúntale una vez qué producto busca.",
     ].join("\n");
   }
   const p = s.producto;
