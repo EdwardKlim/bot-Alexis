@@ -28,6 +28,14 @@
     "cobertor"
   ],
   "pedidos_sufijo": "FORRO01",
+  "plataforma": "dropi",
+  "dropi": {
+    "product_id": 205657,
+    "sku": "Cobertor",
+    "tipo": "SIMPLE",
+    "precio_proveedor": 19.95,
+    "precio_sugerido": 28
+  },
   "seguimiento": "el forro cobertor",
   "respuestas": {
     "saludo": "¡Hola! 😊 Te presento el forro cobertor de carro con felpa, pensado para carros SUV. Protege tu auto del sol, la lluvia, el polvo y los residuos, y evita que se raye la pintura. Cuesta $49.70 con envío gratis y pagas al recibir. ¿En qué ciudad estás? Así te confirmo la cobertura 😊",
