@@ -616,6 +616,28 @@ function agregarHistorial(s, rol, texto) {
   if (s.historial.length > 12) s.historial.splice(0, s.historial.length - 12);
 }
 
+// Deja una sola pregunta en toda la respuesta del bot: la primera. Las demás se quitan, estén en la IA o en los textos fijos,
+// para que el cliente no reciba varias preguntas juntas. Lo que no es pregunta se queda.
+function unaPreguntaPorRespuesta(respuesta) {
+  if (!respuesta) return respuesta;
+  const obj = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+  let yaPregunto = false;
+  const textos = [...[obj.texto].flat(), obj.cierre]
+    .filter((t) => typeof t === "string")
+    .map((t) =>
+      t
+        .replace(/¿[^¿?]*\?/g, (pregunta) => {
+          if (yaPregunto) return "";
+          yaPregunto = true;
+          return pregunta;
+        })
+        .replace(/[ \t]{2,}/g, " ")
+        .trim()
+    )
+    .filter(Boolean);
+  return { ...obj, texto: textos, cierre: undefined };
+}
+
 // Guarda en el historial lo que el bot envió, para que la IA sepa qué ya se dijo
 function registrarRespuesta(cliente, respuesta) {
   const s = sesionDe(cliente);
@@ -728,12 +750,12 @@ function promptIA(s, modo = "venta") {
     "- Nunca digas que reiniciaste la conversación, que borraste datos ni que cambiaste el pedido: no puedes hacerlo desde aquí. Si el cliente quiere corregir un dato del pedido, dile que el equipo lo confirma al coordinar el despacho.",
     "- Si el cliente pide una talla o un color, acéptalo tal cual. No digas que una talla o un color está agotado ni menciones stock.",
     reglaColores(s.producto),
-    "- Haz una sola pregunta por mensaje. No repitas frases que ya dijiste en esta conversación: revisa el historial.",
+    "- Haz una sola pregunta en toda tu respuesta, sumando todos los mensajes: si necesitas varios datos, pregunta solo el más importante. No repitas frases que ya dijiste en esta conversación: revisa el historial.",
     "- Si el cliente ya dio su talla, su modelo o su ciudad, no se las vuelvas a preguntar.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
     "- Solo di que ya tienes un dato si aparece en 'Lo que ya sabemos'. No vuelvas a preguntar lo que el cliente ya contestó.",
     "- Si el cliente pide ver modelos o colores, o si recomiendas uno, pon su nombre en 'fotos' para enviarle sus fotos.",
-    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["..."], "fotos": ["..."]}. "mensajes": hasta 2 mensajes cortos; el último termina con una sola pregunta para avanzar la compra. "fotos": nombres de modelos de la lista (o vacío).',
+    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["..."], "fotos": ["..."]}. "mensajes": 1 mensaje corto, como mucho 2; entre todos solo puede haber una pregunta, al final, para avanzar la compra. "fotos": nombres de modelos de la lista (o vacío).',
   ];
   if (!s.producto) {
     const catalogo = Object.values(PRODUCTOS)
@@ -1552,6 +1574,7 @@ async function procesar(body) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
         }
+        respuesta = unaPreguntaPorRespuesta(respuesta); // una sola pregunta por respuesta, también en lo que se guarda
         if (mensaje.type !== "reaction") registrarRespuesta(cliente, respuesta);
         guardarSesiones();
         const pausa = pausaAleatoria();
