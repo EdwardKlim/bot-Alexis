@@ -1379,6 +1379,11 @@ async function responderFoto(cliente, mensaje) {
     : "Recibí tu foto 📷. ¿Qué producto te interesa?";
 }
 
+// Clientes que ya tienen toda su información y los atiende una persona: el bot no les escribe nada.
+// Para devolver un número al bot, quítalo de esta lista y vuelve a desplegar.
+const ATENDIDOS_A_MANO = ["593962747574"];
+const esAtendidoAMano = (cliente) => ATENDIDOS_A_MANO.includes(String(cliente).replace(/\D/g, ""));
+
 // ---------- Cuando atiende una persona ----------
 // Si alguien de la tienda escribe al cliente desde la app de WhatsApp Business (y Meta lo envía como eco),
 // el bot se hace a un lado 12 horas: no manda recordatorios ni seguimientos. Los mensajes del propio bot no cuentan.
@@ -1407,6 +1412,10 @@ async function procesar(body) {
       for (const eco of valor.message_echoes || []) registrarActividadHumana(eco.to || eco.recipient_id, eco.id);
       for (const mensaje of valor.messages || []) {
         const cliente = mensaje.from;
+        if (esAtendidoAMano(cliente)) {
+          console.log("ATENDIDO_A_MANO", cliente);
+          continue;
+        }
         // Cualquier mensaje del cliente reinicia el plazo de seguimiento
         const sesion = sesionDe(cliente);
         sesion.telefono = numeroDeQuienEscribe(cliente); // el número del chat es el WhatsApp del cliente
@@ -1761,6 +1770,7 @@ function textoSeguimiento(s) {
 
 async function ejecutarSeguimientos(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
+    if (esAtendidoAMano(cliente)) continue;
     if (!s.ultimoMensaje || !s.producto) continue;
     if (["pedido_recibido", "humano"].includes(s.estado)) continue;
     if (pausadoPorPersona(s, ahora)) continue;
@@ -1790,6 +1800,7 @@ const RECORDATORIO_PAUSA_MS = Number(process.env.RECORDATORIO_PAUSA_MS) || 5 * 6
 
 async function recordatoriosFormulario(ahora = Date.now()) {
   for (const [cliente, s] of sesiones) {
+    if (esAtendidoAMano(cliente)) continue;
     if (s.estado !== "formulario" || !s.pendienteRecordatorio || !s.ultimoMensaje || !s.producto) continue;
     const desde = ahora - s.ultimoMensaje;
     if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
