@@ -248,12 +248,15 @@ function colorDe(s, producto) {
 // Con ubicación o foto de la dirección el pedido ya queda registrado: el resumen confirma los datos sin pedir OK
 function resumen(s, producto, registrado = false) {
   const entrega = s.retiro ? "Retiro en agencia (máximo 3 días)" : "A domicilio";
+  const promo = s.cantidad === 2 && producto.precio_dos_pares;
   return [
     registrado ? "Confirmo los datos de tu pedido:" : "Revisa tu pedido:",
     `Producto: ${producto.nombre}`,
     `Talla: ${s.talla || "por confirmar"}`,
     producto.modelos ? `Modelo: ${s.modelo || "por confirmar"}` : `Color: ${colorDe(s, producto)}`,
-    `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
+    promo
+      ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)} (promo), envío gratis, pagas al recibir`
+      : `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
     `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
     registrado
@@ -271,7 +274,7 @@ function registrarPedido(s, cliente, producto) {
     producto: producto.modelos ? `${producto.codigo} - ${s.modelo || "sin modelo"}` : producto.codigo,
     retiro: Boolean(s.retiro),
     talla: s.talla || "",
-    datos: s.textoFormulario.trim(),
+    datos: [s.textoFormulario.trim(), s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
   // El pedido queda también en los logs, por si la hoja falla
@@ -656,6 +659,7 @@ function promptIA(s, modo = "venta") {
     "- Habla en español neutro de Ecuador, de tú. Mensajes cortos, como una persona escribiendo por WhatsApp.",
     "- Reacciona primero a lo que dijo el cliente: si da las gracias, respóndele; si duda, aclara; si pone una objeción, responde con un beneficio real del producto.",
     "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas, precios ni características técnicas (peso, amortiguación, materiales) que no estén en los datos.",
+    "- Si preguntan si son originales o auténticos, no lo afirmes ni lo niegues: di que somos una empresa confiable y que el equipo confirma los detalles de cada par.",
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
@@ -854,6 +858,9 @@ const avisoTalla = (numero, talla, producto) =>
 // Reinicio para pruebas: solo los números de PRUEBA_NUMEROS (variable de entorno) pueden borrar su conversación
 const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => n.trim()).filter(Boolean);
 
+// Promo de 2 pares y cosas que quiere el cliente mientras llena el formulario (tn va sin acentos)
+const PROMO_DOS_PARES = /\bpromo\b|\bdos pares\b|\b2 pares\b|\blos 2\b|\blas 2\b|\blos dos\b|\blas dos\b|\bdos unidades\b|\b2 unidades\b/;
+const INTENCION_FORMULARIO = /\b(quiero|me interesa|dale|ok|okey|gracias|perfecto|si|promo|pedido|comprar|compro|cambio|este|esta|ese|esa)\b/;
 async function responder(cliente, texto, referral, fotoCitada) {
   if (PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
     sesiones.delete(cliente);
@@ -875,7 +882,36 @@ async function responder(cliente, texto, referral, fotoCitada) {
     const productoFoto = PRODUCTOS[fotoCitada.codigo];
     const enProceso = !s.estado || ["inicio", "producto"].includes(s.estado);
     if (productoFoto && enProceso && (!s.producto || s.producto.codigo === productoFoto.codigo)) {
-      return respuestaFotoElegida(s, productoFoto, fotoCitada.archivo, texto);
+      const respuesta = respuestaFotoElegida(s, productoFoto, fotoCitada.archivo, texto);
+      // Después de responder: si el cliente quedó en el formulario, la provincia que dijo ya cuenta
+      if (s.estado === "formulario") recordarProvincia(s, texto);
+      return respuesta;
+    }
+  }
+  // Promo de 2 pares (NB-530): la cantidad y el precio van al pedido; no se guardan como datos del formulario
+  if (s.producto?.precio_dos_pares && PROMO_DOS_PARES.test(tn)) {
+    s.cantidad = 2;
+    const acuse = `Anotado: 2 pares por $${s.producto.precio_dos_pares.toFixed(2)} con envío gratis 😊.`;
+    if (s.estado === "pedido_recibido") {
+      // El pedido ya quedó en la hoja con un par: el equipo ajusta el cambio antes del despacho (queda en el log)
+      console.log("PROMO_DESPUES_DE_PEDIDO", cliente);
+      return { texto: `${acuse} El equipo confirma el cambio antes del despacho.` };
+    }
+    if (s.estado === "confirmacion") return { texto: [acuse, resumen(s, s.producto)] };
+    if (s.estado === "formulario") {
+      const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
+      return faltan.length ? { texto: [acuse, mensajeFaltan(faltan)] } : { texto: acuse };
+    }
+    return { texto: acuse, cierre: cierreFaltante(s, s.producto) || "¿Te dejo el pedido listo? 😊" };
+  }
+  // En el formulario, una foto citada cambia el modelo ("y este")
+  if (fotoCitada && s.estado === "formulario" && s.producto?.modelos && fotoCitada.codigo === s.producto.codigo && /\b(este|esta|ese|esa|quiero)\b/.test(tn)) {
+    const foto = (s.producto.fotos || []).find((f) => f.archivo === fotoCitada.archivo);
+    if (foto?.modelo) {
+      s.modelo = foto.modelo;
+      const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
+      const acuse = `Anotado, modelo ${foto.modelo} 😊.`;
+      return faltan.length ? { texto: [acuse, mensajeFaltan(faltan)] } : { texto: acuse };
     }
   }
   if (!s.producto) {
@@ -1036,18 +1072,18 @@ async function responder(cliente, texto, referral, fotoCitada) {
     const aportaDato = !antes.length || pareceDato || PISTA_DATO.test(tn) || quitados.some((x) => x !== "nombre" || nombreClaro);
     if (!aportaDato) {
       s.textoFormulario = textoAntes;
-      // Si pregunta algo, la IA responde sin pedir datos. Lo demás no se contesta: el recordatorio dice qué falta
-      if (/[?¿]/.test(texto)) return (await respuestaIA(s, "formulario")) || null;
+      // Si pregunta algo o quiere algo, la IA responde. Si no, el bot reacciona y dice qué falta
       s.pendienteRecordatorio = true;
-      return null;
+      const ia = await respuestaIA(s, "formulario");
+      if (ia) return ia;
+      return antes.length ? { texto: mensajeFaltan(antes) } : null;
     }
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
-    // Mientras el cliente manda sus datos, el bot no responde: espera a que termine.
-    // Si se queda en pausa y faltan datos, un recordatorio lo ayuda (ver recordatoriosFormulario)
+    // Cada dato que llega se confirma y se dice qué falta. Si el cliente se queda en pausa, un recordatorio lo ayuda (ver recordatoriosFormulario)
     if (faltan.length) {
       s.pendienteRecordatorio = true;
-      return null;
+      return { texto: mensajeFaltan(faltan) };
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
@@ -1514,6 +1550,11 @@ function ciudadEnMensaje(texto, producto) {
   return leerCierre(texto.replace(/\b\d{2}\b/g, " "), producto)?.ciudad || null;
 }
 // El cliente eligió una foto: toma el modelo de esa foto; si además escribió una talla, se responde como cualquier talla
+// Si el cliente ya dijo la provincia al citar una foto, queda en el formulario y no se vuelve a preguntar
+function recordarProvincia(s, texto) {
+  const m = norm(texto).match(new RegExp(`(?<![a-z])(morona santiago|santo domingo de los tsachilas|zamora chinchipe|${PROVINCIAS.source})(?![a-z])`));
+  if (m) s.textoFormulario = `${s.textoFormulario || ""}\n${titulo(m[1])}`;
+}
 function respuestaFotoElegida(s, producto, archivo, texto) {
   if (!s.producto) {
     s.producto = producto;
