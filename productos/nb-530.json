@@ -31,6 +31,21 @@
   "consulta_antes_de_fotos": true,
   "video_al_cierre": true,
   "pedidos_sufijo": "NB530",
+  "plataforma": "rocket",
+  "rocket": {
+    "product_id": 11890,
+    "precio_proveedor": 26.0,
+    "variantes": [
+      { "modelo": "verde con blanco", "talla": 39, "sku": "8195-NEW-BALANCE-530-39", "variant_id": 11891 },
+      { "modelo": "verde con blanco", "talla": 42, "sku": "8195-VERDE-CON-BLANCO-.-TALLA-42", "variant_id": 12377 },
+      { "modelo": "verde con blanco", "talla": 43, "sku": "8195-VERDE-CON-BLANCO-TALLA-43", "variant_id": 12376 },
+      { "modelo": "blanco con azul", "talla": 42, "sku": "8195-BLANCO-CON-AZUL-TALLA-42", "variant_id": 12378 },
+      { "modelo": "blanco con azul", "talla": 43, "sku": "8195-BLANCO-CON-AZUL-TALLA-43", "variant_id": 12379 },
+      { "modelo": "negro con blanco", "talla": 42, "sku": "8195-NEGRO-CON-BLANCO-TALLA-42", "variant_id": 12380 },
+      { "modelo": "negro con blanco", "talla": 43, "sku": "8195-NEGRO-CON-BLANCO-TALLA-43", "variant_id": 12381 }
+    ],
+    "pendiente": "Sin SKU: tallas 35 a 38 en todos los modelos. Talla por confirmar (el SKU y el nombre no coinciden): variantes 11892, 11893, 11894 y 11895. Blanco total: probable variante 11893, por confirmar. Sin variante en Rocket: blanco con negro, blanco con plata, rojo con blanco y gris."
+  },
   "seguimiento": "las New Balance 530",
   "fotos": [
     { "archivo": "nb-530-foto-1.jpg", "modelo": "blanco con negro" },
