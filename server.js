@@ -289,8 +289,8 @@ function resumen(s, producto, registrado = false) {
   return [
     registrado ? "Confirmo los datos de tu pedido:" : "Revisa tu pedido:",
     `Producto: ${producto.nombre}`,
-    `Talla: ${s.talla || "por confirmar"}`,
-    producto.modelos ? `Modelo: ${s.modelo || "por confirmar"}` : `Color: ${colorDe(s, producto)}`,
+    producto.sin_talla ? null : `Talla: ${s.talla || "por confirmar"}`,
+    producto.modelos ? `Modelo: ${s.modelo || "por confirmar"}` : producto.colores ? `Color: ${colorDe(s, producto)}` : null,
     promo
       ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)} (promo), envío gratis, pagas al recibir`
       : `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
@@ -299,7 +299,7 @@ function resumen(s, producto, registrado = false) {
     registrado
       ? "Si algo no está bien, escríbeme antes del despacho 😊"
       : "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊",
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 // Registra el pedido en la hoja y en los logs. La respuesta al cliente no depende de la hoja
