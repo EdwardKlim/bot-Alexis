@@ -2190,26 +2190,74 @@ function textoSeguimiento(s) {
   return `Hola 😊 ¿Sigues interesado en ${producto}? Si quieres, dime ${pedir} y te dejo el pedido listo.`;
 }
 
-async function ejecutarSeguimientos(ahora = Date.now()) {
-  for (const [cliente, s] of sesiones) {
-    if (esAtendidoAMano(cliente)) continue;
-    if (!s.ultimoMensaje || !s.producto) continue;
-    if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor || s.postventa) continue;
-    if (pausadoPorPersona(s, ahora)) continue;
-    const enviados = s.seguimientos || 0;
-    if (enviados >= MAX_SEGUIMIENTOS) continue;
-    const desde = ahora - s.ultimoMensaje;
-    if (desde > SEGUIMIENTO_VENTANA_MS) continue; // se cerró la ventana de 24 horas
-    if (enviados === 0 && desde < SEGUIMIENTO_ESPERA_MS) continue;
-    const jornada = jornadaActual(ahora);
-    if (!jornada) continue; // de noche no se escribe
-    if (enviados === 0 && jornada === "M" && minutosEcuador(ahora) < 10 * 60) continue;
-    if (enviados === 1 && jornada === s.jornadaSeguimiento) continue; // el segundo va en la otra jornada
-    if (!(await enviarTexto(cliente, textoSeguimiento(s)))) continue;
-    s.seguimientos = enviados + 1;
-    s.jornadaSeguimiento = jornada;
-    s.ultimoSeguimiento = ahora;
-    console.log("SEGUIMIENTO", cliente, s.seguimientos, jornada);
+// Cuentagotas: los seguimientos salen en lotes de SEGUIMIENTO_LOTE (5). Entre lote y lote hay una pausa de 2 a 3 minutos,
+// y entre un mensaje y otro del mismo lote una pausa corta. Así no se mandan muchos mensajes de golpe.
+// Se puede cambiar con variables de entorno (0 = sin pausa).
+function valorConDefecto(valor, porDefecto) {
+  return valor === undefined || valor === "" ? porDefecto : Number(valor);
+}
+const SEGUIMIENTO_LOTE = Math.max(1, valorConDefecto(process.env.SEGUIMIENTO_LOTE, 5));
+const SEGUIMIENTO_PAUSA_LOTE_MIN_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_LOTE_MIN_MS, 2 * 60 * 1000);
+const SEGUIMIENTO_PAUSA_LOTE_MAX_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_LOTE_MAX_MS, 3 * 60 * 1000);
+const SEGUIMIENTO_PAUSA_CORTA_MIN_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_CORTA_MIN_MS, 3000);
+const SEGUIMIENTO_PAUSA_CORTA_MAX_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_CORTA_MAX_MS, 8000);
+let seguimientosEnCurso = false; // una tanda a la vez: si la anterior todavía espera, la nueva no empieza
+
+function esperar(minMs, maxMs) {
+  const ms = minMs + Math.random() * Math.max(0, maxMs - minMs);
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+// ¿Toca un seguimiento ahora? Ventana de 24 horas, jornada, cuántos ya recibió y si el cliente sigue sin contestar
+function puedeSeguimiento(cliente, s, ahora) {
+  if (esAtendidoAMano(cliente)) return false;
+  if (!s.ultimoMensaje || !s.producto) return false;
+  if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor || s.postventa) return false;
+  if (pausadoPorPersona(s, ahora)) return false;
+  const enviados = s.seguimientos || 0;
+  if (enviados >= MAX_SEGUIMIENTOS) return false;
+  const desde = ahora - s.ultimoMensaje;
+  if (desde > SEGUIMIENTO_VENTANA_MS) return false; // se cerró la ventana de 24 horas
+  if (enviados === 0 && desde < SEGUIMIENTO_ESPERA_MS) return false;
+  const jornada = jornadaActual(ahora);
+  if (!jornada) return false; // de noche no se escribe
+  if (enviados === 0 && jornada === "M" && minutosEcuador(ahora) < 10 * 60) return false;
+  if (enviados === 1 && jornada === s.jornadaSeguimiento) return false; // el segundo va en la otra jornada
+  return true;
+}
+
+async function ejecutarSeguimientos() {
+  if (seguimientosEnCurso) return;
+  seguimientosEnCurso = true;
+  try {
+    const candidatos = [...sesiones.keys()].filter((cliente) => puedeSeguimiento(cliente, sesiones.get(cliente), Date.now()));
+    if (candidatos.length) console.log("SEGUIMIENTOS_PENDIENTES", candidatos.length, "lotes de", SEGUIMIENTO_LOTE);
+    let enviadosEnTanda = 0;
+    let esperaAntes = null; // "lote" o "corta": qué pausa va antes del próximo envío
+    for (const cliente of candidatos) {
+      if (esperaAntes === "lote") {
+        console.log("SEGUIMIENTO_PAUSA_LOTE", enviadosEnTanda, new Date().toISOString());
+        await esperar(SEGUIMIENTO_PAUSA_LOTE_MIN_MS, SEGUIMIENTO_PAUSA_LOTE_MAX_MS);
+      } else if (esperaAntes === "corta") {
+        await esperar(SEGUIMIENTO_PAUSA_CORTA_MIN_MS, SEGUIMIENTO_PAUSA_CORTA_MAX_MS);
+      }
+      esperaAntes = null;
+      // Mientras esperábamos, el cliente pudo escribir, cambiar de estado o cerrarse la jornada: se revisa otra vez
+      const ahora = Date.now();
+      const s = sesiones.get(cliente);
+      if (!s || !puedeSeguimiento(cliente, s, ahora)) continue;
+      const jornada = jornadaActual(ahora);
+      if (!(await enviarTexto(cliente, textoSeguimiento(s)))) continue;
+      s.seguimientos = (s.seguimientos || 0) + 1;
+      s.jornadaSeguimiento = jornada;
+      s.ultimoSeguimiento = ahora;
+      enviadosEnTanda++;
+      esperaAntes = enviadosEnTanda % SEGUIMIENTO_LOTE === 0 ? "lote" : "corta";
+      console.log("SEGUIMIENTO", cliente, s.seguimientos, jornada, new Date().toISOString());
+      guardarSesiones();
+    }
+  } finally {
+    seguimientosEnCurso = false;
   }
   guardarSesiones();
 }
