@@ -2,6 +2,7 @@
   "codigo": "NB-530",
   "originalidad": "Son originales. El proveedor confirmó su autenticidad por escrito.",
   "nombre": "Zapatillas New Balance 530",
+  "resumen": "Son las zapatillas New Balance 530, unisex para hombre y mujer 😊.",
   "precio": 47.9,
   "precio_dos_pares": 79.99,
   "tallas": {
@@ -82,7 +83,6 @@
     "530"
   ],
   "respuestas": {
-    "descripcion": "Son las zapatillas New Balance 530, unisex para hombre y mujer 😊.",
     "saludo": "¡Hola! 😊 Te muestro las zapatillas New Balance 530, unisex para hombre y mujer. Cada par cuesta $47.90, o 2 pares por $79.99. Envío gratis y pagas en efectivo al recibir.",
     "cierre_talla_modelo_ciudad": "¿Qué talla y qué modelo deseas, y a qué ciudad te lo enviamos? 😊",
     "cierre_talla_modelo": "¿Qué talla y qué modelo deseas? 😊",

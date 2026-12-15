@@ -1,6 +1,7 @@
 {
   "codigo": "KIT-01",
   "nombre": "Traje impermeable de 2 piezas con franja reflectiva (kit para lluvia)",
+  "resumen": "Este es el kit de lluvia: un traje impermeable de 2 piezas con franja reflectiva 🌧️.",
   "precio": 27.9,
   "colores": [
     "negro"
@@ -53,7 +54,6 @@
     "kit para", "chompa", "pantalon", "franja reflectiva", "traje"
   ],
   "respuestas": {
-    "descripcion": "Es un traje impermeable de 2 piezas con franja reflectiva 🌧️. Es de material grueso y reforzado, y es 100% impermeable.",
     "diferencia": "Cada talla es un poco más grande que la anterior 😊. Las medidas exactas por talla te las confirma el equipo.",
     "saludo": "¡Hola! 😊 Este es un traje impermeable de 2 piezas para protegerte de la lluvia. Es de material grueso y reforzado, y es 100% impermeable. Cuesta $27.90 con envío gratis y pagas en efectivo al recibir.",
     "cierre_talla_ciudad": "¿Qué talla necesitas y a qué ciudad te gustaría que te lo enviemos?",

@@ -130,7 +130,7 @@ function sesionDe(cliente) {
 const REGLAS_INTENCION = [
   ["video", /video/],
   // "cómo es" (sin más texto) pide la descripción del producto
-  ["descripcion", /^¿?(como (es|son)|que es( esto)?|de que se trata)\??$/],
+  ["descripcion", /^(y |ya |ok |entonces |bueno )?¿?(como (es|son)|que es|de que (se trata|trata)|que (ofrecen|venden))( (esto|eso|este|ese|el producto|la oferta))?\??$/],
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
   ["precio", /precio|cuanto (cuesta|vale|es)|\bvalor\b|\bcosto\b/],
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
@@ -161,7 +161,19 @@ const RESPUESTAS_GENERALES = {
   diferencia: "Las medidas exactas por talla te las confirma el equipo 😊.",
 };
 function respuestaDe(producto, intent) {
+  // "cómo es" resume la oferta de cualquier producto (ver resumenOferta)
+  if (intent === "descripcion" && producto) return resumenOferta(producto);
   return producto?.respuestas?.[intent] ?? RESPUESTAS_GENERALES[intent];
+}
+// Resumen de la oferta: qué es, precio, envío gratis, pago al recibir y la agencia de envío.
+// Cada producto aporta su frase corta en "resumen"; el precio sale de sus datos.
+function resumenOferta(producto) {
+  const que = producto.resumen || `Este es ${producto.nombre}.`;
+  const p = Number(producto.precio).toFixed(2);
+  const precio = producto.precio_dos_pares
+    ? `Cada par cuesta $${p}, o 2 pares por $${Number(producto.precio_dos_pares).toFixed(2)}.`
+    : `Cuesta $${p}.`;
+  return `${que} ${precio} Envío gratis. Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊. Hacemos todos los envíos con Servientrega 🚚.`;
 }
 // Todas las intenciones del mensaje que tienen respuesta, en el orden de REGLAS_INTENCION
 function intencionesDelMensaje(tn, producto) {
