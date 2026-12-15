@@ -366,7 +366,7 @@ function colorDe(s, producto) {
 }
 
 // Con ubicación o foto de la dirección el pedido ya queda registrado: el resumen confirma los datos sin pedir OK
-function resumen(s, producto, registrado = false) {
+function resumen(s, producto, registrado = false, conPregunta = true) {
   const entrega = s.retiro ? "Retiro en agencia (máximo 3 días)" : "A domicilio";
   const promo = s.cantidad === 2 && producto.precio_dos_pares;
   return [
@@ -383,7 +383,7 @@ function resumen(s, producto, registrado = false) {
     `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
     registrado
       ? "Si algo no está bien, escríbeme antes del despacho 😊"
-      : "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊",
+      : conPregunta ? "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊" : null,
   ].filter(Boolean).join("\n");
 }
 
@@ -1111,15 +1111,19 @@ function responderCompraShopify(s, cliente, compra) {
       compra.direccion && `Dirección: ${compra.direccion}`,
     ].filter(Boolean).join("\n"),
   });
-  // No se vuelve a pedir ningún dato: el bot confirma lo que trae la compra y espera el OK.
-  // Si la compra no trae algún dato, el pedido lo anota para que el equipo lo revise (ver registrarPedido).
-  // Las fotos y los videos no se mandan aquí.
+  // Lo que la compra no trae se pide una sola vez. Lo que sí trae no se vuelve a preguntar.
+  // Después del resumen van las fotos y los videos (para que vea que el aire sí llega) y la pregunta del OK al final.
   const { faltan } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
   s.faltanShopify = faltan.length ? faltan : null;
   const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en 2 a 3 días hábiles y pagas al recibir.";
   s.pendienteRecordatorio = false;
   s.estado = "confirmacion";
-  return { texto: [acuse, resumen(s, producto)] };
+  const texto = [acuse, resumen(s, producto, false, false)];
+  if (faltan.length) texto.push(`Para confirmar tu envío me falta: ${faltan.map((f) => PEDIR[f]).join("; ")} 😊.`);
+  const videos = videosExistentes(producto);
+  if (videos.length) marcarVideos(s, producto); // ya los vio: la primera consulta de interés no los repite
+  const cierre = faltan.length ? "¿Me lo compartes? Cuando esté todo, responde OK 😊." : "¿Está todo bien? Para confirmar, responde OK 👍 😊";
+  return { texto, fotos: fotosExistentes(producto), videos, cierre };
 }
 
 // Videos con la primera consulta de interés (ver conVideoDeInteres). El saludo, el menú, la cortesía y la compra de Shopify no cuentan
@@ -1331,20 +1335,33 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
 
   if (s.estado === "confirmacion") {
-    // Un dato nuevo (una calle, un número, un nombre corregido) se anota y el resumen vuelve a pedir el OK.
-    // No se pide ningún dato: lo que trae la compra ya está en el resumen
-    if (!/[?¿]/.test(texto) && (/\d/.test(texto) || PISTA_DATO.test(tn))) {
+    const pendientes = Boolean(s.faltanShopify?.length);
+    const esPregunta = /[?¿]/.test(texto);
+    const esOK = /^(si|confirmo|ok|okay|dale|listo|correcto|asi es|perfecto|todo bien|de acuerdo|exacto|claro)\b/.test(tn) || esPositivo(texto);
+    const cierreOK = "¿Está todo bien? Para confirmar, responde OK 👍 😊";
+    // Un dato nuevo (una calle, un número, lo que faltaba) se anota. Si ya están todos, el resumen vuelve a pedir el OK
+    if (!esPregunta && (/\d/.test(texto) || PISTA_DATO.test(tn) || (pendientes && !esOK && !esSocial(tn)))) {
       s.textoFormulario += `\n${texto}`;
-      return { texto: resumen(s, producto) };
+      const { faltan: nuevos } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
+      s.faltanShopify = nuevos.length ? nuevos : null;
+      return { texto: nuevos.length ? mensajeFaltan(nuevos) : resumen(s, producto) };
     }
-    if (/^(si|confirmo|ok|okay|dale|listo|correcto|asi es|perfecto|todo bien|de acuerdo|exacto|claro)\b/.test(tn) || esPositivo(texto)) {
+    // Solo un OK registra el pedido
+    if (esOK && !esPregunta) {
       registrarPedido(s, cliente, producto);
       return { texto: ["¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", AVISO_COBERTURA] };
     }
-    // Una pregunta se contesta; cualquier otro mensaje ("gracias") recuerda el OK sin registrar el pedido
-    if (/[?¿]/.test(texto)) {
+    // Una duda (enfría, envío, pago...) se contesta y después se vuelve a pedir el OK
+    if (esPregunta) {
+      const intents = intencionesDelMensaje(tn, producto).filter((k) => k !== "comprar");
+      if (intents.length) {
+        const r = respuestaDeVarias(intents.slice(0, 3), producto, s);
+        const base = typeof r === "string" ? { texto: r } : r;
+        return { ...base, cierre: base.cierre || cierreOK };
+      }
       const ia = await respuestaIA(s);
       if (ia) return ia;
+      return { texto: "Te lo confirma el equipo 😊.", cierre: cierreOK };
     }
     return { texto: "Para registrar tu pedido responde OK 😊." };
   }
@@ -2110,8 +2127,8 @@ function guardarSesiones() {
 }
 
 // ---------- Seguimientos ----------
-// Solo a clientes con producto que no terminaron el pedido. Se escriben dentro de las 24 horas del último
-// mensaje del cliente (así WhatsApp permite texto libre, sin plantilla) y solo el mismo día.
+// Solo a clientes con producto que no terminaron el pedido y no contestaron. Se escriben dentro de las 24 horas
+// del último mensaje del cliente (así WhatsApp permite texto libre, sin plantilla), aunque sea otro día.
 // Máximo 2: el primero al menos 2 horas después del último mensaje, el segundo en la otra jornada.
 // Jornadas (hora de Ecuador): mañana de 9:00 a 12:00 y tarde de 14:00 a 20:00.
 // Quien escribió de madrugada recibe el primer seguimiento desde las 10:00.
@@ -2140,21 +2157,12 @@ function jornadaActual(ahora) {
   return null;
 }
 
-// Día del calendario en Ecuador (AAAA-MM-DD), para saber si el seguimiento cae el mismo día
-function diaEcuador(ms) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Guayaquil",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(ms));
-}
-
 function textoSeguimiento(s) {
   const producto = s.producto?.seguimiento || "el kit para la lluvia";
-  return s.estado === "formulario"
-    ? `Hola 😊 Te escribo para ver si todavía quieres ${producto}. Solo me faltan tus datos para dejarte el pedido listo.`
-    : `Hola 😊 ¿Sigues interesado en ${producto}? Si quieres, dime tu talla y tu ciudad y te dejo el pedido listo.`;
+  if (s.estado === "confirmacion") return "Hola 😊 ¿Me confirmas tu pedido? Solo responde OK y lo dejo listo para el envío.";
+  if (s.estado === "formulario") return `Hola 😊 Te escribo para ver si todavía quieres ${producto}. Solo me faltan tus datos para dejarte el pedido listo.`;
+  const pedir = s.producto?.sin_talla ? "tu ciudad" : "tu talla y tu ciudad";
+  return `Hola 😊 ¿Sigues interesado en ${producto}? Si quieres, dime ${pedir} y te dejo el pedido listo.`;
 }
 
 async function ejecutarSeguimientos(ahora = Date.now()) {
@@ -2167,7 +2175,6 @@ async function ejecutarSeguimientos(ahora = Date.now()) {
     if (enviados >= MAX_SEGUIMIENTOS) continue;
     const desde = ahora - s.ultimoMensaje;
     if (desde > SEGUIMIENTO_VENTANA_MS) continue; // se cerró la ventana de 24 horas
-    if (diaEcuador(ahora) !== diaEcuador(s.ultimoMensaje)) continue; // solo el mismo día
     if (enviados === 0 && desde < SEGUIMIENTO_ESPERA_MS) continue;
     const jornada = jornadaActual(ahora);
     if (!jornada) continue; // de noche no se escribe
