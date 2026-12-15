@@ -23,6 +23,16 @@
   ],
   "piezas": true,
   "sin_talla": true,
+  "sinonimos_colores": {
+    "negro": ["negra", "negros", "negras", "black"],
+    "blanco": ["blanca", "blancos", "blancas", "white"],
+    "gris oscuro": ["gris", "grises", "grafito", "carbon", "plomo"],
+    "abano": ["abanos", "habano", "habanos", "cafe", "cafes", "camel", "tabaco", "marron", "beige"],
+    "caqui": ["caquis", "mostaza", "amarillo", "amarilla", "amarillos", "khaki"],
+    "terracota": ["terracotas", "vino", "vinos", "rojo", "roja", "rojos", "rojas", "ladrillo", "teja"],
+    "verde pino": ["verde", "verdes", "verde oscuro", "verde botella"],
+    "azul marino": ["azul", "azules", "azul oscuro", "marino", "navy"]
+  },
   "colores": [
     "negro",
     "blanco",

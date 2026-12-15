@@ -1307,9 +1307,13 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       const talla = tallaDeCamiseta(texto);
       if (talla) return fijarPiezasColores(s, producto, s.piezasPendientes, talla);
     }
+    if (s.piezasPendientesTexto) {
+      const talla = tallaDeCamiseta(texto);
+      if (talla) return confirmarPiezasCamisetas(s, producto, s.piezasPendientesTexto.map((p) => ({ ...p, tal: p.tal || talla })));
+    }
   }
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
-  if (producto.piezas && s.estado === "producto" && !/[?¿]/.test(texto)) {
+  if (producto.piezas && s.estado === "producto" && (!/[?¿]/.test(texto) || (!cantidadCamisetas(tn) && DISPONIBILIDAD_CAMISETAS.test(tn)))) {
     const rc = responderCamisetas(s, producto, texto);
     if (rc) return rc;
   }
@@ -2119,31 +2123,104 @@ function modelosCandidatos(texto, producto) {
     .map((m) => m.nombre);
 }
 
-// ----- Camisetas: promos por tramo y colores/tallas de cada pieza -----
-// Cada pieza puede ser de otro color y otra talla. El pedido guarda ese detalle tal como lo dice el cliente
-const PIEZA_CAMISETA = /(?:(\d{1,2})\s+)?(negr[oa]s?|blanc[oa]s?|gris(?:es)?|abanos?|caquis?|terracotas?|verde(?:\s+pino)?|azul(?:\s+marino)?)\b/g;
+// ----- Camisetas: colores y tallas de cada pieza, como los escribe el cliente -----
+// Los colores de la carta y sus sinónimos ("café" es abano, "vino" es terracota) vienen de la ficha del producto
+const NUMEROS_PALABRA = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
+const escaparRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Cuántas camisetas pide el cliente ("5 camisetas")
 function cantidadCamisetas(tn) {
   const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/);
   return m ? Number(m[1]) : null;
 }
-// Las piezas que describe el cliente ("2 negras M y 3 blancas L"). Null si no trae al menos un color y una talla
-function piezasDeTexto(texto) {
-  const tn = norm(normalizarTallas(texto));
-  const hits = [...tn.matchAll(PIEZA_CAMISETA)];
-  if (!hits.length || !/\b(xxl|xl|l|m)\b/.test(tn)) return null;
-  const total = hits.reduce((n, h) => n + (h[1] ? Number(h[1]) : 1), 0);
-  const detalle = tn.slice(hits[0].index).trim().replace(/\b(xxl|xl|l|m)\b/g, (t) => t.toUpperCase());
-  return { total, detalle };
+// Cada forma que puede escribir el cliente (normalizada) -> color de la carta
+function formasDeColor(producto) {
+  const mapa = new Map();
+  for (const color of producto.colores || []) mapa.set(norm(color), color);
+  for (const [color, sinonimos] of Object.entries(producto.sinonimos_colores || {})) {
+    for (const sin of sinonimos) mapa.set(norm(sin), color);
+  }
+  return mapa;
 }
+// ¿La forma escrita es el mismo color en otro género o número ("negra" de negro)? Si no, se aclara entre paréntesis
+function esVarianteDeColor(forma, color) {
+  return !norm(color).includes(" ") && norm(color).slice(0, 4) === forma.slice(0, 4);
+}
+// Lee las piezas del mensaje: "2 negras M y 3 blancas L", o "XXL negra vino blanco" (una de cada color, todas en XXL).
+// Devuelve null si el mensaje no trae ningún color de la carta ni sus sinónimos
+function piezasDeTextoCamisetas(texto, producto) {
+  const tn = norm(normalizarTallas(texto)).replace(/\s+/g, " ");
+  const mapa = formasDeColor(producto);
+  const formas = [...mapa.keys()].sort((a, b) => b.length - a.length);
+  if (!formas.length) return null;
+  const colorRe = new RegExp(`\\b(${formas.map(escaparRe).join("|")})\\b`, "g");
+  const colores = [...tn.matchAll(colorRe)].map((m) => ({ pos: m.index, fin: m.index + m[0].length, forma: m[0], color: mapa.get(m[0]) }));
+  if (!colores.length) return null;
+  const tallas = [...tn.matchAll(/\b(xxl|xl|l|m)\b/g)].map((m) => ({ pos: m.index, fin: m.index + m[0].length, tal: m[0].toUpperCase() }));
+  const numeros = [...tn.matchAll(/\b(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/g)].map((m) => ({
+    pos: m.index,
+    fin: m.index + m[0].length,
+    n: /^\d/.test(m[0]) ? Number(m[0]) : NUMEROS_PALABRA[m[0]],
+  }));
+  const distintas = [...new Set(tallas.map((t) => t.tal))];
+  const tallaUnica = distintas.length === 1 ? distintas[0] : null;
+  const piezas = [];
+  colores.forEach((c, i) => {
+    const anterior = i > 0 ? colores[i - 1].fin : 0;
+    const siguiente = i + 1 < colores.length ? colores[i + 1].pos : Infinity;
+    // Número pegado al color ("2 negras", "dos negras"); en "5 camisetas negras" no cuenta
+    const numero = numeros.find((x) => x.fin <= c.pos && /^\s*(de\s+|x\s*)?$/.test(tn.slice(x.fin, c.pos)));
+    // La talla va después del color ("negra M"). Antes del primero también ("XXL negra"), pero no si el color anterior ya tenía la suya
+    const despues = tallas.find((t) => t.pos >= c.fin && t.pos < siguiente);
+    const antes = i === 0 || !piezas[i - 1].propia ? tallas.filter((t) => t.fin <= c.pos && t.pos >= anterior).pop() : undefined;
+    const propia = despues || antes;
+    // Sin talla propia, la única talla del mensaje ("XXL negra vino blanco")
+    piezas.push({ color: c.color, forma: c.forma, n: numero ? numero.n : 1, tal: propia ? propia.tal : tallaUnica, propia: Boolean(propia) });
+  });
+  return { piezas, total: piezas.reduce((t, p) => t + p.n, 0) };
+}
+// Cómo se dice cada pieza: "2 negras", "1 terracota (vino)"
+const nombrePieza = (p) => `${p.n} ${esVarianteDeColor(p.forma, p.color) ? p.forma : `${p.color} (${p.forma})`}`;
+// Resumen de las piezas: "1 negra, 1 terracota (vino), 1 blanco, todas en XXL" o "2 negras M y 3 blancas L"
+function detallePiezas(piezas) {
+  const tallas = [...new Set(piezas.map((p) => p.tal))];
+  if (tallas.length === 1 && tallas[0]) return `${piezas.map(nombrePieza).join(", ")}, todas en ${tallas[0]}`;
+  return enumerar(piezas.map((p) => `${nombrePieza(p)}${p.tal ? ` ${p.tal}` : ""}`));
+}
+// Anota las piezas con su talla y el precio de la promo. Después el bot confirma antes de pedir la ciudad
+function confirmarPiezasCamisetas(s, producto, piezas) {
+  s.piezas = detallePiezas(piezas);
+  s.confirmarPiezas = true;
+  s.piezasPendientesTexto = null;
+  return { texto: `Anotado: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ¿Están bien así?` };
+}
+// Palabras que preguntan si hay un color ("¿tienen en vino?")
+const DISPONIBILIDAD_CAMISETAS = /\b(tienen|tiene|tienes|hay|existe|existen|disponible|disponibles|queda|quedan|venden|manejan)\b/;
 // Responde a la cantidad y a las piezas del mensaje. Null si el mensaje no trae ninguna de las dos
 function responderCamisetas(s, producto, texto) {
   const r = producto.respuestas;
   const tn = norm(normalizarTallas(texto));
   if (/\bxxxl\b/.test(tn)) return { texto: r.talla_fuera };
   const cant = cantidadCamisetas(tn);
-  const piezas = piezasDeTexto(texto);
-  if (!cant && !piezas) return null;
+  let pc = piezasDeTextoCamisetas(texto, producto);
+  const conTalla = Boolean(pc && pc.piezas.some((p) => p.tal));
+  const disponibilidad = DISPONIBILIDAD_CAMISETAS.test(tn);
+  const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr/.test(tn);
+  if (!cant && (disponibilidad || /[?¿]/.test(texto) || preguntaPrecio)) {
+    // "¿tienen en vino?": se responde con el color de la carta. Las demás preguntas las responden las reglas de siempre
+    if (disponibilidad && pc && !conTalla && !preguntaPrecio) {
+      const nombres = [...new Set(pc.piezas.map((p) => (esVarianteDeColor(p.forma, p.color) ? p.color : `${p.color} (${p.forma})`)))];
+      return { texto: `Sí tenemos ${enumerar(nombres)} 😊. ¿Cuántas camisetas y en qué talla las quieres?` };
+    }
+    return null;
+  }
+  // Un solo color sin talla ni cantidad ("quiero negro") todavía no es un pedido
+  if (pc && !cant && !conTalla && pc.total === 1) pc = null;
+  if (!cant && !pc) return null;
+  // "5 camisetas negras": todo el pedido es de ese color
+  if (pc && cant && pc.piezas.length === 1 && pc.total === 1) {
+    pc.piezas[0].n = cant;
+    pc.total = cant;
+  }
   const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
   const cantidades = producto.promos.map((p) => p.cantidad);
   const listaPromos = `${cantidades.slice(0, -1).join(", ")} y ${cantidades[cantidades.length - 1]}`;
@@ -2154,13 +2231,20 @@ function responderCamisetas(s, producto, texto) {
     if (s.cantidad !== cant) s.piezas = null; // si cambia la cantidad, el detalle de colores y tallas se vuelve a pedir
     s.cantidad = cant;
   }
-  if (piezas) {
-    if (s.cantidad && piezas.total !== s.cantidad) return { texto: `Me confirmas: pediste ${s.cantidad} camisetas y me indicas ${piezas.total}. ¿Cuántas de cada color y talla?` };
+  if (pc) {
+    if (s.cantidad && pc.total !== s.cantidad) return { texto: `Me confirmas: pediste ${s.cantidad} camisetas y me indicas ${pc.total}. ¿Cuántas de cada color y talla?` };
     if (!s.cantidad) {
-      if (!tramo(piezas.total)) return { texto: `Las promos son de ${listaPromos} camisetas 😊. ¿Cuál te sirve?` };
-      s.cantidad = piezas.total;
+      if (!tramo(pc.total)) return { texto: `Las promos son de ${listaPromos} camisetas 😊. ¿Cuál te sirve?` };
+      s.cantidad = pc.total;
     }
-    s.piezas = piezas.detalle;
+    // Colores sin talla: primero se pide la talla y después se confirma
+    if (pc.piezas.some((p) => !p.tal)) {
+      s.piezasPendientesTexto = pc.piezas;
+      const sinTalla = pc.piezas.filter((p) => !p.tal);
+      const quien = sinTalla.length === pc.piezas.length ? "las quieres" : `le pongo a ${enumerar(sinTalla.map(nombrePieza))}`;
+      return { texto: `Anoté ${detallePiezas(pc.piezas)}. ¿En qué talla ${quien}? Tenemos M, L, XL y XXL 😊.` };
+    }
+    return confirmarPiezasCamisetas(s, producto, pc.piezas);
   }
   const detalle = s.piezas ? ` (${s.piezas})` : "";
   // Con colores y tallas, el bot confirma antes de pedir la ciudad
