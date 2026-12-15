@@ -52,10 +52,11 @@ const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
 
 // Cómo se nombra cada producto en el chat, y las palabras que lo identifican (sin tildes, en minúsculas)
-const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530" };
+const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530", "AIRE-01": "el aire acondicionado portátil" };
 const MENCIONES_PRODUCTO = {
   "KIT-01": /traje|impermeable|chompa|pantalon|franja|\bkit\b|lluvia/,
   "NB-530": /zapatill|new balance|nb[- ]?530|tenis|zapatos?\b/,
+  "AIRE-01": /aire acondicionado|airflow|aire portatil|refresca tus espacios/,
 };
 // Qué productos nombra un texto (el del cliente o el de la IA)
 function productosMencionados(texto) {
@@ -131,6 +132,9 @@ const REGLAS_INTENCION = [
   ["video", /video/],
   // "cómo es" (sin más texto) pide la descripción del producto
   ["descripcion", /^(y |ya |ok |entonces |bueno )?¿?(como (es|son)|que es|de que (se trata|trata)|que (ofrecen|venden))( (esto|eso|este|ese|el producto|la oferta))?\??$/],
+  // "¿enfría?", "¿cuánto enfría?", "¿enfría de verdad?": solo lo tienen los productos con respuesta de enfriar (el aire).
+  // Va antes que "confianza", para que "de verdad" no se tome como pregunta de confianza
+  ["enfria", /enfri|refresc|\bfrio\b|calor|\bm2\b|m²|metros? cuadrad/],
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
   ["precio", /precio|cuanto (cuesta|vale|es)|\bvalor\b|\bcosto\b/],
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
@@ -150,8 +154,9 @@ const REGLAS_INTENCION = [
   ["talla", /talla|\bxxxl\b|\bxxl\b|\bxl\b|\bl\b|\bm\b/],
 ];
 
-function intencion(tn) {
-  const regla = REGLAS_INTENCION.find(([, re]) => re.test(tn));
+function intencion(tn, producto = null) {
+  // "enfria" solo cuenta en los productos que tienen esa respuesta: en los demás no cambia nada
+  const regla = REGLAS_INTENCION.find(([k, re]) => re.test(tn) && (k !== "enfria" || producto?.respuestas?.enfria));
   return regla ? regla[0] : null;
 }
 // Respuestas que valen para todos los productos. La ficha de cada producto puede tener la suya, y esa es la que se usa
@@ -180,7 +185,9 @@ function intencionesDelMensaje(tn, producto) {
   const lista = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && respuestaDe(producto, k)).map(([k]) => k);
   // "Las tallas vienen grandes" (tallaje) y "la diferencia entre M y L" no suman la respuesta de talla: la letra no es un dato
   const quitaTalla = lista.includes("tallaje") || lista.includes("diferencia");
-  return quitaTalla ? lista.filter((k) => k !== "talla") : lista;
+  // "¿enfría de verdad?" pregunta por el producto: no suma la respuesta de confianza en la tienda
+  const sinConfianza = lista.includes("enfria") ? lista.filter((k) => k !== "confianza") : lista;
+  return quitaTalla ? sinConfianza.filter((k) => k !== "talla") : sinConfianza;
 }
 // Tallas de EE. UU. (zapatos): cada talla de EE. UU. tiene su equivalente en Ecuador, en la tabla tallas_eeuu de la ficha
 function equivalenciaEEUU(texto, producto) {
@@ -366,7 +373,9 @@ function resumen(s, producto, registrado = false) {
     producto.modelos ? `Modelo: ${s.modelo || "por confirmar"}` : producto.colores ? `Color: ${colorDe(s, producto)}` : null,
     promo
       ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)} (promo), envío gratis, pagas al recibir`
-      : `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
+      : s.totalShopify
+        ? `Total pagado en la tienda: ${s.totalShopify}, envío gratis, pagas al recibir`
+        : `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
     `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
     registrado
@@ -384,7 +393,7 @@ function registrarPedido(s, cliente, producto) {
     producto: producto.modelos ? `${producto.codigo} - ${s.modelo || "sin modelo"}` : producto.codigo,
     retiro: Boolean(s.retiro),
     talla: s.talla || "",
-    datos: [s.textoFormulario.trim(), s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : ""].filter(Boolean).join("\n"),
+    datos: [s.textoFormulario.trim(), s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
   // El pedido queda también en los logs, por si la hoja falla
@@ -1031,6 +1040,73 @@ const PRUEBA_NUMEROS = (process.env.PRUEBA_NUMEROS || "").split(",").map((n) => 
 // Promo de 2 pares y cosas que quiere el cliente mientras llena el formulario (tn va sin acentos)
 const PROMO_DOS_PARES = /\bpromo\b|\bdos pares\b|\b2 pares\b|\blos 2\b|\blas 2\b|\blos dos\b|\blas dos\b|\bdos unidades\b|\b2 unidades\b/;
 const INTENCION_FORMULARIO = /\b(quiero|me interesa|dale|ok|okey|gracias|perfecto|si|promo|pedido|comprar|compro|cambio|este|esta|ese|esa)\b/;
+// Compra hecha en la tienda de Shopify: su mensaje de bienvenida ("¡COMPRA REALIZADA CON ÉXITO!") trae el producto y los datos de entrega
+const esCompraShopify = (texto) => {
+  const t = norm(String(texto || ""));
+  return /compra realizada/.test(t) && /producto:/.test(t);
+};
+// Valor de un campo de esa plantilla ("📞 Teléfono: 0991234567"), sin asteriscos ni espacios de sobra
+function campoShopify(texto, etiqueta) {
+  const m = String(texto).match(new RegExp(`${etiqueta}:[ \\t]*([^\\n]*)`, "i"));
+  return m ? m[1].replace(/\*/g, "").trim() : "";
+}
+// Producto y datos de la compra. Si el producto no es de este bot, devuelve null y el mensaje sigue su camino normal
+function leerCompraShopify(texto) {
+  const linea = campoShopify(texto, "Producto");
+  const codigo = Object.keys(MENCIONES_PRODUCTO).find((c) => MENCIONES_PRODUCTO[c].test(norm(linea)));
+  if (!codigo || !PRODUCTOS[codigo]) {
+    console.log("SHOPIFY_PRODUCTO_NO_RECONOCIDO", linea);
+    return null;
+  }
+  return {
+    producto: PRODUCTOS[codigo],
+    nombre: campoShopify(texto, "Nombres"),
+    telefono: campoShopify(texto, "Tel[eé]fono"),
+    ciudad: campoShopify(texto, "Ciudad"),
+    provincia: campoShopify(texto, "Provincia"),
+    direccion: campoShopify(texto, "Direcci[oó]n de entrega"),
+    total: campoShopify(texto, "Valor total"),
+  };
+}
+// La compra de Shopify: el bot confirma el envío, manda fotos y videos, y pide lo que falte de la dirección.
+// El total no va en el texto del formulario (sus cifras cambiarían la lectura de la dirección): va aparte, en la hoja.
+function responderCompraShopify(s, cliente, compra) {
+  const { producto } = compra;
+  // Una compra nueva empieza de cero con este producto, aunque ese cliente tuviera un pedido antes
+  Object.assign(s, {
+    producto,
+    estado: "formulario",
+    retiro: false,
+    modelo: null,
+    talla: "Única",
+    ciudad: compra.ciudad || null,
+    cantidad: 1,
+    postventa: false,
+    preguntasSinCierre: 0,
+    pendienteRecordatorio: false,
+    totalShopify: compra.total || null,
+    textoFormulario: [
+      compra.nombre && `Nombre: ${compra.nombre}`,
+      compra.telefono && `Teléfono: ${compra.telefono}`,
+      compra.ciudad && `Ciudad: ${compra.ciudad}`,
+      compra.provincia && `Provincia: ${compra.provincia}`,
+      compra.direccion && `Dirección: ${compra.direccion}`,
+    ].filter(Boolean).join("\n"),
+  });
+  const { faltan } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
+  const fotos = (producto.fotos || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
+  const videos = videosExistentes(producto);
+  const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en 2 a 3 días hábiles y pagas al recibir. Te mando fotos y videos reales de cómo llega 👇";
+  if (faltan.length) {
+    s.pendienteRecordatorio = true;
+    s.recordatorioClave = claveLista(faltan);
+    const lista = faltan.map((f) => PEDIR[f]).join("; ");
+    return { texto: [acuse, AVISO_COBERTURA, `Para confirmar tu envío me falta: ${lista} 😊.`], fotos, videos };
+  }
+  s.pendienteRecordatorio = false;
+  return { ...cerrarDatos(s, producto, cliente, acuse), fotos, videos };
+}
+
 async function responder(cliente, texto, referral, fotoCitada) {
   if (PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
     sesiones.delete(cliente);
@@ -1043,6 +1119,11 @@ async function responder(cliente, texto, referral, fotoCitada) {
   const tn = norm(texto).trim();
 
   agregarHistorial(s, "user", texto);
+  // La compra de Shopify se atiende antes que cualquier otra regla: trae el producto y los datos de entrega
+  if (esCompraShopify(texto)) {
+    const compra = leerCompraShopify(texto);
+    if (compra) return responderCompraShopify(s, cliente, compra);
+  }
   // "menú": muestra los modelos que tenemos y pregunta para qué lo necesita; no borra lo que ya lleva el cliente
   if (["menu", "inicio"].includes(tn)) {
     if (s.producto) return menuDelProducto(s);
@@ -1197,7 +1278,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
   }
 
   // Un nombre que el bot no conoce, dicho cuando le preguntamos la talla o la ciudad ("Empalme"): la IA decide si es una ciudad
-  if (s.estado === "producto" && !s.ciudad && !/[?¿\d]/.test(texto) && palabrasDe(texto).length <= 3 && ultimaPreguntaFue(s) && !esSocial(tn) && !intencion(tn) && !leerCierre(tn, producto)) {
+  if (s.estado === "producto" && !s.ciudad && !/[?¿\d]/.test(texto) && palabrasDe(texto).length <= 3 && ultimaPreguntaFue(s) && !esSocial(tn) && !intencion(tn, producto) && !leerCierre(tn, producto)) {
     const ciudad = await clasificarCiudad(texto);
     if (ciudad) return responderCierre({ talla: null, ciudad }, s, producto);
   }
@@ -1239,7 +1320,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
     // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
     if (/domicilio/.test(tn)) s.retiro = false;
     if (/(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
-    const intent = intencion(tn);
+    const intent = intencion(tn, producto);
     const intents = intencionesDelMensaje(tn, producto);
     // Una pregunta con signo de interrogación no es un dato solo por ser larga
     const esPregunta = /[?¿]/.test(texto) && intent && PREGUNTAS_EN_FORMULARIO.includes(intent);
@@ -1313,7 +1394,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
   // Un saludo con una pregunta ("Buenas noches... tiene talla 13 EEUU y qué modelos tiene?") no reinicia la conversación: se contesta la pregunta
   if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn) && !/[?¿]/.test(texto) && !equivalenciaEEUU(texto, producto)) return respuestaSaludo(producto, s);
 
-  const intent = intencion(tn);
+  const intent = intencion(tn, producto);
   if (intent === "comprar") {
     s.estado = "formulario";
     s.intentos = 0;
@@ -1648,7 +1729,9 @@ async function procesar(body) {
         }
         // El reinicio de prueba (solo PRUEBA_NUMEROS) pasa aunque el pedido ya esté tomado; si no, nunca se podría volver a probar
         const reinicioPrueba = mensaje.type === "text" && PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(mensaje.text?.body || "").trim());
-        if (!reinicioPrueba && (sesion.estado === "pedido_recibido" || sesion.proveedor || sesion.postventa)) {
+        // La compra de Shopify sí se atiende aunque el cliente tenga un pedido anterior tomado (puede comprar otra vez)
+        const compraShopify = mensaje.type === "text" && esCompraShopify(mensaje.text?.body);
+        if (!reinicioPrueba && ((!compraShopify && (sesion.estado === "pedido_recibido" || sesion.postventa)) || sesion.proveedor)) {
           console.log("PEDIDO_TOMADO_SILENCIO", cliente);
           guardarSesiones();
           continue;

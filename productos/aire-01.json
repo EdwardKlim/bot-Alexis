@@ -1,0 +1,44 @@
+{
+  "codigo": "AIRE-01",
+  "nombre": "Aire acondicionado portátil AirFlow Mini",
+  "resumen": "Este es el aire acondicionado portátil AirFlow Mini 🌬️, con modo frío y modo calor.",
+  "precio": 54,
+  "sin_talla": true,
+  "fotos": [
+    { "archivo": "aire-01-foto-1.jpg" },
+    { "archivo": "aire-01-foto-2.jpg" }
+  ],
+  "videos": [
+    { "archivo": "aire-01-video-1.mp4" },
+    { "archivo": "aire-01-video-2.mp4" }
+  ],
+  "palabras": [
+    "aire acondicionado",
+    "aire portatil",
+    "airflow",
+    "refresca tus espacios"
+  ],
+  "pedidos_sufijo": "AIRE01",
+  "plataforma": "shopify",
+  "seguimiento": "el aire acondicionado",
+  "respuestas": {
+    "saludo": "¡Hola! 😊 Te presento el aire acondicionado portátil AirFlow Mini 🌬️. Enfría de verdad y tiene modo frío y modo calor. Cuesta $54 con envío gratis y pagas al recibir.",
+    "cierre_ciudad": "¿En qué ciudad estás? Así te confirmo la cobertura 😊",
+    "precio": "1 aire cuesta $54 💵, 2 cuestan $90 y 3 cuestan $135. El envío es gratis y pagas al recibir.",
+    "envio": "Llega en 2 a 3 días hábiles 🚚 a todo Ecuador. El envío es gratis.",
+    "pago": "Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊. Solo se aceptan pagos en efectivo.",
+    "retiro": "Sí, puedes retirarlo en agencia 😊. Tienes máximo 3 días para hacerlo.",
+    "garantia": "Si llega dañado, te lo cambiamos 😊. Para la garantía, el equipo te confirma los detalles.",
+    "confianza": "Sí, somos una tienda confiable 😊. Si llega dañado, te lo cambiamos.",
+    "ubicacion": "Somos una tienda en línea 📍. Te lo enviamos a domicilio a todo Ecuador con Servientrega 🚚.",
+    "enfria": "Sí, enfría de verdad 😊. Enfría hasta 50 m² y puedes elegir modo frío o modo calor.",
+    "medidas": "Mide 54 x 30 cm 😊. Enfría hasta 50 m².",
+    "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia",
+    "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega o Gintracom)",
+    "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",
+    "formulario_retiro_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega o Gintracom)",
+    "video": "Claro 😊 Te envío los videos.",
+    "video_no_disponible": "Ahorita no tengo el video a la mano 😊. Déjame confirmarlo con el equipo.",
+    "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"
+  }
+}
