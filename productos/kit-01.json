@@ -5,7 +5,12 @@
   "resumen": "Este es el kit de lluvia: un traje impermeable de 2 piezas con franja reflectiva 🌧️.",
   "precio": 26.5,
   "colores": [
-    "negro"
+    "negro",
+    "verde militar"
+  ],
+  "modelos": [
+    {"nombre": "negro", "alias": ["negro", "negra", "negros", "todo negro", "black"]},
+    {"nombre": "verde militar", "alias": ["verde militar", "militar", "verde", "verde oscuro", "verde botella"]}
   ],
   "anuncios": [
     "52628085172742",
@@ -59,6 +64,7 @@
     }
   ],
   "palabras": [
+    "kit",
     "kit para lluvia",
     "traje impermeable",
     "kit impermeable",
@@ -72,6 +78,10 @@
     "cierre_talla_ciudad": "¿Qué talla necesitas y a qué ciudad te gustaría que te lo enviemos?",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
     "cierre_talla": "¿Qué talla necesitas? 😊",
+    "cierre_modelo": "¿De qué color lo quieres: negro o verde militar? 😊",
+    "cierre_modelo_ciudad": "¿De qué color lo quieres y a qué ciudad te lo enviamos? 😊",
+    "cierre_talla_modelo": "¿Qué talla necesitas y de qué color: negro o verde militar? 😊",
+    "cierre_talla_modelo_ciudad": "¿Qué talla necesitas, de qué color y a qué ciudad te lo enviamos? 😊",
     "precio": "El traje cuesta $26.50 con envío gratis 💵. Pagas en efectivo al recibir.",
     "envio": "Llega en 2 a 3 días hábiles 🚚. Con las lluvias puede tardar un poco más.",
     "retiro": "Sí, puedes retirarlo en agencia 😊. Tienes máximo 3 días para hacerlo.",

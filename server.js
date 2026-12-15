@@ -375,14 +375,20 @@ const PEDIR = {
   piezas: "los colores y tallas de cada camiseta (por ejemplo: 2 negras M y 3 blancas L)",
 };
 
-function mensajeFaltan(faltan) {
-  const lista = faltan.map((f) => PEDIR[f]).join("; ");
+// Con pocos modelos (el traje: negro o verde militar) se nombran en la pregunta; con más, se remite a las fotos
+const pedirDe = (f, producto) =>
+  f === "modelo" && producto?.modelos?.length && producto.modelos.length <= 3
+    ? `el modelo (${producto.modelos.map((m) => m.nombre).join(" o ")})`
+    : PEDIR[f];
+
+function mensajeFaltan(faltan, producto) {
+  const lista = faltan.map((f) => pedirDe(f, producto)).join("; ");
   return `Gracias. Para registrar tu pedido me falta: ${lista} 😊`;
 }
 
 // Respuesta a un mensaje que no trae datos: reacciona y pide lo que falta, sin decir que recibió datos
-function mensajePedirDatos(faltan) {
-  const lista = faltan.map((f) => PEDIR[f]).join("; ");
+function mensajePedirDatos(faltan, producto) {
+  const lista = faltan.map((f) => pedirDe(f, producto)).join("; ");
   return `Te leo 😊. Para registrar tu pedido me falta: ${lista}.`;
 }
 
@@ -482,7 +488,7 @@ function cierreFaltante(s, producto) {
 // ¿La última respuesta del bot preguntó por la talla, el modelo o la ciudad?
 function ultimaPreguntaFue(s) {
   const ultima = [...s.historial].reverse().find((h) => h.rol === "assistant");
-  return Boolean(ultima && /talla|ciudad|modelo/i.test(ultima.texto));
+  return Boolean(ultima && /talla|ciudad|modelo|color/i.test(ultima.texto));
 }
 
 // Si el cliente contesta con un nombre que no conocemos (un pueblo, por ejemplo), la IA decide si es una ciudad de Ecuador.
@@ -707,6 +713,14 @@ const textoCobertura = (ciudad) => [
 ];
 
 // Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
+// La pregunta de cierre no se repite: si la última respuesta del bot ya la hizo, solo se confirma lo que dijo el cliente
+function cierreNuevo(s, producto) {
+  const c = cierreFaltante(s, producto);
+  if (!c) return c;
+  const ultimo = [...(s.historial || [])].reverse().find((h) => h.rol === "assistant")?.texto || "";
+  return ultimo.includes(c) ? undefined : c;
+}
+
 function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const r = producto.respuestas;
   if (talla) s.talla = String(talla).toUpperCase();
@@ -724,7 +738,7 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
     const confirma = partes ? `Perfecto, ${partes} para ${s.ciudad} 😊` : `Perfecto, te lo enviamos a ${s.ciudad} 😊`;
     return { texto: [...(cobertura ? [`${apertura} ${cobertura[0]}`, cobertura[1]] : [confirma]), f.texto], ...(f.videos ? { videos: f.videos } : {}) };
   }
-  const cierre = cierreFaltante(s, producto);
+  const cierre = cierreNuevo(s, producto);
   if (cobertura) return { texto: [`${apertura} ${cobertura[0]}`, cobertura[1]], cierre };
   if (s.ciudad && partes) return { texto: `Perfecto, ${partes} para ${s.ciudad} 😊`, cierre };
   if (partes) return { texto: `Anotado, ${partes}.`, cierre };
@@ -1193,6 +1207,37 @@ async function responder(cliente, texto, referral, fotoCitada) {
   return conVideoDeInteres(respuesta, s, s.producto);
 }
 
+// Nombres de una palabra que son ciudades seguras (no dudosas): sirven para corregir cómo escribe la gente
+const NOMBRES_CIUDAD_SEGUROS = [...new Set(TODOS_LOS_NOMBRES.map((n) => norm(n)))].filter((n) => /^[a-z]{6,}$/.test(n) && !AMBIGUOS.has(n));
+// Ciudad mal escrita después de "en", "a", "para", "vivo en", etc. ("a portobiejo" es Portoviejo). Solo con esas palabras de lugar:
+// así una palabra común que se parece a una ciudad ("naranja") no se toma como ciudad
+function corregirCiudadTypo(tn) {
+  return tn.replace(/\b(en|a|para|de|ciudad|es|por|vivo|vive|soy|enviar a|llegar a)\s+([a-z]{6,})\b/g, (m, cue, palabra) => {
+    if (NOMBRES_CIUDAD_SEGUROS.includes(palabra)) return m;
+    const tolerancia = palabra.length >= 10 ? 2 : 1;
+    let mejor = null;
+    for (const nombre of NOMBRES_CIUDAD_SEGUROS) {
+      if (nombre[0] !== palabra[0]) continue;
+      const d = distanciaPalabras(palabra, nombre);
+      if (d <= tolerancia && (!mejor || d < mejor.d)) mejor = { nombre, d };
+    }
+    return mejor ? `${cue} ${mejor.nombre}` : m;
+  });
+}
+
+// Cuando no se entiende la ciudad y ya se preguntó, no se repite la misma frase: se cambia y, al final, se ofrece revisarlo con el equipo
+const FRASES_CIUDAD_NO_ENTENDIDA = [
+  "No logro ubicar esa ciudad 😊. Escríbeme solo el nombre, por ejemplo: Quito, Guayaquil, Portoviejo o Cuenca.",
+  "¿Me confirmas el nombre de tu ciudad? Por ejemplo: Quito, Guayaquil o Portoviejo 😊.",
+  "Si no encuentras tu ciudad, dime la provincia o el cantón y lo reviso con el equipo 😊.",
+];
+function respuestaCiudadNoEntendida(s, cierre) {
+  const ultimos = (s.historial || []).filter((h) => h.rol === "assistant").slice(-6).map((h) => h.texto || "");
+  const veces = ultimos.filter((t) => t.includes("Para seguir con tu pedido") || FRASES_CIUDAD_NO_ENTENDIDA.some((f) => t.includes(f))).length;
+  if (veces === 0) return { texto: "Para seguir con tu pedido 😊.", cierre };
+  return { texto: FRASES_CIUDAD_NO_ENTENDIDA[Math.min(veces - 1, FRASES_CIUDAD_NO_ENTENDIDA.length - 1)] };
+}
+
 async function responderBase(cliente, texto, referral, fotoCitada) {
   if (PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
     sesiones.delete(cliente);
@@ -1202,7 +1247,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   const s = sesionDe(cliente);
   texto = normalizarTallas(reemplazarNumero(texto, cliente)); // "este WhatsApp" pasa a ser el número real; "3XL" pasa a XXXL
-  const tn = norm(texto).trim();
+  const tn = corregirCiudadTypo(norm(texto).trim());
 
   agregarHistorial(s, "user", texto);
   // La compra de Shopify se atiende antes que cualquier otra regla: trae el producto y los datos de entrega
@@ -1240,7 +1285,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (s.estado === "confirmacion") return { texto: [acuse, resumen(s, s.producto)] };
     if (s.estado === "formulario") {
       const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
-      return faltan.length ? { texto: [acuse, mensajeFaltan(faltan)] } : { texto: acuse };
+      return faltan.length ? { texto: [acuse, mensajeFaltan(faltan, s.producto)] } : { texto: acuse };
     }
     return { texto: acuse, cierre: cierreFaltante(s, s.producto) || "¿Te dejo el pedido listo? 😊" };
   }
@@ -1251,7 +1296,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       s.modelo = foto.modelo;
       const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
       const acuse = `Anotado, modelo ${foto.modelo} 😊.`;
-      return faltan.length ? { texto: [acuse, mensajeFaltan(faltan)] } : { texto: acuse };
+      return faltan.length ? { texto: [acuse, mensajeFaltan(faltan, s.producto)] } : { texto: acuse };
     }
   }
   if (!s.producto) {
@@ -1279,6 +1324,11 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
         // Las fotos van en esta primera respuesta, como en la bienvenida
         if (rc) return { ...rc, fotos: fotosExistentes(producto) };
       }
+      // Si el primer mensaje ya trae la talla o el modelo ("dos kit en talla L"), se guarda: no se vuelve a preguntar
+      const tallaEnMensaje = (tn.match(/\b(xxxl|xxl|xl)\b/g) || []).pop() || (tn.match(/\b(l|m)\b/) || [])[1];
+      if (tallaEnMensaje && !producto.sin_talla && !s.talla) s.talla = tallaEnMensaje.toUpperCase();
+      const modeloEnMensaje = producto.modelos ? modeloEnTexto(tn, producto, true) : null;
+      if (modeloEnMensaje && !s.modelo) s.modelo = modeloEnMensaje;
       return respuestaSaludo(producto, s);
     }
     if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
@@ -1401,7 +1451,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       s.ciudad = titulo(ciudadIA);
     } else if (ciudadIA === null && unaPalabra && s.estado === "producto") {
       // Una sola palabra que no es ciudad: se vuelve a preguntar la ciudad, sin decir que se consulta con el equipo
-      return { texto: "Para seguir con tu pedido 😊.", cierre: r.cierre_ciudad };
+      return respuestaCiudadNoEntendida(s, r.cierre_ciudad);
     }
   }
 
@@ -1421,7 +1471,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       s.textoFormulario += `\n${texto}`;
       const { faltan: nuevos } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
       s.faltanShopify = nuevos.length ? nuevos : null;
-      return { texto: nuevos.length ? mensajeFaltan(nuevos) : resumen(s, producto) };
+      return { texto: nuevos.length ? mensajeFaltan(nuevos, producto) : resumen(s, producto) };
     }
     // Solo un OK registra el pedido
     if (esOK && !esPregunta) {
@@ -1455,7 +1505,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (faltan.length) {
       s.pendienteRecordatorio = true;
       s.recordatorioClave = claveLista(faltan);
-      return mensajePedirDatos(faltan);
+      return mensajePedirDatos(faltan, producto);
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
@@ -1510,7 +1560,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       // La lista ya se mandó y el cliente no dio datos nuevos: no se repite
       if (s.recordatorioClave === claveLista(antes)) return null;
       s.recordatorioClave = claveLista(antes);
-      return { texto: mensajeFaltan(antes) };
+      return { texto: mensajeFaltan(antes, producto) };
     }
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
@@ -1520,7 +1570,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       // Si el mensaje no quitó nada de la lista y ya se mandó esa misma lista, no se repite: solo se confirma
       if (quitados.length === 0 && s.recordatorioClave === claveLista(faltan)) return { texto: "Anotado 😊." };
       s.recordatorioClave = claveLista(faltan);
-      return { texto: mensajeFaltan(faltan) };
+      return { texto: mensajeFaltan(faltan, producto) };
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
@@ -1536,6 +1586,15 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   if (s.estado === "producto" && !/[?¿]/.test(texto)) {
     const cierre = leerCierre(tn, producto);
     if (cierre) return responderCierre(cierre, s, producto);
+  }
+  // Una talla, un modelo o una ciudad dichos dentro de una frase ("Perdón son dos kit porfavor en talla L") se registran,
+  // en vez de contestar la lista de tallas como si fuera una pregunta. Solo cuando la frase es un dato o una elección
+  if (s.estado === "producto" && !/[?¿]/.test(texto) && ["talla", "colores", null].includes(intencion(tn, producto))) {
+    const tallaFrase = producto.sin_talla || producto.tallas?.numericas ? null : (tn.match(/\btalla\s+(xxxl|xxl|xl|l|m)\b/) || [])[1];
+    const modeloFrase = producto.modelos ? modeloEnTexto(tn, producto, true) : null;
+    const mc = tn.match(CIUDADES);
+    const ciudadFrase = mc && titulo(mc[0]) !== s.ciudad ? mc[0] : null;
+    if (tallaFrase || modeloFrase || ciudadFrase) return responderCierre({ talla: tallaFrase, ciudad: ciudadFrase, modelo: modeloFrase }, s, producto);
   }
 
   // Un saludo repetido en la misma conversación vuelve a mandar la bienvenida completa, con las fotos
@@ -1572,10 +1631,12 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   // Si ya le preguntamos la talla o la ciudad, no repetimos la pregunta completa: solo la que falta
   if (ultimaPreguntaFue(s) && cierreFaltante(s, producto)) {
+    // Un cliente que repite su ciudad ya conocida no recibe la misma pregunta otra vez: se confirma en una línea
+    if (s.ciudad && tn.includes(norm(s.ciudad)) && !cierreNuevo(s, producto) && !/[?¿]/.test(texto)) return { texto: "Anotado 😊." };
     const cierre = cierreFaltante(s, producto);
     // Una pregunta que no entendemos no se contesta con "no te entendí": se dice que el equipo lo confirma
     if (/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que)\b/.test(tn)) return { texto: r.desconocida, cierre };
-    return { texto: "Para seguir con tu pedido 😊.", cierre };
+    return respuestaCiudadNoEntendida(s, cierre);
   }
   return conCierre(r.desconocida, s, producto);
 }
@@ -2031,7 +2092,8 @@ async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
   const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
   // Las fotos y los videos se mandan seguidos; la pausa de PAUSA_MENSAJES_MS solo va entre textos
   const mensajes = [
-    ...(Array.isArray(texto) ? texto : [texto]).map((t) => ({ media: false, enviar: () => enviarTexto(cliente, t) })),
+    // Un texto que solo tiene emojis ("😊") no se manda: queda de una pregunta que ya se quitó
+    ...(Array.isArray(texto) ? texto : [texto]).filter((t) => typeof t === "string" && /[a-záéíóúñ\d]/i.test(t)).map((t) => ({ media: false, enviar: () => enviarTexto(cliente, t) })),
     ...fotos.map((foto) => ({ media: true, enviar: async () => registrarFoto(sesion, await enviarFoto(cliente, foto), foto.archivo, sesion.producto?.codigo) })),
     ...videos.map((video, i) => ({ media: true, enviar: () => enviarVideo(cliente, video, i === 0) })),
     ...(cierre ? [{ media: false, enviar: () => enviarTexto(cliente, cierre) }] : []),
