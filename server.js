@@ -454,9 +454,12 @@ function conCierre(resp, s, producto, siempre = false) {
 
 // La pregunta que falta según la talla, el modelo y la ciudad que ya tenemos. Null si ya está todo.
 // La clave es cierre_ más lo que falta, en ese orden: cierre_talla_ciudad, cierre_modelo_ciudad...
+// La ciudad se pregunta sola, antes que la talla: con ella el bot confirma la cobertura y la forma de pago, y luego pide la talla
 function cierreFaltante(s, producto) {
+  const r = producto.respuestas;
+  if (!s.ciudad && r.cierre_ciudad) return r.cierre_ciudad;
   const falta = [!s.talla && "talla", producto.modelos && !s.modelo && "modelo", !s.ciudad && "ciudad"].filter(Boolean);
-  return falta.length ? producto.respuestas[`cierre_${falta.join("_")}`] || null : null;
+  return falta.length ? r[`cierre_${falta.join("_")}`] || null : null;
 }
 
 // ¿La última respuesta del bot preguntó por la talla, el modelo o la ciudad?
@@ -573,7 +576,7 @@ async function clasificarCiudad(texto) {
 const AFIRMA = /^(si|claro|dale|ok|listo|quiero|si quiero|me lo llevo|comprar)$/;
 
 // Palabras que pueden acompañar a la talla o a la ciudad ("talla XL para Quito")
-const RELLENO_CIERRE = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|ciudad|provincia|quiero|lo|enviar|envio|vivo|por|favor|porfa|porfavor|gracias)$/;
+const RELLENO_CIERRE = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|ciudad|provincia|quiero|necesito|necesita|necesitas|tengo|lo|enviar|mandar|envio|envien|llegue|lleguen|entregar|vivo|por|favor|porfa|porfavor|gracias)$/;
 
 // En los zapatos también se aceptan estas palabras junto a la talla y el modelo: "quiero los zapatos 40 modelo blanco con azul"
 const RELLENO_CIERRE_NB = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|un|una|uno|par|pares|modelo|color|quiero|necesito|tengo|zapatos|zapatillas|zapato|tenis|new|balance|nb|530|lo|enviar|envio|vivo|por|favor|porfa|porfavor|gracias|ciudad|provincia)$/;
@@ -678,6 +681,10 @@ function pedirFormulario(s, r) {
   return listo && r.formulario_listo ? r.formulario_listo : r.formulario;
 }
 
+// Lo que el cliente necesita saber al dar su ciudad (todos los productos): hay cobertura, por qué transportadoras llega y cómo paga
+const textoCobertura = (ciudad) =>
+  `Para ${ciudad} sí tenemos cobertura con entrega por Gintracom y La Courier 🚚. El envío es gratis y pagas al recibir el producto en tus manos.`;
+
 // Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
 function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const r = producto.respuestas;
@@ -685,15 +692,19 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
   if (ciudad) s.ciudad = titulo(ciudad);
   if (modelo) s.modelo = modelo;
   const partes = [s.talla && !producto.sin_talla && `talla ${s.talla}`, s.modelo && producto.modelos && `modelo ${s.modelo}`].filter(Boolean).join(" y ");
+  // Si el cliente acaba de dar la ciudad, primero se le confirma la cobertura y la forma de pago; la talla se pide después
+  const cobertura = ciudad ? textoCobertura(s.ciudad) : null;
+  const apertura = `Perfecto${partes ? `, ${partes}` : ""} 😊.`;
 
   if (s.talla && s.ciudad && (!producto.modelos || s.modelo)) {
     s.estado = "formulario";
     s.intentos = 0;
     const f = formularioConVideo(s, producto);
     const confirma = partes ? `Perfecto, ${partes} para ${s.ciudad} 😊` : `Perfecto, te lo enviamos a ${s.ciudad} 😊`;
-    return { texto: [confirma, f.texto], ...(f.videos ? { videos: f.videos } : {}) };
+    return { texto: [cobertura ? `${apertura} ${cobertura}` : confirma, f.texto], ...(f.videos ? { videos: f.videos } : {}) };
   }
   const cierre = cierreFaltante(s, producto);
+  if (cobertura) return { texto: `${apertura} ${cobertura}`, cierre };
   if (s.ciudad && partes) return { texto: `Perfecto, ${partes} para ${s.ciudad} 😊`, cierre };
   if (partes) return { texto: `Anotado, ${partes}.`, cierre };
   return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre };
