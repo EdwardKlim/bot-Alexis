@@ -5,8 +5,7 @@
   "precio": 54,
   "sin_talla": true,
   "fotos": [
-    { "archivo": "aire-01-foto-1.jpg" },
-    { "archivo": "aire-01-foto-2.jpg" }
+    { "archivo": "aire-01-foto-1.jpg" }
   ],
   "videos": [
     { "archivo": "aire-01-video-1.mp4" },
