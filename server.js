@@ -288,7 +288,8 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   );
   const ciudad = CIUDADES.test(t) || /provincia|ciudad|canton/.test(t);
   const provincia = PROVINCIAS.test(t) || /provincia/.test(t);
-  const marcas = (t.match(/\b(calle|av|avenida|pasaje|via|callejon|barrio|sector|bulevar)\b/g) || []).length;
+  // "Km 1 Urb Río Grande" cuenta como calle: es una vía y una urbanización
+  const marcas = (t.match(/\b(calle|av|avenida|pasaje|via|callejon|barrio|sector|bulevar|km|kilometro|urb|urbanizacion|ciudadela)\b/g) || []).length;
   const conector = /\s(y|e|entre|esquina|con)\s|\/|&/.test(t);
   // Calles: "calle X y calle Y", "Av. X y Y" o solo los nombres: "Luxemburgo y Portugal"
   const calles = marcas >= 2 || (marcas >= 1 && conector) || (conector && /[a-zñ]{4,}\s(y|e)\s[a-zñ]{4,}/.test(t));
@@ -1094,17 +1095,19 @@ function responderCompraShopify(s, cliente, compra) {
     ].filter(Boolean).join("\n"),
   });
   const { faltan } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
-  const fotos = (producto.fotos || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
-  const videos = videosExistentes(producto);
-  const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en 2 a 3 días hábiles y pagas al recibir. Te mando fotos y videos reales de cómo llega 👇";
+  // Solo se pide lo que falta: lo que ya trae el mensaje de Shopify no se vuelve a preguntar.
+  // Las fotos y los videos no se mandan aquí: se mandan cuando el cliente los pide.
+  const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en 2 a 3 días hábiles y pagas al recibir.";
   if (faltan.length) {
     s.pendienteRecordatorio = true;
     s.recordatorioClave = claveLista(faltan);
     const lista = faltan.map((f) => PEDIR[f]).join("; ");
-    return { texto: [acuse, AVISO_COBERTURA, `Para confirmar tu envío me falta: ${lista} 😊.`], fotos, videos };
+    return { texto: [acuse, `Para confirmar tu envío me falta: ${lista} 😊.`] };
   }
+  // Datos completos: el bot resume el pedido y espera el OK del cliente antes de registrarlo
   s.pendienteRecordatorio = false;
-  return { ...cerrarDatos(s, producto, cliente, acuse), fotos, videos };
+  s.estado = "confirmacion";
+  return { texto: [acuse, resumen(s, producto)] };
 }
 
 async function responder(cliente, texto, referral, fotoCitada) {
@@ -1198,6 +1201,11 @@ async function responder(cliente, texto, referral, fotoCitada) {
   const producto = s.producto;
   const r = producto.respuestas;
 
+  // Fotos a pedido: se mandan cuando el cliente las pide, no al empezar
+  if (/\bfotos?\b|\bimagenes?\b/.test(tn) && (producto.fotos || []).length) {
+    const fotos = fotosExistentes(producto);
+    return fotos.length ? { texto: "Claro 😊 Te envío las fotos.", fotos } : "Ahorita no tengo las fotos a la mano 😊. Déjame confirmarlo con el equipo.";
+  }
   if (s.estado === "humano") return "Ya avisé al equipo. Te responden en breve 😊";
   // Pregunta solo por el otro producto: no se contesta con datos de este. Si todavía no compra, el chat pasa al otro producto
   const nombrados = productosMencionados(texto);
@@ -1804,6 +1812,9 @@ async function guardarPedido(pedido, producto = null) {
 }
 
 // Videos del producto que existen en la carpeta productos/videos
+function fotosExistentes(producto) {
+  return (producto.fotos || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
+}
 function videosExistentes(producto) {
   return (producto.videos || []).filter((v) => {
     const existe = fs.existsSync(path.join(__dirname, "productos", "videos", v.archivo));
