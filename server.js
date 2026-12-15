@@ -1291,6 +1291,16 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const fotos = fotosExistentes(producto);
     return fotos.length ? { texto: "Claro 😊 Te envío las fotos.", fotos } : "Ahorita no tengo las fotos a la mano 😊. Déjame confirmarlo con el equipo.";
   }
+  if (producto.piezas) {
+    if (s.confirmarPiezas) {
+      s.confirmarPiezas = false;
+      if (esAfirmativo(texto)) return { texto: "Perfecto 😊.", cierre: cierreFaltante(s, producto) };
+    }
+    if (s.piezasPendientes) {
+      const talla = tallaDeCamiseta(texto);
+      if (talla) return fijarPiezasColores(s, producto, s.piezasPendientes, talla);
+    }
+  }
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
   if (producto.piezas && s.estado === "producto" && !/[?¿]/.test(texto)) {
     const rc = responderCamisetas(s, producto, texto);
@@ -1765,15 +1775,116 @@ async function responderUbicacion(cliente, ubicacion) {
   return recibirDatoDeMedio(s, `📍 Ubicación de Google Maps: ${enlace}`, "📍 Recibí tu ubicación, gracias.", cliente);
 }
 
+// ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
+const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "abano", "caqui", "terracota", "verde pino", "azul marino"];
+const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
+const listaPromosCamisetas = (producto) => enumerar(producto.promos.map((p) => String(p.cantidad)));
+// Mensaje cuando la cantidad no es una promo; null si sí lo es
+function mensajeSinTramo(producto, n) {
+  if (producto.promos.find((p) => p.cantidad === n)) return null;
+  return n < 3
+    ? `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?`
+    : `Para ${n} camisetas te confirmo el precio con el equipo 😊. Las promos son de ${listaPromosCamisetas(producto)} camisetas.`;
+}
+// La talla que aparece en un texto (M, L, XL o XXL); null si no hay ninguna
+const tallaDeCamiseta = (texto) => {
+  const m = norm(normalizarTallas(texto)).match(/\b(xxl|xl|l|m)\b/);
+  return m ? m[1].toUpperCase() : null;
+};
+// "sí", "ok", "correcto"... cuando es toda la respuesta
+const esAfirmativo = (texto) =>
+  /^(si|ok|okey|okay|correcto|exacto|perfecto|listo|dale|claro|de acuerdo|esta bien|asi esta bien|asi)( gracias| bien| perfecto| listo| ya)?$/.test(
+    norm(texto).replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim()
+  );
+
+// Lee con la IA qué colores de la carta tienen la marca verde. Null si la IA no responde
+async function leerColoresCamisetas(bytes, mime) {
+  if (!ANTHROPIC_API_KEY) return null;
+  const controlador = new AbortController();
+  const tiempo = setTimeout(() => controlador.abort(), 25000);
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: ANTHROPIC_MODEL,
+        max_tokens: 200,
+        system: [
+          "Lees una carta de colores de camisetas. Cada camiseta tiene su nombre de color arriba: negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino.",
+          "El cliente marcó con un punto o círculo verde las camisetas de los colores que quiere.",
+          'Responde solo con JSON, sin texto fuera de él: {"colores": ["..."]}. Incluye solo los colores que tienen una marca verde, con los nombres de la lista, en minúsculas. Si no ves marcas, responde {"colores": []}.',
+        ].join("\n"),
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image", source: { type: "base64", media_type: mime, data: bytes.toString("base64") } },
+              { type: "text", text: "¿Qué colores marcó el cliente?" },
+            ],
+          },
+        ],
+      }),
+      signal: controlador.signal,
+    });
+    if (!res.ok) {
+      console.error("FOTO_COLORES_ERROR", res.status);
+      return null;
+    }
+    const datos = await res.json();
+    const texto = (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const inicio = texto.indexOf("{");
+    const fin = texto.lastIndexOf("}");
+    if (inicio < 0 || fin < inicio) return null;
+    const { colores } = JSON.parse(texto.slice(inicio, fin + 1));
+    if (!Array.isArray(colores)) return null;
+    // Solo colores de la carta, sin repetir y en el orden de la carta
+    return COLORES_CAMISETA.filter((c) => colores.some((x) => norm(String(x)).trim() === c));
+  } catch (err) {
+    console.error("FOTO_COLORES_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    return null;
+  } finally {
+    clearTimeout(tiempo);
+  }
+}
+
+// Con los colores marcados: una camiseta por color, en una talla. Primero confirma y después pide la ciudad
+function fijarPiezasColores(s, producto, colores, talla) {
+  const error = mensajeSinTramo(producto, colores.length);
+  if (error) return { texto: error };
+  if (!talla) {
+    s.piezasPendientes = colores;
+    return { texto: `Los colores que marcaste son ${enumerar(colores)}. ¿En qué talla las quieres? Tenemos M, L, XL y XXL 😊.` };
+  }
+  s.cantidad = colores.length;
+  s.piezas = `una de cada color (${enumerar(colores)}), todas en talla ${talla}`;
+  s.piezasPendientes = null;
+  s.confirmarPiezas = true;
+  return { texto: `Los colores que marcaste son ${enumerar(colores)}, todas en ${talla}. ¿Están bien así?` };
+}
+
+async function responderFotoCamisetas(s, bytes, mime, leyenda) {
+  const marcados = bytes ? await leerColoresCamisetas(bytes, mime) : null;
+  if (!marcados) return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos M, L, XL y XXL." };
+  if (!marcados.length) return { texto: "No alcanzo a ver marcados los colores en la foto 😊. ¿Me dices cuáles quieres y en qué talla?" };
+  return fijarPiezasColores(s, s.producto, marcados, tallaDeCamiseta(leyenda || ""));
+}
+
 async function responderFoto(cliente, mensaje) {
   const s = sesionDe(cliente);
-  let imagen = null;
+  let bytes = null;
+  let mime = null;
   try {
-    const { bytes, mime } = await descargarMedia(mensaje.image?.id);
-    imagen = await leerImagen(bytes, mime, mensaje.image?.caption, s);
+    ({ bytes, mime } = await descargarMedia(mensaje.image?.id));
   } catch (err) {
     console.error("FOTO_NO_DESCARGADA", err.message);
   }
+  // Camisetas: la foto trae los colores marcados, nunca es una dirección
+  if (s.producto?.piezas) return responderFotoCamisetas(s, bytes, mime, mensaje.image?.caption);
+  const imagen = bytes ? await leerImagen(bytes, mime, mensaje.image?.caption, s) : null;
   if (imagen?.direccion) {
     return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${imagen.direccion}`, "📷 Recibí tu foto, gracias.", cliente);
   }
@@ -2045,7 +2156,12 @@ function responderCamisetas(s, producto, texto) {
     s.piezas = piezas.detalle;
   }
   const detalle = s.piezas ? ` (${s.piezas})` : "";
-  return { texto: `Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊.`, cierre: cierreFaltante(s, producto) };
+  // Con colores y tallas, el bot confirma antes de pedir la ciudad
+  if (s.piezas) {
+    s.confirmarPiezas = true;
+    return { texto: `Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊. ¿Están bien así?` };
+  }
+  return { texto: `Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)} 😊.`, cierre: cierreFaltante(s, producto) };
 }
 
 // Bienvenida: el texto del producto y las fotos que existan en la carpeta productos/fotos
