@@ -299,7 +299,9 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const referencia = numero || /referencia|\bref\b|frente|al lado|junto|cerca|esquina|edificio|\blocal\b|conjunto|porton|color|farmacia|banco|escuela|iglesia|parque|mercado|tienda|gasolinera|colegio|centro|sector|barrio|parroquia|ciudadela|urbanizacion/.test(t);
   // La talla se anota tal como la pide el cliente, también la M: el equipo la coordina con el proveedor.
   // Los zapatos (tallas numéricas) no tienen talla con letra
-  const tallaM = producto?.tallas?.numericas || producto?.sin_talla ? null : t.match(/\b(xxxl|xxl|xl|l|m)\b/);
+  // Si el mensaje trae más de una talla con X, vale la última ("ya no quiero XXX, ahora quiero XXXL")
+  const tallasX = [...t.matchAll(/\b(xxxl|xxl|xl)\b/g)];
+  const tallaM = producto?.tallas?.numericas || producto?.sin_talla ? null : (tallasX.length ? tallasX[tallasX.length - 1] : t.match(/\b(l|m)\b/));
   // Si no hay talla con letra, un número de la tabla dicho en el mensaje cuenta (42 → XL). El 38 (M o L) no se decide solo
   const numeroDeTalla = !tallaM && !conocidos.talla ? buscarNumeroTalla(texto, producto) : null;
   const talla = tallaM
@@ -601,6 +603,17 @@ const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo
 
 // Lee una respuesta corta con talla, modelo y/o ciudad: "XL", "Quito", "XL, Quito", "talla L para Guayaquil",
 // "40 blanco con azul para Quito". Si trae otras palabras, devuelve null y el mensaje se trata como una pregunta normal.
+// Tallas de ropa como las escribe la gente: "3XL" y "3X" son XXXL, "2XL" es XXL, "4XL" es XXXXL (el kit no la tiene).
+// Se cambian antes de leer el mensaje, para que las demás reglas vean solo letras
+function normalizarTallas(texto) {
+  return String(texto).replace(/(?<![a-zA-Z0-9])(\d)x+(?:\s?l)?(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
+}
+// La última talla con X que dice el cliente ("ya no quiero 3X, ahora quiero 3XL" → XXXL). Devuelve en minúsculas: xl, xxl, xxxl, xxxxl
+function ultimaTallaX(tn) {
+  const todas = [...tn.matchAll(/(?<![a-z])(x{1,6}l)(?![a-z])/g)].map((m) => m[1]);
+  return todas.length ? todas[todas.length - 1] : null;
+}
+
 function leerCierre(tn, producto = null) {
   let resto = ` ${tn.replace(/[,.;:!]+/g, " ").replace(/\s+/g, " ").trim()} `;
   let talla = null;
@@ -1118,7 +1131,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
     return "Listo 😊 Reinicié tu conversación de prueba. Escribe 'hola' para empezar otra vez.";
   }
   const s = sesionDe(cliente);
-  texto = reemplazarNumero(texto, cliente); // "este WhatsApp" pasa a ser el número real
+  texto = normalizarTallas(reemplazarNumero(texto, cliente)); // "este WhatsApp" pasa a ser el número real; "3XL" pasa a XXXL
   const tn = norm(texto).trim();
 
   agregarHistorial(s, "user", texto);
@@ -1226,6 +1239,19 @@ async function responder(cliente, texto, referral, fotoCitada) {
     return (await respuestaIA(s)) || "Ya recibimos tu pedido 😊. Si necesitas algo más, escríbeme aquí.";
   }
 
+  // Tallas con X (XL, XXL, XXXL...): la última que dice el cliente es la que cuenta. Una que el kit no tiene (4XL) se avisa.
+  // Los productos sin talla o con tallas numéricas (zapatos) no entran aquí
+  if (!producto.sin_talla && !producto.tallas?.numericas && ["producto", "formulario", "confirmacion"].includes(s.estado)) {
+    const x = ultimaTallaX(tn);
+    if (x && x.length - 1 >= 4) return r.talla_fuera || "Esa talla no la tenemos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?";
+    // Una pregunta ("¿tienen 3XL?") no anota la talla: se contesta con las tallas que hay
+    // Sin números ni datos de dirección ("XXXL", "ahora quiero 3XL", "2XL Guayaquil"): la talla se anota aquí.
+    // Un mensaje con números o con calle, casa o referencia lo lee el formulario
+    const hayDatos = /\d/.test(texto) || /calle|avenida|\bav\b|casa|referencia|frente|esquina|edificio|\burb\b|\bkm\b|sector|conjunto|agencia|retir/.test(tn);
+    if (x && s.estado === "producto" && !/[?¿]/.test(texto) && !hayDatos) {
+      return responderCierre({ talla: x, ciudad: ciudadEnTexto(texto) || null, modelo: null }, s, producto);
+    }
+  }
   // Un número de talla (38, 42...) se traduce con la tabla y se anota o se sugiere
   const numeroTalla = s.producto && !s.talla ? tallaDeNumero(tn, producto) : null;
   if (numeroTalla) {

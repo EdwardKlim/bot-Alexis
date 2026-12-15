@@ -69,6 +69,7 @@
     "colores": "Ahorita tenemos negro 🖤 y también verde militar 💚.",
     "medidas": "Las medidas exactas por talla te las confirma el equipo en breve 😊.",
     "talla": "Tenemos talla L, XL, XXL y XXXL. Te recomiendo una talla más para que te quede cómodo. Si usas M, te recomiendo XL.",
+    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?",
     "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia\n👕 Talla",
     "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega o Gintracom)\n👕 Talla",
     "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",
