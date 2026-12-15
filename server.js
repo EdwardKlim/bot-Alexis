@@ -155,8 +155,8 @@ function sesionDe(cliente) {
 // Qué pregunta hace el cliente (texto ya normalizado: sin tildes y en minúsculas)
 const REGLAS_INTENCION = [
   ["video", /video/],
-  // "overseas" y "oversize" son la misma línea de camisetas: solo los productos con respuesta "overseas" la contestan
-  ["overseas", /overs[ie]z|overseas|over ?size/],
+  // "oversize" (también "overseas") es la línea de camisetas oversize: solo los productos con esa respuesta la contestan
+  ["oversize", /overs[ie]z|overseas|over ?size/],
   // "cómo es" (sin más texto) pide la descripción del producto
   ["descripcion", /^(y |ya |ok |entonces |bueno )?¿?(como (es|son)|que es|de que (se trata|trata)|que (ofrecen|venden))( (esto|eso|este|ese|el producto|la oferta))?\??$/],
   // "¿enfría?", "¿cuánto enfría?", "¿enfría de verdad?": solo lo tienen los productos con respuesta de enfriar (el aire).
@@ -183,7 +183,7 @@ const REGLAS_INTENCION = [
 
 function intencion(tn, producto = null) {
   // "enfria" solo cuenta en los productos que tienen esa respuesta: en los demás no cambia nada
-  const regla = REGLAS_INTENCION.find(([k, re]) => re.test(tn) && (!["enfria", "overseas"].includes(k) || producto?.respuestas?.[k]));
+  const regla = REGLAS_INTENCION.find(([k, re]) => re.test(tn) && (!["enfria", "oversize"].includes(k) || producto?.respuestas?.[k]));
   return regla ? regla[0] : null;
 }
 // Respuestas que valen para todos los productos. La ficha de cada producto puede tener la suya, y esa es la que se usa
