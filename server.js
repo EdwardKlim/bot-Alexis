@@ -1997,6 +1997,12 @@ async function procesar(body) {
         let respuesta;
         // Si el cliente cita una foto que le mandó el bot, se reconoce por el ID del mensaje citado
         const fotoCitada = mensaje.context?.id ? sesion.fotosEnviadas?.[mensaje.context.id] : undefined;
+        // Datos del pedido: mientras el cliente escribe, el bot espera y responde una sola vez con todo (ver encolarDatosFormulario)
+        if (mensaje.type === "text" && sesion.estado === "formulario" && !reinicioPrueba) {
+          encolarDatosFormulario(cliente, mensaje.text.body, fotoCitada);
+          guardarSesiones();
+          continue;
+        }
         if (mensaje.type === "text") respuesta = await responder(cliente, mensaje.text.body, mensaje.referral, fotoCitada);
         else if (mensaje.type === "reaction")
           respuesta = esPositivo(mensaje.reaction?.emoji) && sesion.estado === "confirmacion" ? await responder(cliente, "ok") : null;
@@ -2008,28 +2014,86 @@ async function procesar(body) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
         }
-        respuesta = unaPreguntaPorRespuesta(respuesta); // una sola pregunta por respuesta, también en lo que se guarda
-        if (mensaje.type !== "reaction") registrarRespuesta(cliente, respuesta);
-        guardarSesiones();
-        const pausa = pausaAleatoria();
-        if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
-        // Orden: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
-        const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
-        // Las fotos y los videos se mandan seguidos; la pausa de PAUSA_MENSAJES_MS solo va entre textos
-        const mensajes = [
-          ...(Array.isArray(texto) ? texto : [texto]).map((t) => ({ media: false, enviar: () => enviarTexto(cliente, t) })),
-          ...fotos.map((foto) => ({ media: true, enviar: async () => registrarFoto(sesion, await enviarFoto(cliente, foto), foto.archivo, sesion.producto?.codigo) })),
-          ...videos.map((video, i) => ({ media: true, enviar: () => enviarVideo(cliente, video, i === 0) })),
-          ...(cierre ? [{ media: false, enviar: () => enviarTexto(cliente, cierre) }] : []),
-        ];
-        const pausaMensajes = Number(PAUSA_MENSAJES_MS) || 0;
-        for (const [i, m] of mensajes.entries()) {
-          if (i > 0 && !m.media && pausaMensajes > 0) await new Promise((resolver) => setTimeout(resolver, pausaMensajes));
-          await m.enviar();
-        }
+        await enviarRespuesta(cliente, sesion, respuesta, mensaje.type !== "reaction");
       }
     }
   }
+}
+
+// Envía la respuesta: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
+async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
+  respuesta = unaPreguntaPorRespuesta(respuesta); // una sola pregunta por respuesta, también en lo que se guarda
+  if (registrar) registrarRespuesta(cliente, respuesta);
+  guardarSesiones();
+  const pausa = pausaAleatoria();
+  if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
+  // Orden: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
+  const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+  // Las fotos y los videos se mandan seguidos; la pausa de PAUSA_MENSAJES_MS solo va entre textos
+  const mensajes = [
+    ...(Array.isArray(texto) ? texto : [texto]).map((t) => ({ media: false, enviar: () => enviarTexto(cliente, t) })),
+    ...fotos.map((foto) => ({ media: true, enviar: async () => registrarFoto(sesion, await enviarFoto(cliente, foto), foto.archivo, sesion.producto?.codigo) })),
+    ...videos.map((video, i) => ({ media: true, enviar: () => enviarVideo(cliente, video, i === 0) })),
+    ...(cierre ? [{ media: false, enviar: () => enviarTexto(cliente, cierre) }] : []),
+  ];
+  const pausaMensajes = Number(PAUSA_MENSAJES_MS) || 0;
+  for (const [i, m] of mensajes.entries()) {
+    if (i > 0 && !m.media && pausaMensajes > 0) await new Promise((resolver) => setTimeout(resolver, pausaMensajes));
+    await m.enviar();
+  }
+}
+
+// ---------- Datos del pedido: el bot espera mientras el cliente escribe ----------
+// Cuando el cliente manda sus datos de entrega en varios mensajes, el bot no contesta a cada uno.
+// Espera a que la persona deje de escribir (FORMULARIO_PAUSA_MS) y responde una sola vez con todo lo que mandó.
+// Una pregunta no espera: primero se contestan los datos que estaban en espera y después la pregunta, sola. Tope: FORMULARIO_PAUSA_MAX_MS.
+const FORMULARIO_PAUSA_MS = Number(process.env.FORMULARIO_PAUSA_MS) || 60 * 1000;
+const FORMULARIO_PAUSA_MAX_MS = Number(process.env.FORMULARIO_PAUSA_MAX_MS) || 3 * 60 * 1000;
+const datosEnEspera = new Map(); // cliente -> { textos, fotoCitada, inicio, timer }
+const filaRespuestas = new Map(); // cliente -> última respuesta pendiente, para que salgan en orden
+
+function enFila(cliente, tarea) {
+  const anterior = filaRespuestas.get(cliente) || Promise.resolve();
+  const nueva = anterior.then(tarea).catch((err) => console.error("Error en datos del pedido:", err));
+  filaRespuestas.set(cliente, nueva);
+  return nueva;
+}
+
+async function contestar(cliente, textos, fotoCitada) {
+  const sesion = sesionDe(cliente);
+  const respuesta = await responder(cliente, textos.join("\n"), undefined, fotoCitada);
+  if (respuesta === null) {
+    guardarSesiones(); // silencio: todavía no tiene que contestar
+    return;
+  }
+  await enviarRespuesta(cliente, sesion, respuesta, true);
+}
+
+function encolarDatosFormulario(cliente, texto, fotoCitada) {
+  const espera = datosEnEspera.get(cliente);
+  const previos = espera?.textos || [];
+  const fotoPrevia = espera?.fotoCitada;
+  clearTimeout(espera?.timer);
+  datosEnEspera.delete(cliente);
+  if (/[?¿]/.test(texto)) {
+    if (previos.length) enFila(cliente, () => contestar(cliente, previos, fotoPrevia));
+    enFila(cliente, () => contestar(cliente, [texto], fotoCitada));
+    return;
+  }
+  const nuevo = {
+    textos: [...previos, texto],
+    fotoCitada: fotoCitada || fotoPrevia,
+    inicio: espera?.inicio ?? Date.now(),
+    timer: null,
+  };
+  const restante = nuevo.inicio + FORMULARIO_PAUSA_MAX_MS - Date.now();
+  const demora = Math.max(0, Math.min(FORMULARIO_PAUSA_MS, restante));
+  nuevo.timer = setTimeout(() => {
+    if (datosEnEspera.get(cliente) !== nuevo) return;
+    datosEnEspera.delete(cliente);
+    enFila(cliente, () => contestar(cliente, nuevo.textos, nuevo.fotoCitada));
+  }, demora);
+  datosEnEspera.set(cliente, nuevo);
 }
 
 // Envía el pedido confirmado al script de Google, que lo escribe en la hoja de pedidos.
