@@ -1,0 +1,78 @@
+{
+  "codigo": "CAMI-01",
+  "nombre": "Camiseta waffle slim fit",
+  "resumen": "Camiseta waffle slim fit de 80% algodón y 20% poliéster. Promos de 3, 5, 7 y 8 camisetas; en cada pedido puedes elegir colores y tallas distintas.",
+  "precio": 34.99,
+  "promos": [
+    {
+      "cantidad": 3,
+      "precio": 34.99
+    },
+    {
+      "cantidad": 5,
+      "precio": 49.9
+    },
+    {
+      "cantidad": 7,
+      "precio": 74.99
+    },
+    {
+      "cantidad": 8,
+      "precio": 84.99
+    }
+  ],
+  "piezas": true,
+  "sin_talla": true,
+  "colores": [
+    "negro",
+    "blanco",
+    "gris oscuro",
+    "abano",
+    "caqui",
+    "terracota",
+    "verde pino",
+    "azul marino"
+  ],
+  "anuncios": [],
+  "fotos": [
+    {
+      "archivo": "camiseta-01-foto-1.jpg"
+    },
+    {
+      "archivo": "camiseta-01-foto-2.jpg"
+    }
+  ],
+  "videos": [],
+  "video_en_interes": false,
+  "palabras": [
+    "camiseta",
+    "camisetas",
+    "waffle",
+    "slim fit"
+  ],
+  "respuestas": {
+    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle slim fit, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99, 5 por $49.90, 7 por $74.99 y 8 por $84.99. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino.",
+    "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3, 5, 7 y 8 😊",
+    "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
+    "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
+    "precio": "Las promos son: 3 camisetas por $34.99, 5 por $49.90, 7 por $74.99 y 8 por $84.99. El envío es gratis y pagas al recibir 💵.",
+    "envio": "El envío es gratis y demora 3 a 4 días 🚚. Pagas al recibir, y puedes revisar el paquete antes de pagar 😊.",
+    "retiro": "Sí, puedes retirarlo en agencia 😊.",
+    "garantia": "Tenemos garantía de 7 días 😊. Y puedes revisar el paquete antes de pagar.",
+    "confianza": "Sí, somos una empresa confiable 😊. Puedes revisar el paquete antes de pagar.",
+    "ubicacion": "Somos una tienda en línea 📍. Te lo enviamos a domicilio a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚.",
+    "material": "Son de 80% algodón y 20% poliéster, de buena calidad y tipo slim fit 😊.",
+    "colores": "Tenemos negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino 😊. Mira la foto de colores.",
+    "diferencia": "Son slim fit, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
+    "medidas": "Las medidas exactas por talla te las confirma el equipo en breve 😊.",
+    "talla": "Tenemos talla M, L, XL y XXL 😊. Puedes pedir colores distintos en tallas distintas.",
+    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos M, L, XL y XXL. ¿Cuál te sirve?",
+    "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia",
+    "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega, Gintracom o Laar Courier)",
+    "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",
+    "formulario_retiro_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega, Gintracom o Laar Courier)",
+    "video": "Por ahora no tengo videos de las camisetas 😊. Déjame confirmarlo con el equipo.",
+    "video_no_disponible": "Por ahora no tengo videos de las camisetas 😊. Déjame confirmarlo con el equipo.",
+    "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"
+  }
+}
