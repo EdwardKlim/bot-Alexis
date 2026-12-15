@@ -1269,7 +1269,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       // Camisetas: si el primer mensaje ya trae la cantidad o las piezas, se responde eso sin repetir la oferta
       if (producto.piezas) {
         const rc = responderCamisetas(s, producto, texto);
-        if (rc) return rc;
+        // Las fotos van en esta primera respuesta, como en la bienvenida
+        if (rc) return { ...rc, fotos: fotosExistentes(producto) };
       }
       return respuestaSaludo(producto, s);
     }
