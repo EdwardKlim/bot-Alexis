@@ -247,9 +247,12 @@ function respuestaEEUU(texto, tn, producto) {
 function respuestaDeVarias(intents, producto, s) {
   if (intents[0] === "video") return respuestaVideo(producto, s);
   if (intents.length >= 2 && intents.every((k) => typeof respuestaDe(producto, k) === "string")) {
-    return { texto: intents.map((k) => respuestaDe(producto, k)) };
+    const textos = intents.map((k) => respuestaDe(producto, k));
+    if (intents.includes("ubicacion")) textos.splice(intents.indexOf("ubicacion") + 1, 0, ENVIO_SEGURO);
+    return { texto: textos };
   }
-  return respuestaDe(producto, intents[0]);
+  const r = respuestaDe(producto, intents[0]);
+  return intents[0] === "ubicacion" && typeof r === "string" ? { texto: [r, ENVIO_SEGURO] } : r;
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
@@ -696,8 +699,12 @@ function pedirFormulario(s, r) {
 }
 
 // Lo que el cliente necesita saber al dar su ciudad (todos los productos): hay cobertura, por qué transportadoras llega y cómo paga
-const textoCobertura = (ciudad) =>
-  `Para ${ciudad} sí tenemos cobertura con entrega por Servientrega, Gintracom o Laar Courier 🚚. El envío es gratis y pagas al recibir el producto en tus manos.`;
+// El envío gratis y el pago al recibir van en un mensaje aparte, para dar seguridad al cliente
+const ENVIO_SEGURO = "El envío es gratis y pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊.";
+const textoCobertura = (ciudad) => [
+  `Para ${ciudad} sí tenemos cobertura con entrega por Servientrega, Gintracom o Laar Courier 🚚.`,
+  ENVIO_SEGURO,
+];
 
 // Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
 function responderCierre({ talla, ciudad, modelo }, s, producto) {
@@ -715,10 +722,10 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
     s.intentos = 0;
     const f = formularioConVideo(s, producto);
     const confirma = partes ? `Perfecto, ${partes} para ${s.ciudad} 😊` : `Perfecto, te lo enviamos a ${s.ciudad} 😊`;
-    return { texto: [cobertura ? `${apertura} ${cobertura}` : confirma, f.texto], ...(f.videos ? { videos: f.videos } : {}) };
+    return { texto: [...(cobertura ? [`${apertura} ${cobertura[0]}`, cobertura[1]] : [confirma]), f.texto], ...(f.videos ? { videos: f.videos } : {}) };
   }
   const cierre = cierreFaltante(s, producto);
-  if (cobertura) return { texto: `${apertura} ${cobertura}`, cierre };
+  if (cobertura) return { texto: [`${apertura} ${cobertura[0]}`, cobertura[1]], cierre };
   if (s.ciudad && partes) return { texto: `Perfecto, ${partes} para ${s.ciudad} 😊`, cierre };
   if (partes) return { texto: `Anotado, ${partes}.`, cierre };
   return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre };
