@@ -1609,7 +1609,7 @@ async function responderAudio(cliente, mensaje) {
 function promptImagen(s) {
   const producto = s.producto
     ? `Producto que le interesa al cliente: ${s.producto.nombre}, $${s.producto.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir.`
-    : "Todavía no sabemos qué producto le interesa. Nuestro producto es el KIT-01: traje impermeable de 2 piezas para la lluvia, $27.90 con envío gratis.";
+    : "Todavía no sabemos qué producto le interesa. Nuestro producto es el KIT-01: traje impermeable de 2 piezas para la lluvia, $26.50 con envío gratis.";
   return [
     "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
     producto,
