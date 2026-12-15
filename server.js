@@ -396,9 +396,10 @@ function registrarPedido(s, cliente, producto) {
     producto: producto.modelos ? `${producto.codigo} - ${s.modelo || "sin modelo"}` : producto.codigo,
     retiro: Boolean(s.retiro),
     talla: s.talla || "",
-    datos: [s.textoFormulario.trim(), s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : ""].filter(Boolean).join("\n"),
+    datos: [s.textoFormulario.trim(), s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
+  s.faltanShopify = null; // la nota de lo que faltó va solo en este pedido
   // El pedido queda también en los logs, por si la hoja falla
   console.log("PEDIDO", JSON.stringify(pedido));
   guardarPedido(pedido, producto);
@@ -606,7 +607,10 @@ const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo
 // Tallas de ropa como las escribe la gente: "3XL" y "3X" son XXXL, "2XL" es XXL, "4XL" es XXXXL (el kit no la tiene).
 // Se cambian antes de leer el mensaje, para que las demás reglas vean solo letras
 function normalizarTallas(texto) {
-  return String(texto).replace(/(?<![a-zA-Z0-9])(\d)x+(?:\s?l)?(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
+  return String(texto)
+    .replace(/(?<![a-zA-Z0-9])(\d)x+(?:\s?l)?(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`)
+    // "2 XL" con espacio también es XXL. Sin la L no se toca: "5 x 4" es una medida
+    .replace(/(?<![a-zA-Z0-9])(\d)\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
 }
 // La última talla con X que dice el cliente ("ya no quiero 3X, ahora quiero 3XL" → XXXL). Devuelve en minúsculas: xl, xxl, xxxl, xxxxl
 function ultimaTallaX(tn) {
@@ -1107,23 +1111,32 @@ function responderCompraShopify(s, cliente, compra) {
       compra.direccion && `Dirección: ${compra.direccion}`,
     ].filter(Boolean).join("\n"),
   });
+  // No se vuelve a pedir ningún dato: el bot confirma lo que trae la compra y espera el OK.
+  // Si la compra no trae algún dato, el pedido lo anota para que el equipo lo revise (ver registrarPedido).
+  // Las fotos y los videos no se mandan aquí.
   const { faltan } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
-  // Solo se pide lo que falta: lo que ya trae el mensaje de Shopify no se vuelve a preguntar.
-  // Las fotos y los videos no se mandan aquí: se mandan cuando el cliente los pide.
+  s.faltanShopify = faltan.length ? faltan : null;
   const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en 2 a 3 días hábiles y pagas al recibir.";
-  if (faltan.length) {
-    s.pendienteRecordatorio = true;
-    s.recordatorioClave = claveLista(faltan);
-    const lista = faltan.map((f) => PEDIR[f]).join("; ");
-    return { texto: [acuse, `Para confirmar tu envío me falta: ${lista} 😊.`] };
-  }
-  // Datos completos: el bot resume el pedido y espera el OK del cliente antes de registrarlo
   s.pendienteRecordatorio = false;
   s.estado = "confirmacion";
   return { texto: [acuse, resumen(s, producto)] };
 }
 
+// Videos con la primera consulta de interés (ver conVideoDeInteres). El saludo, el menú, la cortesía y la compra de Shopify no cuentan
 async function responder(cliente, texto, referral, fotoCitada) {
+  const productoAntes = sesionDe(cliente).producto;
+  const respuesta = await responderBase(cliente, texto, referral, fotoCitada);
+  const s = sesionDe(cliente);
+  // La primera vez que el cliente elige el producto solo recibe el saludo: los videos llegan con su primera consulta
+  if (!respuesta || !productoAntes || !s.producto || s.producto.codigo !== productoAntes.codigo) return respuesta;
+  if (["humano", "pedido_recibido", "confirmacion"].includes(s.estado) || s.postventa) return respuesta;
+  const tn = norm(texto).trim();
+  if (esCompraShopify(texto) || ["menu", "inicio"].includes(tn)) return respuesta;
+  if (!/[?¿]/.test(texto) && (esSocial(tn) || /^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn))) return respuesta;
+  return conVideoDeInteres(respuesta, s, s.producto);
+}
+
+async function responderBase(cliente, texto, referral, fotoCitada) {
   if (PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(texto).trim())) {
     sesiones.delete(cliente);
     guardarSesiones();
@@ -1318,15 +1331,22 @@ async function responder(cliente, texto, referral, fotoCitada) {
   }
 
   if (s.estado === "confirmacion") {
-    if (/^(si|confirmo|ok|dale|listo|correcto|asi es)\b/.test(tn) || esPositivo(texto)) {
+    // Un dato nuevo (una calle, un número, un nombre corregido) se anota y el resumen vuelve a pedir el OK.
+    // No se pide ningún dato: lo que trae la compra ya está en el resumen
+    if (!/[?¿]/.test(texto) && (/\d/.test(texto) || PISTA_DATO.test(tn))) {
+      s.textoFormulario += `\n${texto}`;
+      return { texto: resumen(s, producto) };
+    }
+    if (/^(si|confirmo|ok|okay|dale|listo|correcto|asi es|perfecto|todo bien|de acuerdo|exacto|claro)\b/.test(tn) || esPositivo(texto)) {
       registrarPedido(s, cliente, producto);
       return { texto: ["¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", AVISO_COBERTURA] };
     }
-    if (esSocial(tn)) {
-      const ia = await respuestaIA(s, "formulario");
+    // Una pregunta se contesta; cualquier otro mensaje ("gracias") recuerda el OK sin registrar el pedido
+    if (/[?¿]/.test(texto)) {
+      const ia = await respuestaIA(s);
       if (ia) return ia;
     }
-    s.estado = "formulario"; // el cliente cambió algún dato: se vuelve a revisar
+    return { texto: "Para registrar tu pedido responde OK 😊." };
   }
 
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
@@ -1849,11 +1869,19 @@ function videosExistentes(producto) {
   });
 }
 
+// Los videos de cada producto se mandan una sola vez por conversación: cuando los pide o con la primera consulta de interés
+function videosYaEnviados(s, producto) {
+  return Boolean(s?.videosDe?.[producto.codigo]);
+}
+function marcarVideos(s, producto) {
+  if (s) s.videosDe = { ...(s.videosDe || {}), [producto.codigo]: true };
+}
+
 // Respuesta a "quiero ver el video": el texto, y los videos que existan en la carpeta del producto
 function respuestaVideo(producto, s) {
   const videos = videosExistentes(producto);
   if (!videos.length) return producto.respuestas.video_no_disponible;
-  if (s) s.videoEnviado = true;
+  marcarVideos(s, producto);
   return { texto: producto.respuestas.video, videos };
 }
 
@@ -1861,11 +1889,20 @@ function respuestaVideo(producto, s) {
 // Solo se manda una vez por conversación: si ya salió (porque lo pidieron), no se repite.
 function formularioConVideo(s, producto) {
   const texto = pedirFormulario(s, producto.respuestas);
-  if (!producto.video_al_cierre || s.videoEnviado) return { texto };
+  if (!producto.video_al_cierre || videosYaEnviados(s, producto)) return { texto };
   const videos = videosExistentes(producto);
   if (!videos.length) return { texto };
-  s.videoEnviado = true;
+  marcarVideos(s, producto);
   return { texto, videos };
+}
+// Primera consulta de interés: los videos del producto van con la respuesta, antes del cierre. Una vez por producto
+function conVideoDeInteres(resp, s, producto) {
+  if (videosYaEnviados(s, producto)) return resp;
+  const videos = videosExistentes(producto);
+  if (!videos.length) return resp;
+  marcarVideos(s, producto);
+  const base = typeof resp === "string" ? { texto: resp } : resp;
+  return base.videos ? base : { ...base, videos };
 }
 function respuestaFormulario(s, producto) {
   const f = formularioConVideo(s, producto);
