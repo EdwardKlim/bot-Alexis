@@ -52,11 +52,12 @@ const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
 
 // Cómo se nombra cada producto en el chat, y las palabras que lo identifican (sin tildes, en minúsculas)
-const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530", "AIRE-01": "el aire acondicionado portátil" };
+const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530", "AIRE-01": "el aire acondicionado portátil", "FORRO-01": "el forro cobertor para carro" };
 const MENCIONES_PRODUCTO = {
   "KIT-01": /traje|impermeable|chompa|pantalon|franja|\bkit\b|lluvia/,
   "NB-530": /zapatill|new balance|nb[- ]?530|tenis|zapatos?\b/,
   "AIRE-01": /aire acondicionado|airflow|aire portatil|refresca tus espacios/,
+  "FORRO-01": /forro|cobertor|felpa|\bsuv\b/,
 };
 // Qué productos nombra un texto (el del cliente o el de la IA)
 function productosMencionados(texto) {
@@ -89,11 +90,27 @@ function respuestaMenuFija() {
   return `Ahorita tenemos estos modelos:\n${lista}\n\n¿Para qué lo necesitas? 😊`;
 }
 
-// Respuesta de reglas cuando todavía no sabemos qué producto busca el cliente
+// Lista de productos que tenemos, para preguntar cuál busca el cliente
+function listaDeProductos() {
+  const nombres = Object.values(NOMBRE_CORTO);
+  return `${nombres.slice(0, -1).join(", ")} o ${nombres[nombres.length - 1]}`;
+}
+
+// Qué producto nombra un texto (por ejemplo, el título o el cuerpo de un anuncio). Si nombra más de uno, no se decide
+function productoDeTexto(texto) {
+  if (!texto) return undefined;
+  const mencionados = productosMencionados(texto);
+  if (mencionados.length) return mencionados.length === 1 ? PRODUCTOS[mencionados[0]] : undefined;
+  const t = quitarArticulos(norm(texto));
+  return Object.values(PRODUCTOS).find((p) => p.palabras.some((w) => t.includes(w)));
+}
+
+// Respuesta de reglas cuando todavía no sabemos qué producto busca el cliente:
+// se pregunta cuál, sin un "no entendí" que deja al cliente sin salida
 function respuestaPara(texto) {
   const t = norm(texto).trim();
   if (["hola", "buenas"].includes(t)) return respuestaMenuFija();
-  return TEXTOS.noEntendi;
+  return `Con gusto 😊. ¿Cuál producto te interesa? Tenemos ${listaDeProductos()}.`;
 }
 
 // ----- CONVERSACIÓN POR PRODUCTO -----
@@ -1200,19 +1217,20 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     }
   }
   if (!s.producto) {
-    // Orden: 1) ID del anuncio de origen, 2) código KIT-01, 3) palabras del mensaje predefinido
+    // Orden: 1) ID del anuncio de origen, 2) texto del anuncio (título y cuerpo), 3) código KIT-01, 4) palabras del mensaje
     const porAnuncio = referral?.source_id
       ? Object.values(PRODUCTOS).find((p) => (p.anuncios || []).includes(String(referral.source_id)))
       : undefined;
+    const porTextoAnuncio = porAnuncio ? undefined : productoDeTexto([referral?.headline, referral?.body].filter(Boolean).join(" "));
     const codigo = Object.keys(PRODUCTOS).find((c) => tn.includes(norm(c)));
     const mencionados = productosMencionados(texto);
     // Si el mensaje nombra los dos productos, no se manda información de ninguno: se pregunta cuál busca
     if (!porAnuncio && !codigo && mencionados.length > 1) {
-      return `¿Buscas ${NOMBRE_CORTO["KIT-01"]} o ${NOMBRE_CORTO["NB-530"]}? 😊`;
+      return `¿Buscas ${NOMBRE_CORTO[mencionados[0]]} o ${NOMBRE_CORTO[mencionados[1]]}? 😊`;
     }
     const textoLimpio = quitarArticulos(tn);
     const porPalabra = Object.values(PRODUCTOS).find((p) => p.palabras.some((w) => textoLimpio.includes(w)));
-    const producto = porAnuncio || (codigo ? PRODUCTOS[codigo] : undefined) || (mencionados.length === 1 ? PRODUCTOS[mencionados[0]] : undefined) || porPalabra;
+    const producto = porAnuncio || porTextoAnuncio || (codigo ? PRODUCTOS[codigo] : undefined) || (mencionados.length === 1 ? PRODUCTOS[mencionados[0]] : undefined) || porPalabra;
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
@@ -1324,7 +1342,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       s.ciudad = titulo(ciudadIA);
     } else if (ciudadIA === null && unaPalabra && s.estado === "producto") {
       // Una sola palabra que no es ciudad: se vuelve a preguntar la ciudad, sin decir que se consulta con el equipo
-      return { texto: "No te entendí bien 😊.", cierre: r.cierre_ciudad };
+      return { texto: "Para seguir con tu pedido 😊.", cierre: r.cierre_ciudad };
     }
   }
 
@@ -1493,7 +1511,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const cierre = cierreFaltante(s, producto);
     // Una pregunta que no entendemos no se contesta con "no te entendí": se dice que el equipo lo confirma
     if (/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que)\b/.test(tn)) return { texto: r.desconocida, cierre };
-    return { texto: "No te entendí bien 😊.", cierre };
+    return { texto: "Para seguir con tu pedido 😊.", cierre };
   }
   return conCierre(r.desconocida, s, producto);
 }
