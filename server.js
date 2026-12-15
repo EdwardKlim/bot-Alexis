@@ -155,6 +155,8 @@ function sesionDe(cliente) {
 // Qué pregunta hace el cliente (texto ya normalizado: sin tildes y en minúsculas)
 const REGLAS_INTENCION = [
   ["video", /video/],
+  // "overseas" y "oversize" son la misma línea de camisetas: solo los productos con respuesta "overseas" la contestan
+  ["overseas", /overs[ie]z|overseas|over ?size/],
   // "cómo es" (sin más texto) pide la descripción del producto
   ["descripcion", /^(y |ya |ok |entonces |bueno )?¿?(como (es|son)|que es|de que (se trata|trata)|que (ofrecen|venden))( (esto|eso|este|ese|el producto|la oferta))?\??$/],
   // "¿enfría?", "¿cuánto enfría?", "¿enfría de verdad?": solo lo tienen los productos con respuesta de enfriar (el aire).
@@ -181,7 +183,7 @@ const REGLAS_INTENCION = [
 
 function intencion(tn, producto = null) {
   // "enfria" solo cuenta en los productos que tienen esa respuesta: en los demás no cambia nada
-  const regla = REGLAS_INTENCION.find(([k, re]) => re.test(tn) && (k !== "enfria" || producto?.respuestas?.enfria));
+  const regla = REGLAS_INTENCION.find(([k, re]) => re.test(tn) && (!["enfria", "overseas"].includes(k) || producto?.respuestas?.[k]));
   return regla ? regla[0] : null;
 }
 // Respuestas que valen para todos los productos. La ficha de cada producto puede tener la suya, y esa es la que se usa
@@ -289,12 +291,24 @@ const PROVINCIAS =
 // Nombre dentro de un mensaje largo: "mi nombre es William Iván Palma" o "Miguel Zambrano Vera WhatsApp 0985..."
 const NOMBRE_CON_PALABRA = /(?:nombre(?:\s+completo)?(?:\s+es)?\s*:?|me llamo)\s+((?:[a-záéíóúñ]+\s+){1,3}[a-záéíóúñ]+)/i;
 const NOMBRE_ANTES_DE_DATO = /((?:[a-záéíóúñ]+\s+){1,3}[a-záéíóúñ]+)\s+(?:whatsapp|wpp|whats|número|numero|teléfono|telefono|celular)\b/i;
-const NO_ES_NOMBRE = /calle|avenida|\bav\b|talla|provincia|ciudad|canton|parroquia|sector|referencia|frente|agencia|servientrega|gintracom|laar|courier|envi|casa|colegio|quiero|verde|negro|militar|domicilio|retir|\bde\b|\bmi\b/i;
+const NO_ES_NOMBRE = /calle|avenida|\bav\b|talla|provincia|ciudad|canton|parroquia|sector|referencia|frente|agencia|servientrega|gintracom|laar|courier|envi|casa|colegio|quiero|verde|negro|militar|domicilio|retir|\bde\b|\bmi\b|hola|buen|noches|tardes|quisiera|tengo|camiseta|traje|kit|overs|promo|pedido|precio|cuanto|color|modelo/i;
+// Nombre al inicio de un mensaje con todos los datos seguidos: "Nombre Apellido <teléfono> <ciudad>..." (el nombre va antes del primer número)
+const NOMBRE_AL_INICIO = /^\s*((?:[a-záéíóúñ]+\s+){1,4}[a-záéíóúñ]+)\s+(?=\d)/i;
 function nombreEnTexto(texto) {
-  return [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO].some((re) => {
-    const m = texto.match(re);
+  // La cédula (la sigla "C I" y el número que va después) no es parte del nombre
+  const sinCedula = texto.replace(/\bc\.?\s?i\b\.?|c[eé]dula/gi, " ");
+  return [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO, NOMBRE_AL_INICIO].some((re) => {
+    const m = sinCedula.match(re);
     return Boolean(m) && !NO_ES_NOMBRE.test(m[1]);
   });
+}
+
+// Entrega en agencia: "retiro en agencia", "agencia", "terminal", o Servientrega/Gintracom/Laar "de/del/en <lugar>".
+// "a domicilio" anula la agencia, que es lo que el cliente dijo último
+function detectaRetiro(tn, actual) {
+  if (/domicilio/.test(tn)) return false;
+  if (/agencia|oficina|terminal|retir|(servientrega|gintracom|laar|courier)\s+(de|del|en|al)\s+[a-zñ]{3,}/.test(tn)) return true;
+  return actual;
 }
 
 function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
@@ -350,7 +364,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
     if (!/agencia|servientrega|gintracom|laar|courier|oficina/.test(t)) faltan.push("agencia");
   } else {
     if (!calles && !conUbicacion) faltan.push("calles");
-    if (!referencia && !conUbicacion) faltan.push("referencia");
+    if (!referencia && !calles && !conUbicacion) faltan.push("referencia");
   }
   if (!producto?.sin_talla && !talla && !conocidos.talla) faltan.push("talla");
   // El modelo (color) lo recoge el bot en la conversación (ver capturarModelo); aquí solo se revisa que ya esté
@@ -1499,6 +1513,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     s.estado = "formulario";
     s.textoFormulario += `\n${texto}`;
     capturarModelo(s, texto);
+    s.retiro = detectaRetiro(tn, s.retiro);
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
@@ -1516,8 +1531,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const eeuu = respuestaEEUU(texto, tn, producto);
     if (eeuu) return eeuu;
     // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
-    if (/domicilio/.test(tn)) s.retiro = false;
-    if (/(servientrega|gintracom|laar|courier|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
+    s.retiro = detectaRetiro(tn, s.retiro);
     const intent = intencion(tn, producto);
     const intents = intencionesDelMensaje(tn, producto);
     // Una pregunta con signo de interrogación no es un dato solo por ser larga
@@ -1599,7 +1613,16 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
 
   // Un saludo repetido en la misma conversación vuelve a mandar la bienvenida completa, con las fotos
   // Un saludo con una pregunta ("Buenas noches... tiene talla 13 EEUU y qué modelos tiene?") no reinicia la conversación: se contesta la pregunta
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn) && !/[?¿]/.test(texto) && !equivalenciaEEUU(texto, producto)) return respuestaSaludo(producto, s);
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn) && !/[?¿]/.test(texto) && !equivalenciaEEUU(texto, producto)) {
+    // Si el bot ya le habló, el saludo no vuelve a mandar la ficha del producto: se saluda y se sigue con la pregunta pendiente
+    if ((s.historial || []).some((h) => h.rol === "assistant")) {
+      const saludo = /^buenas (dias|tardes|noches)/.exec(tn)?.[0] ?? "hola";
+      const saludoTexto = saludo === "hola" ? "¡Hola! 😊" : `¡${saludo[0].toUpperCase()}${saludo.slice(1)}! 😊`;
+      const pendiente = cierreNuevo(s, producto);
+      return pendiente ? { texto: saludoTexto, cierre: pendiente } : { texto: `${saludoTexto} ¿En qué te ayudo?` };
+    }
+    return respuestaSaludo(producto, s);
+  }
 
   const intent = intencion(tn, producto);
   if (intent === "comprar") {
@@ -1612,8 +1635,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     s.intentos = 0;
     return respuestaFormulario(s, producto);
   }
-  if (/domicilio/.test(tn)) s.retiro = false;
-  if (/retir|agencia/.test(tn)) s.retiro = true;
+  s.retiro = detectaRetiro(tn, s.retiro);
   if (intent === "video") return conCierre(respuestaVideo(producto, s), s, producto);
   const eeuu = respuestaEEUU(texto, tn, producto);
   if (eeuu) return conCierre(eeuu, s, producto);
@@ -2350,6 +2372,13 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
       propia: Boolean(propia),
     });
   });
+  // "Negra y blanca talla L": la talla que sigue a una lista de colores vale para todos los de la lista
+  for (let i = piezas.length - 2; i >= 0; i--) {
+    if (!piezas[i].propia && piezas[i + 1].propia && /^[\s,y]*$/.test(tn.slice(colores[i].fin, colores[i + 1].pos))) {
+      piezas[i].tal = piezas[i + 1].tal;
+      piezas[i].propia = true;
+    }
+  }
   return { piezas, total: piezas.reduce((t, p) => t + p.n, 0) };
 }
 // Cómo se dice cada pieza: "2 negras", "1 terracota (vino)", "1 abano" si el cliente escribió mal "cafe"
@@ -2436,7 +2465,7 @@ function responderCamisetas(s, producto, texto) {
   if (talla) return aplicarTallaTodas(s, producto, talla);
   let pc = delMensaje ? piezasDeTextoCamisetas(texto, producto, s.tallaCamisetas || null) : null;
   // Un solo color sin talla ni cantidad ("quiero negro") todavía no es un pedido
-  if (pc && !cant && !conTalla && pc.total === 1) pc = null;
+  if (pc && !cant && !conTalla && pc.total === 1 && !s.piezasPendientesTexto) pc = null;
   if (!cant && !pc) return null;
   const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
   // Con 1 o 2 camisetas no hay venta: solo se muestran las promos
@@ -2455,8 +2484,8 @@ function responderCamisetas(s, producto, texto) {
       pc.piezas[0].n = cant;
       pc.total = cant;
     }
-    // Colores que llegan en otro mensaje se suman a los ya anotados, si este no trae talla ni cantidad
-    const previas = s.piezasPendientesTexto && !cant && !conTalla ? s.piezasPendientesTexto : [];
+    // Colores que llegan en otro mensaje se suman a los que ya estaban pendientes, si este no trae cantidad nueva
+    const previas = s.piezasPendientesTexto && !cant ? s.piezasPendientesTexto : [];
     return resolverPiezas(s, producto, [...previas, ...pc.piezas]);
   }
   const detalle = s.piezas ? ` (${s.piezas})` : "";
