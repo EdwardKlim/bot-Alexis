@@ -20,6 +20,9 @@
   ],
   "pedidos_sufijo": "AIRE01",
   "plataforma": "shopify",
+  "dropi": {
+    "product_id": 102616
+  },
   "seguimiento": "el aire acondicionado",
   "respuestas": {
     "saludo": "¡Hola! 😊 Te presento el aire acondicionado portátil AirFlow Mini 🌬️. Enfría de verdad y tiene modo frío y modo calor. Cuesta $54 con envío gratis y pagas al recibir.",
