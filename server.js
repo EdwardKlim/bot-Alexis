@@ -129,6 +129,8 @@ function sesionDe(cliente) {
 // Qué pregunta hace el cliente (texto ya normalizado: sin tildes y en minúsculas)
 const REGLAS_INTENCION = [
   ["video", /video/],
+  // "cómo es" (sin más texto) pide la descripción del producto
+  ["descripcion", /^¿?(como (es|son)|que es( esto)?|de que se trata)\??$/],
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
   ["precio", /precio|cuanto (cuesta|vale|es)|\bvalor\b|\bcosto\b/],
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
@@ -143,6 +145,8 @@ const REGLAS_INTENCION = [
   ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa/],
   ["colores", /color|verde|negro|militar/],
   ["medidas", /medida|centimetro|\bcm\b|largo|ancho/],
+  // "cuál es la diferencia entre M y L": va antes que "talla", para que las letras M y L no se tomen como talla
+  ["diferencia", /diferencia/],
   ["talla", /talla|\bxxxl\b|\bxxl\b|\bxl\b|\bl\b|\bm\b/],
 ];
 
@@ -154,6 +158,7 @@ function intencion(tn) {
 const RESPUESTAS_GENERALES = {
   pago: "Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊.",
   tallaje: "Déjame confirmarlo con el equipo para que la talla te quede bien 😊. Mientras tanto, ¿qué talla usas normalmente?",
+  diferencia: "Las medidas exactas por talla te las confirma el equipo 😊.",
 };
 function respuestaDe(producto, intent) {
   return producto?.respuestas?.[intent] ?? RESPUESTAS_GENERALES[intent];
@@ -161,8 +166,9 @@ function respuestaDe(producto, intent) {
 // Todas las intenciones del mensaje que tienen respuesta, en el orden de REGLAS_INTENCION
 function intencionesDelMensaje(tn, producto) {
   const lista = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && respuestaDe(producto, k)).map(([k]) => k);
-  // "Las tallas vienen grandes" es una pregunta de tallaje: no se suma la respuesta de talla
-  return lista.includes("tallaje") ? lista.filter((k) => k !== "talla") : lista;
+  // "Las tallas vienen grandes" (tallaje) y "la diferencia entre M y L" no suman la respuesta de talla: la letra no es un dato
+  const quitaTalla = lista.includes("tallaje") || lista.includes("diferencia");
+  return quitaTalla ? lista.filter((k) => k !== "talla") : lista;
 }
 // Tallas de EE. UU. (zapatos): cada talla de EE. UU. tiene su equivalente en Ecuador, en la tabla tallas_eeuu de la ficha
 function equivalenciaEEUU(texto, producto) {
@@ -203,7 +209,7 @@ function respuestaDeVarias(intents, producto, s) {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 
@@ -1227,7 +1233,7 @@ async function responder(cliente, texto, referral, fotoCitada) {
     const esPregunta = /[?¿]/.test(texto) && intent && PREGUNTAS_EN_FORMULARIO.includes(intent);
     const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || (texto.length > 60 && !esPregunta);
     // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
-    const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn);
+    const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn) || ["diferencia", "descripcion", "tallaje"].includes(intent);
     if (intent && intents[0] === intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
       // Si pregunta dos cosas ("el envío y el pago") se contestan las dos
       const respuesta = respuestaDeVarias(intents.filter((k) => PREGUNTAS_EN_FORMULARIO.includes(k)).slice(0, 3), producto, s);
@@ -1319,7 +1325,12 @@ async function responder(cliente, texto, referral, fotoCitada) {
     return { texto: `Tengo estos modelos: ${lista}. ¿Cuál te gusta? 😊` };
   }
   // Si ya le preguntamos la talla o la ciudad, no repetimos la pregunta completa: solo la que falta
-  if (ultimaPreguntaFue(s) && cierreFaltante(s, producto)) return { texto: "No te entendí bien 😊.", cierre: cierreFaltante(s, producto) };
+  if (ultimaPreguntaFue(s) && cierreFaltante(s, producto)) {
+    const cierre = cierreFaltante(s, producto);
+    // Una pregunta que no entendemos no se contesta con "no te entendí": se dice que el equipo lo confirma
+    if (/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que)\b/.test(tn)) return { texto: r.desconocida, cierre };
+    return { texto: "No te entendí bien 😊.", cierre };
+  }
   return conCierre(r.desconocida, s, producto);
 }
 
