@@ -2362,8 +2362,43 @@ function respuestaSaludo(producto, s) {
 // Pie de cada video: aclara que es una referencia de cómo llega el producto (kit y NB-530)
 const TEXTO_VIDEO_REFERENCIA = "Video de referencia: así te llega el producto";
 
+// Las fotos se suben una vez a WhatsApp y se mandan por su ID. Así no depende de que WhatsApp pueda descargar el enlace público.
+// El ID dura 30 días: se renueva a los 20 días. Si la subida falla, se manda el enlace como antes y queda el error en el log.
+const FOTO_MEDIA_DIAS = 20;
+const fotoMediaIds = new Map(); // archivo -> { id, subida }
+async function subirFoto(foto) {
+  const guardada = fotoMediaIds.get(foto.archivo);
+  if (guardada && Date.now() - guardada.subida < FOTO_MEDIA_DIAS * 24 * 60 * 60 * 1000) return guardada.id;
+  try {
+    const ruta = path.join(__dirname, "productos", "fotos", foto.archivo);
+    const mime = path.extname(foto.archivo).toLowerCase() === ".png" ? "image/png" : "image/jpeg";
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", mime);
+    form.append("file", new Blob([fs.readFileSync(ruta)], { type: mime }), foto.archivo);
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/media`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+      body: form,
+    });
+    if (!res.ok) {
+      console.error("Error al subir foto:", foto.archivo, res.status, await res.text());
+      return null;
+    }
+    const datos = await res.json().catch(() => null);
+    if (!datos?.id) return null;
+    fotoMediaIds.set(foto.archivo, { id: datos.id, subida: Date.now() });
+    return datos.id;
+  } catch (err) {
+    console.error("Error al subir foto:", foto.archivo, err.message);
+    return null;
+  }
+}
+
 async function enviarFoto(para, foto) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
+  const mediaId = await subirFoto(foto);
+  const imagen = mediaId ? { id: mediaId } : { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}` };
   const res = await fetch(url, {
     method: "POST",
     headers: {
@@ -2374,7 +2409,7 @@ async function enviarFoto(para, foto) {
       messaging_product: "whatsapp",
       to: para,
       type: "image",
-      image: { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}` },
+      image: imagen,
     }),
   });
   if (!res.ok) {
