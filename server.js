@@ -2028,6 +2028,8 @@ function responderCamisetas(s, producto, texto) {
   const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
   const cantidades = producto.promos.map((p) => p.cantidad);
   const listaPromos = `${cantidades.slice(0, -1).join(", ")} y ${cantidades[cantidades.length - 1]}`;
+  // Con 1 o 2 camisetas no hay venta: solo se muestran las promos
+  if (cant && cant < 3) return { texto: `Las promos son de ${listaPromos} camisetas 😊. ¿Cuál te sirve?` };
   if (cant && !tramo(cant)) return { texto: `Para ${cant} camisetas te confirmo el precio con el equipo 😊. Las promos son de ${listaPromos} camisetas.` };
   if (cant) {
     if (s.cantidad !== cant) s.piezas = null; // si cambia la cantidad, el detalle de colores y tallas se vuelve a pedir
