@@ -199,7 +199,7 @@ function resumenOferta(producto) {
   const precio = producto.precio_dos_pares
     ? `Cada par cuesta $${p}, o 2 pares por $${Number(producto.precio_dos_pares).toFixed(2)}.`
     : `Cuesta $${p}.`;
-  return `${que} ${precio} Envío gratis. Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊. Hacemos todos los envíos con Servientrega 🚚.`;
+  return `${que} ${precio} Envío gratis. Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊. Hacemos todos los envíos con Servientrega, Gintracom o Laar Courier 🚚.`;
 }
 // Todas las intenciones del mensaje que tienen respuesta, en el orden de REGLAS_INTENCION
 function intencionesDelMensaje(tn, producto) {
@@ -251,7 +251,7 @@ function respuestaDeVarias(intents, producto, s) {
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
 const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
-const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
+const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 
 // Dentro del formulario, cada dos preguntas el bot vuelve a pedir los datos para cerrar la venta
 const PREGUNTAS_PARA_CIERRE = 2;
@@ -282,7 +282,7 @@ const PROVINCIAS =
 // Nombre dentro de un mensaje largo: "mi nombre es William Iván Palma" o "Miguel Zambrano Vera WhatsApp 0985..."
 const NOMBRE_CON_PALABRA = /(?:nombre(?:\s+completo)?(?:\s+es)?\s*:?|me llamo)\s+((?:[a-záéíóúñ]+\s+){1,3}[a-záéíóúñ]+)/i;
 const NOMBRE_ANTES_DE_DATO = /((?:[a-záéíóúñ]+\s+){1,3}[a-záéíóúñ]+)\s+(?:whatsapp|wpp|whats|número|numero|teléfono|telefono|celular)\b/i;
-const NO_ES_NOMBRE = /calle|avenida|\bav\b|talla|provincia|ciudad|canton|parroquia|sector|referencia|frente|agencia|servientrega|gintracom|envi|casa|colegio|quiero|verde|negro|militar|domicilio|retir|\bde\b|\bmi\b/i;
+const NO_ES_NOMBRE = /calle|avenida|\bav\b|talla|provincia|ciudad|canton|parroquia|sector|referencia|frente|agencia|servientrega|gintracom|laar|courier|envi|casa|colegio|quiero|verde|negro|militar|domicilio|retir|\bde\b|\bmi\b/i;
 function nombreEnTexto(texto) {
   return [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO].some((re) => {
     const m = texto.match(re);
@@ -336,11 +336,11 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const faltan = [];
   if (!nombre) faltan.push("nombre");
   if (!telefono) faltan.push("telefono");
-  const agenciaConCiudad = /(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}/.test(t);
+  const agenciaConCiudad = /(servientrega|gintracom|laar|courier|agencia)\s+(de|en)\s+[a-zñ]{3,}/.test(t);
   if (!ciudad && !conocidos.ciudad && !agenciaConCiudad) faltan.push("ciudad");
   if (!provincia && !(esRetiro && agenciaConCiudad)) faltan.push("provincia");
   if (esRetiro) {
-    if (!/agencia|servientrega|gintracom|oficina/.test(t)) faltan.push("agencia");
+    if (!/agencia|servientrega|gintracom|laar|courier|oficina/.test(t)) faltan.push("agencia");
   } else {
     if (!calles && !conUbicacion) faltan.push("calles");
     if (!referencia && !conUbicacion) faltan.push("referencia");
@@ -427,7 +427,7 @@ function registrarPedido(s, cliente, producto) {
 }
 
 // Aviso que recibe todo cliente al registrar su pedido (todos los productos): la entrega puede ser por una agencia
-const AVISO_COBERTURA = "Te aviso desde ahora: si tu zona no tiene cobertura directa, es probable que tu pedido llegue por una agencia de entrega (como Servientrega o Gintracom), por ser una zona de riesgo o por las lluvias 😊.";
+const AVISO_COBERTURA = "Te aviso desde ahora: si tu zona no tiene cobertura directa, es probable que tu pedido llegue por una agencia de entrega (como Servientrega, Gintracom o Laar Courier), por ser una zona de riesgo o por las lluvias 😊.";
 // Con todos los datos el pedido se registra y el resumen se manda para revisión: no hace falta el OK
 function cerrarDatos(s, producto, cliente, acuse = null) {
   registrarPedido(s, cliente, producto);
@@ -683,7 +683,7 @@ function pedirFormulario(s, r) {
 
 // Lo que el cliente necesita saber al dar su ciudad (todos los productos): hay cobertura, por qué transportadoras llega y cómo paga
 const textoCobertura = (ciudad) =>
-  `Para ${ciudad} sí tenemos cobertura con entrega por Gintracom y La Courier 🚚. El envío es gratis y pagas al recibir el producto en tus manos.`;
+  `Para ${ciudad} sí tenemos cobertura con entrega por Servientrega, Gintracom o Laar Courier 🚚. El envío es gratis y pagas al recibir el producto en tus manos.`;
 
 // Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
 function responderCierre({ talla, ciudad, modelo }, s, producto) {
@@ -740,7 +740,7 @@ const esDatoSuelto = (texto) => {
   return (
     /\d{7,}/.test(texto) ||
     /:|\n/.test(texto) ||
-    /\b(calle|avenida|av|frente|esquina|casa|referencia|servientrega|gintracom|agencia)\b/i.test(texto) ||
+    /\b(calle|avenida|av|frente|esquina|casa|referencia|servientrega|gintracom|laar|courier|agencia)\b/i.test(texto) ||
     /\b[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+\s+[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+/.test(texto)
   );
 };
@@ -1425,7 +1425,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (eeuu) return eeuu;
     // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
     if (/domicilio/.test(tn)) s.retiro = false;
-    if (/(servientrega|gintracom|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
+    if (/(servientrega|gintracom|laar|courier|agencia)\s+(de|en)\s+[a-zñ]{3,}|retir|agencia/.test(tn)) s.retiro = true;
     const intent = intencion(tn, producto);
     const intents = intencionesDelMensaje(tn, producto);
     // Una pregunta con signo de interrogación no es un dato solo por ser larga
