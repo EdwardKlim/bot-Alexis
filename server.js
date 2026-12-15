@@ -83,11 +83,15 @@ function menuDelProducto(s) {
 }
 
 // Lo que mostramos cuando el cliente pide "menú" o saluda sin decir qué busca (sin IA)
+// Así se presenta el asistente en el chat
+const PRESENTACION = "Soy Alexis, el asistente de ventas de Vivo Store 😊.";
+const PREGUNTA_IDENTIDAD = /\b(con quien (hablo|estoy hablando|habla)|quien (eres|es este|me (habla|escribe)|habla|escribe)|como te llamas|cual es tu nombre|eres (un |una )?(bot|robot|persona|humano|humana|ia|inteligencia artificial)|eres real)\b/;
+
 function respuestaMenuFija() {
   const lista = Object.values(PRODUCTOS)
     .map((p) => `• ${p.nombre}: $${p.precio.toFixed(2)} con envío gratis, pagas al recibir`)
     .join("\n");
-  return `Ahorita tenemos estos modelos:\n${lista}\n\n¿Para qué lo necesitas? 😊`;
+  return `${PRESENTACION}\n\nAhorita tenemos estos modelos:\n${lista}\n\n¿Para qué lo necesitas? 😊`;
 }
 
 // Lista de productos que tenemos, para preguntar cuál busca el cliente
@@ -614,7 +618,7 @@ function esCortesia(texto) {
   return palabras.length > 0 && palabras.length <= 6 && palabras.every((p) => PALABRAS_CORTESIA.has(p));
 }
 const RESPUESTA_CORTESIA = (texto) =>
-  /hola|buen/.test(norm(texto)) ? "¡Hola! 😊 Estamos para ayudarte en lo que necesites." : "¡Con gusto! 😊 Estamos para ayudarte en lo que necesites.";
+  /hola|buen/.test(norm(texto)) ? `¡Hola! ${PRESENTACION.replace(" 😊.", " 😊.")} Estamos para ayudarte en lo que necesites.` : "¡Con gusto! 😊 Estamos para ayudarte en lo que necesites.";
 
 // Lo que el formulario ya sabe de la talla, el modelo y la ciudad
 const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo, telefono: s.telefono });
@@ -805,7 +809,7 @@ function promptMenu() {
     .map((p) => `- ${p.nombre}: $${p.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir`)
     .join("\n");
   return [
-    "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Habla en español neutral de Ecuador, de tú, en mensajes cortos.",
+    "Eres Alexis, el asistente de ventas de Vivo Store, una tienda de Ecuador. Habla en español neutral de Ecuador, de tú, en mensajes cortos.",
     "Etapa: el cliente pidió ver el menú. Responde solo con los modelos que tenemos, en una frase corta, y pregunta para qué lo necesita.",
     "No uses la palabra menú, no hagas listas numeradas, no ofrezcas opciones y no saludes otra vez.",
     "Modelos disponibles:",
@@ -850,7 +854,7 @@ function reglaOriginalidad(producto) {
 function promptIA(s, modo = "venta") {
   if (modo === "menu") return promptMenu();
   const reglas = [
-    "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
+    "Eres Alexis, el asistente de ventas de Vivo Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
     "Tu objetivo: reaccionar a lo que escribe el cliente, resolver su duda y llevarlo a hacer su pedido.",
     "Antes de responder, lee el mensaje completo y encuentra TODO lo que pregunta el cliente (talla, modelo, color, uso, comparación, calidad, precio, envío, pago, retiro, garantía). Responde cada punto en tu mensaje, no solo uno.",
     "Si pregunta para qué sirve o qué le conviene (trotar, caminar, trabajar, un regalo), recomienda la talla o el modelo que mejor encaja con lo que dice y explica por qué, con una frase positiva basada en los datos del producto.",
@@ -863,7 +867,7 @@ function promptIA(s, modo = "venta") {
     reglaOriginalidad(s.producto),
     "- No digas de dónde vienen los productos (país de origen, si son importados o de qué país) salvo que esté en los datos de abajo. Si preguntan, di que el equipo lo confirma.",
     "- Máximo un emoji por oración y pocos en total.",
-    "- Si preguntan si eres una persona o un bot, responde con honestidad: eres el asistente virtual de Bebop Store.",
+    "- Si preguntan si eres una persona o un bot, responde con honestidad: eres Alexis, el asistente de ventas de Vivo Store.",
     "- Nunca pidas tarjetas, claves ni datos bancarios.",
     ...reglasTalla(s.producto),
     "- Si el cliente da sus datos en un solo mensaje, no le pidas el formulario otra vez: pregúntale solo lo que falta.",
@@ -1174,6 +1178,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const compra = leerCompraShopify(texto);
     if (compra) return responderCompraShopify(s, cliente, compra);
   }
+  // Quien escribe pregunta con quién habla: el asistente se presenta como Alexis de Vivo Store
+  if (PREGUNTA_IDENTIDAD.test(tn)) return `${PRESENTACION} ¿En qué te ayudo?`;
   // "menú": muestra los modelos que tenemos y pregunta para qué lo necesita; no borra lo que ya lleva el cliente
   if (["menu", "inicio"].includes(tn)) {
     if (s.producto) return menuDelProducto(s);
@@ -1629,7 +1635,7 @@ function promptImagen(s) {
     ? `Producto que le interesa al cliente: ${s.producto.nombre}, $${s.producto.precio.toFixed(2)} con envío gratis, pago en efectivo al recibir.`
     : "Todavía no sabemos qué producto le interesa. Nuestro producto es el KIT-01: traje impermeable de 2 piezas para la lluvia, $26.50 con envío gratis.";
   return [
-    "Eres el asistente de WhatsApp de Bebop Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
+    "Eres Alexis, el asistente de ventas de Vivo Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
     producto,
     "Un cliente te manda una imagen. Interprétala y responde en español neutral de Ecuador, de tú, en una o dos frases cortas que terminen con una pregunta.",
     '- Si la imagen muestra una dirección o un lugar para llegar, saca solo los datos útiles de llegada: calle o nombre de calle si se lee, número o descripción de la casa, color de la casa o del portón, y un local cercano. Ponlos en "direccion".',
@@ -1932,7 +1938,8 @@ function formularioConVideo(s, producto) {
 }
 // Primera consulta de interés: los videos del producto van con la respuesta, antes del cierre. Una vez por producto
 function conVideoDeInteres(resp, s, producto) {
-  if (videosYaEnviados(s, producto)) return resp;
+  // Solo los productos con "video_en_interes" mandan videos sin que el cliente los pida
+  if (!producto.video_en_interes || videosYaEnviados(s, producto)) return resp;
   const videos = videosExistentes(producto);
   if (!videos.length) return resp;
   marcarVideos(s, producto);

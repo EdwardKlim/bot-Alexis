@@ -1,5 +1,6 @@
 {
   "codigo": "NB-530",
+  "video_en_interes": false,
   "originalidad": "Son originales. El proveedor confirmó su autenticidad por escrito.",
   "nombre": "Zapatillas New Balance 530",
   "resumen": "Son las zapatillas New Balance 530, unisex para hombre y mujer 😊.",
@@ -34,7 +35,7 @@
   ],
   "anuncios": ["52628217124142", "52628217123342", "52628217124542", "52628217123942", "52628217125142", "52628217123742", "52628217124742", "52628217124942", "52628217125342"],
   "consulta_antes_de_fotos": true,
-  "video_al_cierre": true,
+  "video_al_cierre": false,
   "pedidos_sufijo": "NB530",
   "plataforma": "rocket",
   "rocket": {
