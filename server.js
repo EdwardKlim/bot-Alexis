@@ -2891,15 +2891,23 @@ function encolarDatosFormulario(cliente, texto, fotoCitada) {
 
 // Envía el pedido confirmado al script de Google, que lo escribe en la hoja de pedidos.
 // Cada producto con "pedidos_sufijo" tiene su propia hoja: PEDIDOS_WEBHOOK_URL_<sufijo> y PEDIDOS_TOKEN_<sufijo>.
-// Si esa variable no existe, el pedido no va a la hoja del kit: queda en los logs (PEDIDO y PEDIDO_SIN_HOJA)
-async function guardarPedido(pedido, producto = null) {
-  const sufijo = producto?.pedidos_sufijo;
-  const url = sufijo ? process.env[`PEDIDOS_WEBHOOK_URL_${sufijo}`] : PEDIDOS_WEBHOOK_URL;
-  const token = sufijo ? process.env[`PEDIDOS_TOKEN_${sufijo}`] : PEDIDOS_TOKEN;
-  if (!url) {
-    if (sufijo) console.error("PEDIDO_SIN_HOJA", sufijo, JSON.stringify(pedido));
-    return;
-  }
+// Si esa variable no existe, el pedido no va a la hoja: queda en los logs (PEDIDO_SIN_HOJA).
+// Si la hoja no responde "ok", el pedido se guarda en pedidos_pendientes.json y se reintenta cada 5 minutos.
+// Así un fallo de Google no deja el pedido perdido: el bot ya lo dio por tomado y no vuelve a pedir datos.
+const ARCHIVO_PEDIDOS_PENDIENTES = path.join(DATOS_DIR, "pedidos_pendientes.json");
+const REINTENTO_PEDIDO_MS = Number(process.env.PEDIDO_REINTENTO_MS) || 5 * 60 * 1000;
+const REINTENTOS_PEDIDO_MAX = Number(process.env.PEDIDO_REINTENTOS_MAX) || 24;
+let pedidosPendientes = [];
+
+function hojaDe(sufijo) {
+  return sufijo
+    ? { url: process.env[`PEDIDOS_WEBHOOK_URL_${sufijo}`], token: process.env[`PEDIDOS_TOKEN_${sufijo}`] }
+    : { url: PEDIDOS_WEBHOOK_URL, token: PEDIDOS_TOKEN };
+}
+
+// true solo si la hoja respondió "ok"
+async function escribirEnHoja(pedido, sufijo) {
+  const { url, token } = hojaDe(sufijo);
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -2907,11 +2915,65 @@ async function guardarPedido(pedido, producto = null) {
       body: JSON.stringify({ token, ...pedido }),
     });
     const texto = await res.text();
-    if (!res.ok || texto.trim() !== "ok") {
-      console.error("PEDIDO_NO_GUARDADO", res.status, texto, JSON.stringify(pedido));
-    }
+    if (res.ok && texto.trim() === "ok") return true;
+    console.error("PEDIDO_NO_GUARDADO", res.status, texto.slice(0, 300), JSON.stringify(pedido));
+    return false;
   } catch (err) {
     console.error("PEDIDO_NO_GUARDADO", err.message, JSON.stringify(pedido));
+    return false;
+  }
+}
+
+async function guardarPedido(pedido, producto = null) {
+  const sufijo = producto?.pedidos_sufijo || null;
+  if (!hojaDe(sufijo).url) {
+    if (sufijo) console.error("PEDIDO_SIN_HOJA", sufijo, JSON.stringify(pedido));
+    return;
+  }
+  if (await escribirEnHoja(pedido, sufijo)) return;
+  pedidosPendientes.push({ pedido, sufijo, intentos: 1, proximo: Date.now() + REINTENTO_PEDIDO_MS });
+  guardarPedidosPendientes();
+  console.error("PEDIDO_PENDIENTE", JSON.stringify(pedido));
+}
+
+function cargarPedidosPendientes() {
+  try {
+    pedidosPendientes = JSON.parse(fs.readFileSync(ARCHIVO_PEDIDOS_PENDIENTES, "utf8"));
+    console.log("PEDIDOS_PENDIENTES_CARGADOS", pedidosPendientes.length);
+  } catch (err) {
+    if (err.code !== "ENOENT") console.error("No se pudieron leer los pedidos pendientes:", err.message);
+  }
+}
+
+function guardarPedidosPendientes() {
+  try {
+    fs.mkdirSync(DATOS_DIR, { recursive: true });
+    const temporal = `${ARCHIVO_PEDIDOS_PENDIENTES}.tmp`;
+    fs.writeFileSync(temporal, JSON.stringify(pedidosPendientes));
+    fs.renameSync(temporal, ARCHIVO_PEDIDOS_PENDIENTES);
+  } catch (err) {
+    console.error("No se pudieron guardar los pedidos pendientes:", err.message);
+  }
+}
+
+// Reintenta los pedidos que la hoja no recibió. Después de REINTENTOS_PEDIDO_MAX intentos se registra como PEDIDO_PERDIDO
+async function reintentarPedidosPendientes() {
+  if (!pedidosPendientes.length) return;
+  for (const p of [...pedidosPendientes]) {
+    if (p.proximo > Date.now()) continue;
+    if (await escribirEnHoja(p.pedido, p.sufijo)) {
+      pedidosPendientes = pedidosPendientes.filter((x) => x !== p);
+      console.log("PEDIDO_REENVIADO", JSON.stringify(p.pedido));
+    } else {
+      p.intentos++;
+      if (p.intentos >= REINTENTOS_PEDIDO_MAX) {
+        pedidosPendientes = pedidosPendientes.filter((x) => x !== p);
+        console.error("PEDIDO_PERDIDO", JSON.stringify(p.pedido));
+      } else {
+        p.proximo = Date.now() + REINTENTO_PEDIDO_MS;
+      }
+    }
+    guardarPedidosPendientes();
   }
 }
 
@@ -3661,7 +3723,9 @@ async function recordatoriosFormulario(ahora = Date.now()) {
 }
 
 cargarSesiones();
+cargarPedidosPendientes();
 setInterval(() => {
+  reintentarPedidosPendientes().catch((err) => console.error("Error al reintentar pedidos:", err));
   recordatoriosFormulario().catch((err) => console.error("Error en recordatorios:", err));
   ejecutarSeguimientos().catch((err) => console.error("Error en seguimientos:", err));
 }, Number(process.env.SEGUIMIENTO_INTERVALO_MS) || 60 * 1000);
