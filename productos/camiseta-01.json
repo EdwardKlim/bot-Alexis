@@ -1,7 +1,7 @@
 {
   "codigo": "CAMI-01",
   "nombre": "Camiseta waffle slim fit",
-  "resumen": "Camiseta waffle slim fit de 80% algodón y 20% poliéster. Promos de 3, 5, 7 y 8 camisetas; en cada pedido puedes elegir colores y tallas distintas.",
+  "resumen": "Camiseta waffle slim fit de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 7 y 8 camisetas solo se dicen si el cliente las pregunta: 7 por $74.99 y 8 por $84.99.",
   "precio": 34.99,
   "promos": [
     {
@@ -57,6 +57,8 @@
   "palabras": [
     "camiseta",
     "camisetas",
+    "camisa",
+    "camisas",
     "waffle",
     "slim fit",
     "overseas",
@@ -69,11 +71,11 @@
     "oversight"
   ],
   "respuestas": {
-    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle slim fit, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99, 5 por $49.90, 7 por $74.99 y 8 por $84.99. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, habano, caqui, terracota, verde pino y azul marino.",
-    "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3, 5, 7 y 8 😊",
+    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle slim fit, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, habano, caqui, terracota, verde pino y azul marino.",
+    "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3 y 5 😊",
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
-    "precio": "Las promos son: 3 camisetas por $34.99, 5 por $49.90, 7 por $74.99 y 8 por $84.99. El envío es gratis y pagas al recibir 💵.",
+    "precio": "Las promos son: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵.",
     "envio": "El envío es gratis y demora 3 a 4 días 🚚. Pagas al recibir, y puedes revisar el paquete antes de pagar 😊.",
     "tiempo_entrega": "Demora 3 a 4 días 🚚.",
     "retiro": "Sí, puedes retirarlo en agencia 😊.",

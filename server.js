@@ -55,12 +55,12 @@ const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|d
 const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530", "AIRE-01": "el aire acondicionado portátil", "FORRO-01": "el forro cobertor para carro", "CAMI-01": "las camisetas waffle" };
 // Precio que se muestra. Un producto por tramos (camisetas) muestra desde cuánto y qué promos hay
 const precioTexto = (p) =>
-  p.promos ? `desde $${Math.min(...p.promos.map((x) => x.precio)).toFixed(2)} (promos de ${p.promos.map((x) => x.cantidad).join(", ")} piezas)` : `$${p.precio.toFixed(2)}`;
+  p.promos ? `desde $${Math.min(...p.promos.map((x) => x.precio)).toFixed(2)} (promos de ${p.promos.slice(0, 2).map((x) => x.cantidad).join(", ")} piezas)` : `$${p.precio.toFixed(2)}`;
 const MENCIONES_PRODUCTO = {
   "KIT-01": /traje|impermeable|chompa|pantalon|franja|\bkit\b|lluvia/,
   "NB-530": /zapatill|new balance|nb[- ]?530|tenis|zapatos?\b/,
   "AIRE-01": /aire acondicionado|airflow|aire portatil|refresca tus espacios/,
-  "CAMI-01": /camiseta|waffle|slim fit/,
+  "CAMI-01": /camisas?|camiseta|waffle|slim fit/,
   "FORRO-01": /forro|cobertor|felpa|\bsuv\b/,
 };
 // Qué productos nombra un texto (el del cliente o el de la IA)
@@ -1758,7 +1758,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     }
   }
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
-  if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || (!cantidadCamisetas(tn) && DISPONIBILIDAD_CAMISETAS.test(tn)))) {
+  // Con cantidad y una pregunta de precio o promo ("la de 8 cuanto es?"), la contesta con esa promo
+  const preguntaCamisetaConCantidad = (tn) => (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|cuanto (cuesta|vale|es|sale|salen|cobran)/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn));
+  if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || preguntaCamisetaConCantidad(tn))) {
     const rc = responderCamisetas(s, producto, texto);
     if (rc) return rc;
   }
@@ -2276,7 +2278,8 @@ async function responderUbicacion(cliente, ubicacion) {
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
 const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "habano", "caqui", "terracota", "verde pino", "azul marino"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
-const listaPromosCamisetas = (producto) => enumerar(producto.promos.map((p) => String(p.cantidad)));
+// Solo se ofrecen las dos primeras promos (3 y 5). Las de 7 y 8 se contestan únicamente si el cliente las pide
+const listaPromosCamisetas = (producto) => enumerar(producto.promos.slice(0, 2).map((p) => String(p.cantidad)));
 // Mensaje cuando la cantidad no es una promo; null si sí lo es
 function mensajeSinTramo(producto, n) {
   if (producto.promos.find((p) => p.cantidad === n)) return null;
@@ -2763,12 +2766,13 @@ function modelosCandidatos(texto, producto) {
 const NUMEROS_PALABRA = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
 const escaparRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Palabras que no son colores: no se corrigen aunque se parezcan a uno
-const PALABRAS_SIN_COLOR = new Set(["camisetas", "camiseta", "quiero", "quieren", "tallas", "talla", "todas", "todos", "pedido", "colores", "color", "gracias", "hola", "buenas", "tienen", "quedan", "para", "favor", "pero", "tambien", "dame", "envio", "precio", "cuesta", "pago", "entrega"]);
+const PALABRAS_SIN_COLOR = new Set(["camisetas", "camiseta", "quiero", "quieren", "tallas", "talla", "todas", "todos", "pedido", "colores", "color", "gracias", "hola", "buenas", "tienen", "quedan", "para", "favor", "pero", "tambien", "dame", "envio", "precio", "cuesta", "pago", "entrega", "promo", "promos"]);
 // Palabras que preguntan si hay un color ("¿tienen en vino?")
 const DISPONIBILIDAD_CAMISETAS = /\b(tienen|tiene|tienes|hay|existe|existen|disponible|disponibles|queda|quedan|venden|manejan)\b/;
 // Cuántas camisetas pide el cliente ("5 camisetas")
 function cantidadCamisetas(tn) {
-  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/);
+  // "la de 8" y "promo de 8" también cuentan: el cliente pregunta por esa promo
+  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/) || tn.match(/\b(?:promo|promos|la)\s+de\s+(\d{1,2})\b/);
   return m ? Number(m[1]) : null;
 }
 // Una talla sola ("xxl", "talla L", "todas en XL"): vale para todas las piezas. Null si el mensaje trae otra cosa
