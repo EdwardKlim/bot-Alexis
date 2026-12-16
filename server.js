@@ -147,6 +147,7 @@ function sesionDe(cliente) {
       humanoHasta: null, // hasta cuándo una persona de la tienda atiende: el bot no manda recordatorios ni seguimientos
       proveedor: false, // chat de un proveedor (la tienda le pidió fotos y videos): el bot no contesta
       postventa: false, // cliente que ya compró y pregunta por su pedido: el equipo lo atiende, el bot no contesta
+      asesoria: null, // "preguntada": el bot ya preguntó para qué lo necesita; "lista": ya lo asesoró y puede pedir los datos
     });
   }
   return sesiones.get(cliente);
@@ -174,7 +175,7 @@ const REGLAS_INTENCION = [
   ["dimension", /dimension|tamano|tamanio|cuanto mide/],
   ["tallaje", /\b(talla|tallas|zapatos?|calzado|numero)\b.*\b(grand|chic|peque|comun|normal|ajust)|\b(vienen|quedan?|ajustan?)\b.*\b(grand|chic|peque)/],
   ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa/],
-  ["colores", /color|verde|negro|militar/],
+  ["colores", /color|modelo|verde|negro|militar/],
   ["medidas", /medida|centimetro|\bcm\b|largo|ancho/],
   // "cuál es la diferencia entre M y L": va antes que "talla", para que las letras M y L no se tomen como talla
   ["diferencia", /diferencia/],
@@ -315,7 +316,7 @@ function nombreEnTexto(texto) {
 // "a domicilio" anula la agencia, que es lo que el cliente dijo último
 function detectaRetiro(tn, actual) {
   if (/domicilio|a mi casa|mi direccion/.test(tn)) return false;
-  if (/agencia|oficina|terminal|sucursal|retir|(servientrega|gintracom|laar|courier|correos|cooperativa)\s+(de|del|en|al|a la|en el)\s+[a-zñ]{3,}/.test(tn)) return true;
+  if (/agencia|terminal|sucursal|retir|oficina\s+(de\s+)?(servientrega|gintracom|laar|correos|cooperativa)|(servientrega|gintracom|laar|courier|correos|cooperativa)\s+(de|del|en|al|a la|en el)\s+[a-zñ]{3,}/.test(tn)) return true;
   return actual;
 }
 
@@ -682,13 +683,25 @@ async function clasificarCiudad(texto) {
   }
 }
 
-const AFIRMA = /^(si|claro|dale|ok|listo|quiero|si quiero|me lo llevo|comprar)$/;
+// "sí" del cliente: se revisa sin signos, así "Sí, me gusta" cuenta igual que "sí"
+const AFIRMA = /^(si|claro|dale|ok|okey|listo|perfecto|quiero|si quiero|me gusta|si me gusta|me encanta|de una|me lo llevo|comprar)$/;
+const esAfirmacion = (tn) => AFIRMA.test(tn.replace(/[.,!¡¿?;:]+/g, " ").replace(/\s+/g, " ").trim());
 
 // Palabras que pueden acompañar a la talla o a la ciudad ("talla XL para Quito")
-const RELLENO_CIERRE = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|ciudad|provincia|quiero|necesito|necesita|necesitas|tengo|lo|enviar|mandar|envio|envien|llegue|lleguen|entregar|vivo|por|favor|porfa|porfavor|gracias)$/;
+const RELLENO_CIERRE = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|ciudad|provincia|quiero|necesito|necesita|necesitas|tengo|lo|enviar|mandar|envio|envien|llegue|lleguen|entregar|vivo|por|favor|porfa|porfavor|gracias|si|gusta|gustan|gustaria|envia|enviame|enviamelo|enviamela|mandame|las|los|este|esta|ese|esa|prefiero|dame|al|del|quisiera)$/;
 
 // En los zapatos también se aceptan estas palabras junto a la talla y el modelo: "quiero los zapatos 40 modelo blanco con azul"
-const RELLENO_CIERRE_NB = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|un|una|uno|par|pares|modelo|color|quiero|necesito|tengo|zapatos|zapatillas|zapato|tenis|new|balance|nb|530|lo|enviar|envio|vivo|por|favor|porfa|porfavor|gracias|ciudad|provincia)$/;
+const RELLENO_CIERRE_NB = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|un|una|uno|par|pares|modelo|color|quiero|necesito|tengo|zapatos|zapatillas|zapato|tenis|new|balance|nb|530|lo|enviar|envio|vivo|por|favor|porfa|porfavor|gracias|ciudad|provincia|si|gusta|gustan|gustaria|envia|enviame|enviamelo|enviamela|mandame|las|los|este|esta|ese|esa|prefiero|dame|al|del|quisiera)$/;
+
+// Colores como los escribe la gente: en femenino o plural ("blancas", "negros") y unidos con "y", "e", "/" o "-".
+// Se llevan a la forma de la ficha ("blanco con negro"), así el modelo se reconoce igual
+const GENERO_COLOR = { blancas: "blanco", blancos: "blanco", blanca: "blanco", negras: "negro", negros: "negro", negra: "negro", rojas: "rojo", rojos: "rojo", roja: "rojo", azules: "azul", grises: "gris", verdes: "verde", plateadas: "plateado", plateados: "plateado", plateada: "plateado" };
+const COLOR_BASE = "blanco|negro|rojo|azul|gris|verde|plata|plateado";
+function normalizarColores(t) {
+  return t
+    .replace(/\b(blancas?|blancos|negras?|negros|rojas?|rojos|azules|grises|verdes|plateadas?|plateados)\b/g, (w) => GENERO_COLOR[w] || w)
+    .replace(new RegExp(`(?<![a-z])(${COLOR_BASE})\\s*(?:\\s(?:y|e)\\s|\\/|\\+|-)\\s*(?=(?:${COLOR_BASE})(?![a-z]))`, "g"), "$1 con ");
+}
 
 // Modelo (color) de un producto dicho en un texto ya normalizado. Los nombres más largos se buscan primero,
 // así "blanco con azul" no deja que "azul" cuente aparte. Estricto: solo nombres de varias palabras, porque en la
@@ -698,7 +711,7 @@ function quitarModelo(texto, producto, estricto) {
     .flatMap((m) => m.alias.map((a) => ({ a, nombre: m.nombre })))
     .filter(({ a }) => !estricto || a.includes(" "))
     .sort((x, y) => y.a.length - x.a.length);
-  let resto = texto;
+  let resto = normalizarColores(texto);
   const encontrados = new Set();
   for (const { a, nombre } of nombres) {
     const patron = `(?<![a-z])${escaparRegex(a)}(?![a-z])`;
@@ -807,6 +820,26 @@ function cierreNuevo(s, producto) {
   return ultimo.includes(c) ? undefined : c;
 }
 
+// Lo que hace falta para registrar el pedido: talla, ciudad, y el modelo y las piezas si el producto los tiene
+const datosCompletos = (s, producto) => Boolean(s.talla && s.ciudad && (!producto.modelos || s.modelo) && (!producto.piezas || s.piezas));
+// Antes del formulario, el bot pregunta para qué lo necesita y lo asesora (ver etapaIA)
+const PREGUNTA_USO = "¿Para qué lo necesitas? Así te digo cuál te conviene más 😊";
+// Cuando el cliente quiere comprar ("sí", "quiero", "me gusta"...): primero se piden lo que falte (talla, modelo o ciudad),
+// después se asesora, y solo al final se pasa al formulario de datos
+function avanzarVenta(s, producto) {
+  if (!datosCompletos(s, producto)) {
+    const falta = cierreFaltante(s, producto) || "¿Qué talla necesitas y a qué ciudad te lo enviamos? 😊";
+    return { texto: "Perfecto 😊.", cierre: falta };
+  }
+  if (!s.asesoria) {
+    s.asesoria = "preguntada";
+    return { texto: "Perfecto 😊.", cierre: PREGUNTA_USO };
+  }
+  s.estado = "formulario";
+  s.intentos = 0;
+  return respuestaFormulario(s, producto);
+}
+
 function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const r = producto.respuestas;
   if (talla) s.talla = String(talla).toUpperCase();
@@ -817,7 +850,16 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const cobertura = ciudad ? textoCobertura(s.ciudad) : null;
   const apertura = `Perfecto${partes ? `, ${partes}` : ""} 😊.`;
 
-  if (s.talla && s.ciudad && (!producto.modelos || s.modelo) && (!producto.piezas || s.piezas)) {
+  if (datosCompletos(s, producto)) {
+    // Asesoría: se confirma la cobertura y el envío gratis, y se pregunta para qué lo necesita antes de pedir los datos
+    if (!s.asesoria) {
+      s.asesoria = "preguntada";
+      const tiempo = cobertura && producto.respuestas?.tiempo_entrega ? producto.respuestas.tiempo_entrega : null;
+      const confirma = cobertura
+        ? [`${apertura} ${cobertura[0]}`, [cobertura[1], tiempo].filter(Boolean).join(" ")]
+        : [partes ? `Perfecto, ${partes} para ${s.ciudad} 😊` : `Perfecto, te lo enviamos a ${s.ciudad} 😊`];
+      return { texto: confirma, cierre: PREGUNTA_USO };
+    }
     s.estado = "formulario";
     s.intentos = 0;
     const f = formularioConVideo(s, producto);
@@ -858,6 +900,8 @@ const esPositivo = (emoji) => POSITIVOS.some((e) => String(emoji || "").trim().s
 // Un mensaje que trae datos del pedido (nombre, WhatsApp, dirección) y no es una pregunta
 const esDatoSuelto = (texto) => {
   if (/[?¿]/.test(texto)) return false;
+  // "para trabajar en la calle" dice dónde se usa el producto: no es una dirección
+  if (/\b(en|por|de) la calle\b/i.test(texto) && !/\d/.test(texto)) return false;
   return (
     /\d{7,}/.test(texto) ||
     /:|\n/.test(texto) ||
@@ -930,6 +974,9 @@ function etapaIA(s) {
   }
   if (s.estado === "pedido_recibido") {
     return "Etapa: el pedido ya quedó registrado. No pidas talla ni datos. Responde lo que pregunte y dile que le escribirán para coordinar el despacho. No le ofrezcas otros productos ni le preguntes cuál quiere.";
+  }
+  if (s.asesoria === "preguntada") {
+    return "Etapa: asesoría. El cliente ya dio talla, ciudad y modelo (si aplica), y le preguntaste para qué lo necesita. Si ya dijo para qué lo usa, recomiéndale en una frase la talla o el modelo que mejor le conviene para ese uso, usando solo los datos de arriba, y termina preguntándole si le dejas el pedido listo. Si todavía no dijo para qué, pregúntaselo otra vez en una frase. No pidas datos de envío todavía.";
   }
   const faltan = [!s.talla && "la talla", s.producto.modelos && !s.modelo && "el modelo", !s.ciudad && "la ciudad"].filter(Boolean).join(" y ");
   return `Etapa: venta. Termina con una pregunta para conseguir ${faltan || "los datos de envío"}. Esa pregunta va al final de la respuesta.`;
@@ -1006,6 +1053,7 @@ function promptIA(s, modo = "venta") {
     "- Nunca digas que reiniciaste la conversación, que borraste datos ni que cambiaste el pedido: no puedes hacerlo desde aquí. Si el cliente quiere corregir un dato del pedido, dile que el equipo lo confirma al coordinar el despacho.",
     "- Si el cliente pide una talla o un color, acéptalo tal cual. No digas que una talla o un color está agotado ni menciones stock.",
     reglaColores(s.producto),
+    "- Si ya hay modelo elegido (está en 'Lo que ya sabemos'), no vuelvas a listar los modelos ni los colores: confirma el que eligió y pregunta solo lo que falta.",
     "- Haz una sola pregunta en toda tu respuesta, sumando todos los mensajes: si necesitas varios datos, pregunta solo el más importante. No repitas frases que ya dijiste en esta conversación: revisa el historial.",
     "- Si el cliente ya dio su talla, su modelo o su ciudad, no se las vuelvas a preguntar.",
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
@@ -1413,8 +1461,22 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       // Si el primer mensaje ya trae la talla o el modelo ("dos kit en talla L"), se guarda: no se vuelve a preguntar
       const tallaEnMensaje = (tn.match(/\b(xxxl|xxl|xl)\b/g) || []).pop() || (tn.match(/\b(l|m)\b/) || [])[1];
       if (tallaEnMensaje && !producto.sin_talla && !s.talla) s.talla = tallaEnMensaje.toUpperCase();
-      const modeloEnMensaje = producto.modelos ? modeloEnTexto(tn, producto, true) : null;
+      // Zapatos: la talla es un número (34 a 45)
+      const numeroTallaMensaje = producto.tallas?.numericas ? (tn.match(/\b\d{2}\b/g) || []).find((n) => producto.tallas.numericas.includes(Number(n))) : undefined;
+      if (numeroTallaMensaje && !s.talla) s.talla = numeroTallaMensaje;
+      // El color y la ciudad del primer mensaje también cuentan ("traje negro para Cuenca"): no se vuelven a preguntar
+      const modeloEnMensaje = producto.modelos ? modeloEnTexto(tn, producto) : null;
       if (modeloEnMensaje && !s.modelo) s.modelo = modeloEnMensaje;
+      const ciudadEnMensaje = ciudadEnTexto(texto);
+      if (ciudadEnMensaje) {
+        // Con talla, modelo y ciudad ya en el primer mensaje: se confirma la cobertura y se pregunta para qué lo necesita
+        if (datosCompletos({ ...s, ciudad: ciudadEnMensaje }, producto)) return responderCierre({ talla: null, ciudad: ciudadEnMensaje, modelo: null }, s, producto);
+        s.ciudad = ciudadEnMensaje;
+        // Orden: saludo, cobertura y, al final, la pregunta que falta (en los zapatos la pregunta va dentro de texto)
+        const saludo = respuestaSaludo(producto, s);
+        const [bienvenida, ...preguntas] = [saludo.texto].flat();
+        return { ...saludo, texto: [bienvenida, ...textoCobertura(s.ciudad), ...preguntas] };
+      }
       return respuestaSaludo(producto, s);
     }
     if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
@@ -1459,6 +1521,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       s.producto = PRODUCTOS[nombrados[0]];
       s.talla = s.producto.sin_talla ? "Única" : null;
       s.modelo = null;
+      s.asesoria = null;
       s.preguntasSinCierre = 0;
       return respuestaSaludo(s.producto, s);
     }
@@ -1542,7 +1605,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
 
   // Un nombre que el bot no conoce, dicho cuando le preguntamos la talla o la ciudad ("Empalme"): la IA decide si es una ciudad
-  if (s.estado === "producto" && !s.ciudad && !/[?¿\d]/.test(texto) && palabrasDe(texto).length <= 3 && ultimaPreguntaFue(s) && !esSocial(tn) && !intencion(tn, producto) && !leerCierre(tn, producto)) {
+  if (s.estado === "producto" && !s.ciudad && !/[?¿\d]/.test(texto) && palabrasDe(texto).length <= 3 && ultimaPreguntaFue(s) && !esSocial(tn) && !esAfirmacion(tn) && !intencion(tn, producto) && !leerCierre(tn, producto)) {
     const ciudad = await clasificarCiudad(texto);
     if (ciudad) return responderCierre({ talla: null, ciudad }, s, producto);
   }
@@ -1667,11 +1730,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
 
   // El cliente responde a la pregunta de cierre: "sí" empieza el pedido; una talla, una ciudad o las dos
   // se reciben y el bot responde a eso antes de hacer la siguiente pregunta
-  if (s.estado === "producto" && AFIRMA.test(tn)) {
-    s.estado = "formulario";
-    s.intentos = 0;
-    return respuestaFormulario(s, producto);
-  }
+  if (s.estado === "producto" && esAfirmacion(tn)) return avanzarVenta(s, producto);
   if (s.estado === "producto" && !/[?¿]/.test(texto)) {
     const cierre = leerCierre(tn, producto);
     if (cierre) return responderCierre(cierre, s, producto);
@@ -1686,6 +1745,15 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (tallaFrase || modeloFrase || ciudadFrase) return responderCierre({ talla: tallaFrase, ciudad: ciudadFrase, modelo: modeloFrase }, s, producto);
   }
 
+  // Asesoría: el bot ya preguntó para qué lo necesita. Lo que conteste lo asesora la IA. El precio, el envío, el pago,
+  // la garantía, el retiro, la ubicación y el video siguen con las reglas
+  if (s.estado === "producto" && s.asesoria === "preguntada" && !["precio", "envio", "pago", "garantia", "retiro", "ubicacion", "video", "comprar"].includes(intencion(tn, producto))) {
+    const ia = await respuestaIA(s);
+    if (ia) {
+      s.asesoria = "lista";
+      return ia;
+    }
+  }
   // Un saludo repetido en la misma conversación vuelve a mandar la bienvenida completa, con las fotos
   // Un saludo con una pregunta ("Buenas noches... tiene talla 13 EEUU y qué modelos tiene?") no reinicia la conversación: se contesta la pregunta
   if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn) && !/[?¿]/.test(texto) && !equivalenciaEEUU(texto, producto)) {
@@ -1700,22 +1768,13 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
 
   const intent = intencion(tn, producto);
-  if (intent === "comprar") {
-    // Camisetas: antes del formulario se piden la cantidad, los colores y tallas, y la ciudad
-    if (producto.piezas) {
-      const pendiente = cierreFaltante(s, producto);
-      if (pendiente) return { texto: "Perfecto 😊.", cierre: pendiente };
-    }
-    s.estado = "formulario";
-    s.intentos = 0;
-    return respuestaFormulario(s, producto);
-  }
+  if (intent === "comprar") return avanzarVenta(s, producto);
   s.retiro = detectaRetiro(tn, s.retiro);
   if (intent === "video") return conCierre(respuestaVideo(producto, s), s, producto);
   const eeuu = respuestaEEUU(texto, tn, producto);
   if (eeuu) return conCierre(eeuu, s, producto);
   const intents = intencionesDelMensaje(tn, producto);
-  if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s), s, producto);
+  if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s), s, producto, intent === "precio");
 
   const ia = await respuestaIA(s);
   if (ia) return ia;
@@ -2337,7 +2396,7 @@ function respuestaFormulario(s, producto) {
 // Palabras de un mensaje que coinciden con el nombre de varios modelos ("blanco" → blanco con negro, blanco con plata...)
 function modelosCandidatos(texto, producto) {
   if (!producto?.modelos) return [];
-  const palabras = norm(texto).split(" ").filter((p) => p.length >= 4);
+  const palabras = normalizarColores(norm(texto)).split(" ").filter((p) => p.length >= 4);
   return producto.modelos
     .filter((m) => palabras.some((p) => norm(m.nombre).split(" ").includes(p)))
     .map((m) => m.nombre);
