@@ -2109,7 +2109,8 @@ function promptImagen(s) {
     '- Si la imagen es del producto, de un anuncio o de una conversación sobre el kit para la lluvia, di qué ves, pregunta qué talla necesita y pon "tipo": "producto".',
     "- Si la imagen trae una pregunta o un mensaje, responde a eso usando solo la información del producto.",
     "- No describas ni identifiques personas. No inventes stock, descuentos ni fechas.",
-    '- Responde solo con JSON, sin texto fuera de él: {"tipo": "direccion" | "producto" | "otra", "direccion": "datos de llegada o vacío", "respuesta": "respuesta corta para el cliente"}.',
+    '- Si la imagen trae un pedido o un mensaje que escribió el cliente (colores, tallas, cantidades, una pregunta), copia ese texto tal como está en "texto". No copies el texto del anuncio ni de la tienda.',
+    '- Responde solo con JSON, sin texto fuera de él: {"tipo": "direccion" | "producto" | "otra", "direccion": "datos de llegada o vacío", "texto": "pedido o mensaje del cliente, o vacío", "respuesta": "respuesta corta para el cliente"}.',
   ].join("\n");
 }
 
@@ -2151,10 +2152,11 @@ async function leerImagen(bytes, mime, leyenda, s) {
     const inicio = texto.indexOf("{");
     const fin = texto.lastIndexOf("}");
     if (inicio < 0 || fin < inicio) return null;
-    const { tipo, direccion, respuesta } = JSON.parse(texto.slice(inicio, fin + 1));
+    const { tipo, direccion, respuesta, texto: pedido } = JSON.parse(texto.slice(inicio, fin + 1));
     return {
       tipo: String(tipo || "otra"),
       direccion: String(direccion || "").trim() || null,
+      texto: String(pedido || "").trim() || null,
       respuesta: String(respuesta || "").trim() || null,
     };
   } catch (err) {
@@ -2192,7 +2194,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "abano", "caqui", "terracota", "verde pino", "azul marino"];
+const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "habano", "caqui", "terracota", "verde pino", "azul marino"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 const listaPromosCamisetas = (producto) => enumerar(producto.promos.map((p) => String(p.cantidad)));
 // Mensaje cuando la cantidad no es una promo; null si sí lo es
@@ -2213,8 +2215,25 @@ const esAfirmativo = (texto) =>
     norm(texto).replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim()
   );
 
-// Lee con la IA qué colores de la carta tienen la marca verde. Null si la IA no responde
-async function leerColoresCamisetas(bytes, mime) {
+// La IA de Claude lee la imagen de una camiseta: carta de colores marcada (con cualquier marca), captura del anuncio,
+// pedido escrito en la imagen u otra cosa
+function promptImagenCamisetas(producto) {
+  return [
+    "Eres Alexis, el asistente de ventas de Vivo Store (camisetas waffle slim fit, Ecuador). Lees una imagen que te manda un cliente por WhatsApp.",
+    `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene beige: el beige claro y el café claro son habano; el beige oscuro y el café oscuro son caqui; el plomo es gris oscuro.`,
+    "La imagen puede ser:",
+    '- "carta": una carta de colores de las camisetas, con el nombre de cada color arriba. El cliente la marcó para elegir. Cuenta cualquier marca (punto, círculo, línea, palomita, X, flecha, número, subrayado o resaltado), de cualquier color, sobre la camiseta o sobre su nombre. Pon en "colores" los colores marcados, con los nombres de la carta.',
+    '- "anuncio": una captura o foto de la camiseta del anuncio, con su texto o su precio.',
+    '- "pedido": una captura o foto con un pedido escrito (colores, cantidades, tallas o una lista). Copia en "texto" lo que pide el cliente, tal como está escrito, sin corregir.',
+    '- "otra": cualquier otra cosa.',
+    'Si un color marcado o escrito no está en la carta (por ejemplo gris claro), ponlo en "otros" tal como se ve.',
+    'Responde solo con JSON, sin texto fuera de él: {"tipo": "carta" | "anuncio" | "pedido" | "otra", "colores": [], "otros": [], "talla": "M, L, XL o XXL, o vacío", "texto": "pedido escrito, o vacío", "respuesta": "respuesta corta para el cliente, en español neutral de tú, que termine en pregunta si hace falta"}.',
+    "No inventes colores que no se ven ni cantidades que no se leen.",
+  ].join("\n");
+}
+
+// Null si la IA no responde
+async function leerImagenCamisetas(bytes, mime, producto) {
   if (!ANTHROPIC_API_KEY) return null;
   const controlador = new AbortController();
   const tiempo = setTimeout(() => controlador.abort(), 25000);
@@ -2228,18 +2247,14 @@ async function leerColoresCamisetas(bytes, mime) {
       },
       body: JSON.stringify({
         model: ANTHROPIC_MODEL,
-        max_tokens: 200,
-        system: [
-          "Lees una carta de colores de camisetas. Cada camiseta tiene su nombre de color arriba: negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino.",
-          "El cliente marcó con un punto o círculo verde las camisetas de los colores que quiere.",
-          'Responde solo con JSON, sin texto fuera de él: {"colores": ["..."]}. Incluye solo los colores que tienen una marca verde, con los nombres de la lista, en minúsculas. Si no ves marcas, responde {"colores": []}.',
-        ].join("\n"),
+        max_tokens: 400,
+        system: promptImagenCamisetas(producto),
         messages: [
           {
             role: "user",
             content: [
               { type: "image", source: { type: "base64", media_type: mime, data: bytes.toString("base64") } },
-              { type: "text", text: "¿Qué colores marcó el cliente?" },
+              { type: "text", text: "Lee la imagen que mandó el cliente." },
             ],
           },
         ],
@@ -2255,10 +2270,27 @@ async function leerColoresCamisetas(bytes, mime) {
     const inicio = texto.indexOf("{");
     const fin = texto.lastIndexOf("}");
     if (inicio < 0 || fin < inicio) return null;
-    const { colores } = JSON.parse(texto.slice(inicio, fin + 1));
-    if (!Array.isArray(colores)) return null;
-    // Solo colores de la carta, sin repetir y en el orden de la carta
-    return COLORES_CAMISETA.filter((c) => colores.some((x) => norm(String(x)).trim() === c));
+    const { tipo, colores, otros, talla, texto: pedido, respuesta } = JSON.parse(texto.slice(inicio, fin + 1));
+    const lista = (x) => (Array.isArray(x) ? x.map((v) => String(v).trim()).filter(Boolean) : []);
+    // Cada color se busca en la carta con sus sinónimos y tonos; lo que no está en la carta queda en "otros"
+    const mapa = formasDeColor(producto);
+    const deCarta = [];
+    const extras = lista(otros);
+    for (const c of lista(colores)) {
+      const color = mapa.get(normalizarTonosCamiseta(norm(c)));
+      if (color) {
+        if (!deCarta.includes(color)) deCarta.push(color);
+      } else extras.push(c);
+    }
+    const tallaLeida = String(talla || "").trim().toUpperCase();
+    return {
+      tipo: String(tipo || "otra"),
+      colores: deCarta,
+      otros: [...new Set(extras)],
+      talla: ["XXL", "XL", "L", "M"].includes(tallaLeida) ? tallaLeida : null,
+      texto: String(pedido || "").trim() || null,
+      respuesta: String(respuesta || "").trim() || null,
+    };
   } catch (err) {
     console.error("FOTO_COLORES_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
     return null;
@@ -2283,11 +2315,21 @@ function fijarPiezasColores(s, producto, colores, talla) {
   return { texto: `Los colores que marcaste son ${enumerar(colores)}, todas en ${talla}. ¿Están bien así?` };
 }
 
-async function responderFotoCamisetas(s, bytes, mime, leyenda) {
-  const marcados = bytes ? await leerColoresCamisetas(bytes, mime) : null;
-  if (!marcados) return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos M, L, XL y XXL." };
-  if (!marcados.length) return { texto: "No alcanzo a ver marcados los colores en la foto 😊. ¿Me dices cuáles quieres y en qué talla?" };
-  return fijarPiezasColores(s, s.producto, marcados, tallaDeCamiseta(leyenda || ""));
+async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
+  const producto = s.producto;
+  const lectura = bytes ? await leerImagenCamisetas(bytes, mime, producto) : null;
+  if (!lectura) return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos M, L, XL y XXL." };
+  // Un pedido escrito en la imagen se atiende como si el cliente lo hubiera escrito
+  if (!lectura.colores.length && lectura.texto) return responder(cliente, lectura.texto);
+  const talla = tallaDeCamiseta(leyenda || "") || lectura.talla;
+  const aviso = lectura.otros.length ? `Ese color no lo tenemos (${enumerar(lectura.otros)}) 😊.` : null;
+  if (lectura.colores.length) {
+    const r = fijarPiezasColores(s, producto, lectura.colores, talla);
+    return aviso ? conAviso(r, aviso) : r;
+  }
+  if (lectura.tipo === "anuncio") return { texto: lectura.respuesta || "Esa es nuestra camiseta waffle slim fit 😊. ¿Qué colores y talla quieres?" };
+  if (aviso) return { texto: `${aviso} ¿Cuál color quieres en su lugar?` };
+  return { texto: lectura.respuesta || "No alcanzo a ver marcados los colores en la foto 😊. ¿Me dices cuáles quieres y en qué talla?" };
 }
 
 async function responderFoto(cliente, mensaje) {
@@ -2300,11 +2342,12 @@ async function responderFoto(cliente, mensaje) {
     console.error("FOTO_NO_DESCARGADA", err.message);
   }
   // Camisetas: la foto trae los colores marcados, nunca es una dirección
-  if (s.producto?.piezas) return responderFotoCamisetas(s, bytes, mime, mensaje.image?.caption);
+  if (s.producto?.piezas) return responderFotoCamisetas(cliente, s, bytes, mime, mensaje.image?.caption);
   const imagen = bytes ? await leerImagen(bytes, mime, mensaje.image?.caption, s) : null;
   if (imagen?.direccion) {
     return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${imagen.direccion}`, "📷 Recibí tu foto, gracias.", cliente);
   }
+  if (imagen?.texto) return responder(cliente, imagen.texto);
   if (imagen?.respuesta) {
     // Si la imagen habla del kit y el cliente todavía no tenía producto, queda registrado
     if (!s.producto && imagen.tipo === "producto" && PRODUCTOS["KIT-01"]) {
@@ -2597,7 +2640,7 @@ function modelosCandidatos(texto, producto) {
 }
 
 // ----- Camisetas: colores y tallas de cada pieza, como los escribe el cliente -----
-// Los colores de la carta y sus sinónimos ("café" es abano, "vino" es terracota) vienen de la ficha del producto
+// Los colores de la carta y sus sinónimos ("café" es habano, "vino" es terracota) vienen de la ficha del producto
 const NUMEROS_PALABRA = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
 const escaparRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Palabras que no son colores: no se corrigen aunque se parezcan a uno
@@ -2623,6 +2666,14 @@ function formasDeColor(producto) {
   }
   return mapa;
 }
+// Tonos que el cliente nombra como beige o café. La carta no tiene beige: claro es habano y oscuro es caqui.
+// "Gris claro" no es gris oscuro: se deja como una palabra que no es color de la carta
+const BASES_TONO = "beige|bhess|bhes|bess|bes|cafe|cafes|camel|marron";
+const normalizarTonosCamiseta = (tn) =>
+  tn
+    .replace(new RegExp(`\\b(?:${BASES_TONO})\\s+(?:la\\s+|el\\s+)?(?:mas\\s+)?clar\\w*`, "g"), "habano")
+    .replace(new RegExp(`\\b(?:${BASES_TONO})\\s+(?:la\\s+|el\\s+)?(?:mas\\s+)?oscur\\w*`, "g"), "caqui")
+    .replace(/\b(?:gris|plomo)\s+(?:la\s+|el\s+)?(?:mas\s+)?clar\w*/g, "grisclaro");
 // ¿La forma escrita es el mismo color en otro género o número ("negra" de negro, "azul" de azul marino)?
 function esVarianteDeColor(forma, color) {
   return norm(color).split(" ").some((palabra) => palabra.slice(0, 4) === forma.slice(0, 4));
@@ -2663,7 +2714,7 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
   const mapa = formasDeColor(producto);
   const formas = [...mapa.keys()].sort((a, b) => b.length - a.length);
   if (!formas.length) return null;
-  const { texto: tn, corregidas } = corregirTypos(norm(normalizarTallas(texto)).replace(/\s+/g, " "), formas);
+  const { texto: tn, corregidas } = corregirTypos(normalizarTonosCamiseta(norm(normalizarTallas(texto)).replace(/\s+/g, " ")), formas);
   const colorRe = new RegExp(`\\b(${formas.map(escaparRe).join("|")})\\b`, "g");
   const colores = [...tn.matchAll(colorRe)].map((m) => ({
     pos: m.index,
@@ -2710,7 +2761,7 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
   }
   return { piezas, total: piezas.reduce((t, p) => t + p.n, 0) };
 }
-// Cómo se dice cada pieza: "2 negras", "1 terracota (vino)", "1 abano" si el cliente escribió mal "cafe"
+// Cómo se dice cada pieza: "2 negras", "1 terracota (vino)", "1 habano" si el cliente escribió mal "cafe"
 function nombrePieza(p) {
   let nombre;
   if (p.typo) nombre = p.color;
@@ -2819,7 +2870,14 @@ function leerPiezasFormulario(s, producto, texto) {
 }
 
 // Responde a la cantidad, a los colores y a las tallas del mensaje. Null si el mensaje no trae nada de eso
+// El gris claro no está en la carta: si el cliente lo pide, la respuesta de las piezas lo dice antes de contar
+const GRIS_CLARO_SIN_CARTA = /\bgrisclaro\b/;
 function responderCamisetas(s, producto, texto) {
+  const r = responderCamisetasBase(s, producto, texto);
+  if (!r || !GRIS_CLARO_SIN_CARTA.test(normalizarTonosCamiseta(norm(texto)))) return r;
+  return conAviso(r, "Gris claro no lo tenemos 😊.");
+}
+function responderCamisetasBase(s, producto, texto) {
   const r = producto.respuestas;
   const tn = norm(normalizarTallas(texto));
   if (/\bxxxl\b/.test(tn)) return { texto: r.talla_fuera };

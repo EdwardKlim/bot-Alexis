@@ -27,7 +27,7 @@
     "negro": ["negra", "negros", "negras", "black"],
     "blanco": ["blanca", "blancos", "blancas", "white"],
     "gris oscuro": ["gris", "grises", "grafito", "carbon", "plomo"],
-    "abano": ["abanos", "habano", "habanos", "cafe", "cafes", "camel", "tabaco", "marron", "beige"],
+    "habano": ["abano", "abanos", "habanos", "cafe", "cafes", "camel", "tabaco", "marron", "beige"],
     "caqui": ["caquis", "mostaza", "amarillo", "amarilla", "amarillos", "khaki"],
     "terracota": ["terracotas", "vino", "vinos", "rojo", "roja", "rojos", "rojas", "ladrillo", "teja"],
     "verde pino": ["verde", "verdes", "verde oscuro", "verde botella"],
@@ -37,7 +37,7 @@
     "negro",
     "blanco",
     "gris oscuro",
-    "abano",
+    "habano",
     "caqui",
     "terracota",
     "verde pino",
@@ -69,7 +69,7 @@
     "oversight"
   ],
   "respuestas": {
-    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle slim fit, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99, 5 por $49.90, 7 por $74.99 y 8 por $84.99. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino.",
+    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle slim fit, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99, 5 por $49.90, 7 por $74.99 y 8 por $84.99. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, habano, caqui, terracota, verde pino y azul marino.",
     "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3, 5, 7 y 8 😊",
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
@@ -81,7 +81,7 @@
     "confianza": "Sí, somos una empresa confiable 😊. Puedes revisar el paquete antes de pagar.",
     "ubicacion": "Somos una tienda en línea 📍. Te lo enviamos a domicilio a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚.",
     "material": "Son de 80% algodón y 20% poliéster, de buena calidad y tipo slim fit 😊.",
-    "colores": "Tenemos negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino 😊. Mira la foto de colores.",
+    "colores": "Tenemos negro, blanco, gris oscuro, habano, caqui, terracota, verde pino y azul marino 😊. Mira la foto de colores.",
     "diferencia": "Son slim fit, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
     "medidas": {
       "texto": "Estas son las medidas en cm por talla 😊.",
