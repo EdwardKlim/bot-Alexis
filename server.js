@@ -832,7 +832,49 @@ function modeloEnTexto(texto, producto, estricto = false) {
 // En el formulario el modelo se toma del mensaje que lo nombre con claridad (ver quitarModelo)
 function capturarModelo(s, texto) {
   if (!s.producto?.modelos || s.modelo) return;
-  s.modelo = modeloEnTexto(texto, s.producto, true);
+  s.modelo = modeloEnTexto(texto, s.producto, true) || modeloDeLineas(texto, s.producto);
+}
+
+// Palabras que acompañan a un color o a una talla ("lo quiero en negro, talla L") sin ser otra cosa
+const RELLENO_COLOR_TALLA = new Set(["talla", "tallas", "xs", "s", "m", "l", "xl", "xxl", "xxxl", "xxxxl", "quiero", "el", "la", "los", "las", "un", "una", "de", "del", "color", "colores", "modelo", "es", "en", "para", "dame", "mando", "prefiero", "y", "o", "con", "son", "seria", "sera", "por", "favor", "porfa", "me", "mi", "lo", "al", "todo", "todas", "todos", "uno"]);
+// Una línea con calle, casa, sector... habla de la dirección: un número ahí no es una talla
+const PISTA_DIRECCION_TALLA = /calle|avenida|\bav\b|\bcasa\b|sector|barrio|edificio|\bedif\b|depto|departamento|referencia|frente|esquina|conjunto|torre|bloque|urbaniz|ciudadela|\bkm\b/;
+
+// El color que una parte del mensaje nombra sola: "negro", "negro talla XL", "lo quiero en verde militar".
+// Una parte con otras palabras ("Casa negra", "portón negro") es una referencia y no cuenta. Se mira parte por parte
+// (líneas o separadas por coma) para que lo que venga en otra línea no cambie el resultado
+function modeloDeLineas(texto, producto) {
+  const modelos = new Set();
+  for (const parte of String(texto).split(/\n|,|;/)) {
+    const { modelo, resto } = quitarModelo(` ${norm(parte)} `, producto, false);
+    if (!modelo) continue;
+    const otras = (norm(resto).match(/[a-z]+/g) || []).filter((p) => !RELLENO_COLOR_TALLA.has(p));
+    if (!otras.length) modelos.add(modelo);
+  }
+  return modelos.size === 1 ? [...modelos][0] : null;
+}
+
+// La talla de zapatos (34 a 45) que el mensaje dice en una de sus líneas: "42", "talla 42", "42 blanco total".
+// Cada línea se mira sola. Un número suelto solo cuenta si el mensaje no habla de una dirección
+function tallaNumericaDeLineas(texto, producto) {
+  if (!producto?.tallas?.numericas) return null;
+  const direccion = PISTA_DIRECCION_TALLA.test(norm(texto));
+  for (const linea of String(texto).split(/\n/)) {
+    if (direccion && !/talla/.test(norm(linea))) continue;
+    const { resto } = quitarModelo(` ${norm(linea)} `, producto, false);
+    const r = buscarNumeroTalla(resto, producto);
+    if (r?.opciones?.length === 1) return r.opciones[0];
+  }
+  return null;
+}
+
+// Lo que el mensaje dice de color y de talla antes de revisar los datos del formulario
+function capturarColorYTalla(s, texto) {
+  capturarModelo(s, texto);
+  if (!s.talla) {
+    const talla = tallaNumericaDeLineas(texto, s.producto);
+    if (talla) s.talla = talla;
+  }
 }
 
 // Palabras de saludo o agradecimiento. Un mensaje hecho solo de estas no pide nada: no se le ofrece ningún producto
@@ -1812,7 +1854,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     // Un mensaje con números o con calle, casa o referencia lo lee el formulario
     const hayDatos = /\d/.test(texto) || /calle|avenida|\bav\b|casa|referencia|frente|esquina|edificio|\burb\b|\bkm\b|sector|conjunto|agencia|retir/.test(tn);
     if (x && s.estado === "producto" && !/[?¿]/.test(texto) && !hayDatos) {
-      return responderCierre({ talla: x, ciudad: ciudadEnTexto(texto) || null, modelo: null }, s, producto);
+      // El color que venga en el mismo mensaje ("negro talla XL") también se anota: sin datos de dirección, no es una casa
+      return responderCierre({ talla: x, ciudad: ciudadEnTexto(texto) || null, modelo: modeloEnTexto(texto, producto) || null }, s, producto);
     }
   }
   // Un número de talla (38, 42...) se traduce con la tabla y se anota o se sugiere
@@ -1918,7 +1961,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   if (s.estado === "producto" && !esConsultaSola(texto, tn, producto) && (pareceDatosDeEntrega(texto) || (!leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))))) {
     s.estado = "formulario";
     s.textoFormulario += `\n${sinLineasDeConsulta(texto, producto)}`;
-    capturarModelo(s, texto);
+    capturarColorYTalla(s, texto);
     s.retiro = detectaRetiro(tn, s.retiro);
     await completarEntregaIA(s, texto);
     const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, texto) : null;
@@ -1971,7 +2014,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     // reacciona a lo que dijo y vuelve a pedir lo que falta, sin sumar intentos
     const partesPiezas = producto.piezas ? lineasDeColoresCamiseta(texto) : { piezas: "", datos: "" };
     const soloDatos = partesPiezas.piezas ? partesPiezas.datos : texto;
-    capturarModelo(s, texto);
+    capturarColorYTalla(s, texto);
     const antes = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto).faltan;
     const textoAntes = s.textoFormulario;
     if (soloDatos.trim()) s.textoFormulario += `\n${sinLineasDeConsulta(soloDatos, producto)}`;
