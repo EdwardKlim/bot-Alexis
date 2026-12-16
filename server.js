@@ -279,17 +279,89 @@ const alternativas = (lista) => [...lista].sort((a, b) => b.length - a.length).m
 const AMBIGUOS = new Set([
   ...LUGARES.ambiguos, "bolivar", "duran", "ibarra", "zamora", "orellana", "milagro", "pichincha", "chimborazo", "cotopaxi", "tungurahua", "carchi", "libertad",
 ]);
-const TODOS_LOS_NOMBRES = [...new Set([...LUGARES.nombres, ...CIUDADES_BASE.source.split("|")])];
+// Provincia de cada ciudad (cabecera cantonal) del Ecuador. Si el cliente da la ciudad, el bot ya sabe la provincia:
+// no la vuelve a preguntar, y la dirección no la cambia ("Cuenca" es Azuay aunque la calle diga "Pichincha")
+const PROVINCIA_DE_CIUDAD = {
+  // Azuay
+  cuenca: "Azuay", gualaceo: "Azuay", giron: "Azuay", paute: "Azuay", sigsig: "Azuay", chordeleg: "Azuay", nabon: "Azuay", ona: "Azuay",
+  pucara: "Azuay", "sevilla de oro": "Azuay", guachapala: "Azuay", "camilo ponce enriquez": "Azuay", "santa isabel": "Azuay",
+  // Bolívar
+  guaranda: "Bolívar", chillanes: "Bolívar", echeandia: "Bolívar", caluma: "Bolívar",
+  // Cañar
+  azogues: "Cañar", biblian: "Cañar", "la troncal": "Cañar", suscal: "Cañar", "el tambo": "Cañar", deleg: "Cañar",
+  // Carchi
+  tulcan: "Carchi", "san gabriel": "Carchi",
+  // Chimborazo
+  riobamba: "Chimborazo", alausi: "Chimborazo", guano: "Chimborazo", chambo: "Chimborazo", chunchi: "Chimborazo", colta: "Chimborazo",
+  guamote: "Chimborazo", pallatanga: "Chimborazo", penipe: "Chimborazo", cumanda: "Chimborazo",
+  // Cotopaxi
+  latacunga: "Cotopaxi", "la mana": "Cotopaxi", pangua: "Cotopaxi", pujili: "Cotopaxi", salcedo: "Cotopaxi", saquisili: "Cotopaxi", sigchos: "Cotopaxi",
+  // El Oro
+  machala: "El Oro", arenillas: "El Oro", balsas: "El Oro", chilla: "El Oro", "el guabo": "El Oro", huaquillas: "El Oro", marcabeli: "El Oro",
+  pinas: "El Oro", portovelo: "El Oro", zaruma: "El Oro", "las lajas": "El Oro", "santa rosa": "El Oro",
+  // Esmeraldas
+  esmeraldas: "Esmeraldas", atacames: "Esmeraldas", "eloy alfaro": "Esmeraldas", muisne: "Esmeraldas", quinide: "Esmeraldas",
+  rioverde: "Esmeraldas", "san lorenzo": "Esmeraldas", "la concordia": "Esmeraldas",
+  // Galápagos
+  "puerto baquerizo moreno": "Galápagos", "puerto ayora": "Galápagos", "san cristobal": "Galápagos",
+  // Guayas
+  guayaquil: "Guayas", daule: "Guayas", duran: "Guayas", milagro: "Guayas", samborondon: "Guayas", balzar: "Guayas", colimes: "Guayas",
+  "el triunfo": "Guayas", empalme: "Guayas", naranjal: "Guayas", naranjito: "Guayas", palestina: "Guayas", "pedro carbo": "Guayas",
+  salitre: "Guayas", "santa lucia": "Guayas", yaguachi: "Guayas", nobol: "Guayas", "isidro ayora": "Guayas",
+  "lomas de sargentillo": "Guayas", "simon bolivar": "Guayas",
+  // Imbabura
+  ibarra: "Imbabura", "antonio ante": "Imbabura", atuntaqui: "Imbabura", cotacachi: "Imbabura", otavalo: "Imbabura", pimampiro: "Imbabura", urcuqui: "Imbabura",
+  // Loja
+  loja: "Loja", calvas: "Loja", catamayo: "Loja", celica: "Loja", chaguarpamba: "Loja", espindola: "Loja", gonzanama: "Loja", macara: "Loja",
+  pindal: "Loja", puyango: "Loja", saraguro: "Loja", sozoranga: "Loja", zapotillo: "Loja", quilanga: "Loja",
+  // Los Ríos
+  babahoyo: "Los Ríos", montalvo: "Los Ríos", puebloviejo: "Los Ríos", quevedo: "Los Ríos", vinces: "Los Ríos", "buena fe": "Los Ríos",
+  valencia: "Los Ríos", mocache: "Los Ríos", quinsaloma: "Los Ríos",
+  // Manabí
+  portoviejo: "Manabí", manta: "Manabí", chone: "Manabí", jipijapa: "Manabí", pedernales: "Manabí", "puerto lopez": "Manabí",
+  rocafuerte: "Manabí", "san vicente": "Manabí", "santa ana": "Manabí", tosagua: "Manabí", montecristi: "Manabí",
+  "bahia de caraquez": "Manabí", pajan: "Manabí", jama: "Manabí", "flavio alfaro": "Manabí", jaramijo: "Manabí",
+  // Morona Santiago
+  macas: "Morona Santiago", gualaquiza: "Morona Santiago", sucua: "Morona Santiago", logrono: "Morona Santiago", taisha: "Morona Santiago",
+  tiwintza: "Morona Santiago", huamboya: "Morona Santiago", palora: "Morona Santiago",
+  // Napo
+  tena: "Napo", archidona: "Napo", "el chaco": "Napo",
+  // Orellana
+  "francisco de orellana": "Orellana", loreto: "Orellana", "la joya de los sachas": "Orellana",
+  // Pastaza
+  puyo: "Pastaza", arajuno: "Pastaza",
+  // Pichincha
+  quito: "Pichincha", sangolqui: "Pichincha", cayambe: "Pichincha", machachi: "Pichincha", tabacundo: "Pichincha", "los bancos": "Pichincha",
+  "puerto quito": "Pichincha", "pedro vicente maldonado": "Pichincha", "san miguel de los bancos": "Pichincha", ruminahui: "Pichincha",
+  // Santa Elena
+  "santa elena": "Santa Elena", "la libertad": "Santa Elena", salinas: "Santa Elena",
+  // Santo Domingo de los Tsáchilas
+  "santo domingo": "Santo Domingo de los Tsáchilas",
+  // Sucumbíos
+  "lago agrio": "Sucumbíos", "nueva loja": "Sucumbíos", shushufindi: "Sucumbíos", cascales: "Sucumbíos", cuyabeno: "Sucumbíos",
+  "gonzalo pizarro": "Sucumbíos", putumayo: "Sucumbíos",
+  // Tungurahua
+  ambato: "Tungurahua", pelileo: "Tungurahua", pillaro: "Tungurahua", cevallos: "Tungurahua", tisaleo: "Tungurahua",
+  // Zamora Chinchipe
+  zamora: "Zamora Chinchipe", yantzaza: "Zamora Chinchipe", "el pangui": "Zamora Chinchipe", "centinela del condor": "Zamora Chinchipe",
+  nangaritza: "Zamora Chinchipe", palanda: "Zamora Chinchipe", paquisha: "Zamora Chinchipe", yacuambi: "Zamora Chinchipe", zumba: "Zamora Chinchipe",
+};
+// Nombres que también son palabras, calles o apellidos: sirven para la provincia de su ciudad, pero no para reconocer
+// la ciudad dentro de un mensaje ni para decir que el texto ya trae una provincia
+const SIN_RECONOCER = new Set(["san gabriel", "el tambo", "ona", "san lorenzo", "santa rosa", "santa ana", "san vicente", "santa lucia",
+  "san cristobal", "la mana", "el chaco", "la concordia", "santa isabel", "cevallos", "salcedo", "montalvo", "quevedo", "palanda", "macara",
+  "colta", "chone", "empalme", "palestina", "simon bolivar", "pedro carbo", "eloy alfaro", "rocafuerte", "flavio alfaro", "isidro ayora",
+  "gonzalo pizarro", "el pan", "los bancos", "chilla", "balsas", "valencia", "salinas", "loreto", "zumba", "guano", "jama", "zamora",
+  "espindola", "cascales", "pinas", "pangua", "naranjal"]);
+const NOMBRES_DE_CIUDAD = Object.keys(PROVINCIA_DE_CIUDAD).filter((n) => !SIN_RECONOCER.has(n));
+const CIUDAD_CON_PROVINCIA = new RegExp(`(?<![a-z])(?:${alternativas(NOMBRES_DE_CIUDAD)})(?![a-z])`);
+// Provincia de la ciudad dicha ("Cuenca" → Azuay), o null si no es una ciudad de la lista
+const provinciaDeCiudad = (ciudad) => (ciudad ? PROVINCIA_DE_CIUDAD[norm(ciudad)] || null : null);
+// Provincia del pedido: la de la ciudad que dijo el cliente, en el chat o en el formulario. Sin ciudad de la lista, null
+const provinciaDelPedido = (s) => provinciaDeCiudad(s.ciudad || ciudadEnTexto(s.textoFormulario || ""));
+const TODOS_LOS_NOMBRES = [...new Set([...LUGARES.nombres, ...CIUDADES_BASE.source.split("|"), ...NOMBRES_DE_CIUDAD])];
 // Nombres seguros: el bot los reconoce directo
 const CIUDADES = new RegExp(`(?<![a-z])(?:${alternativas(TODOS_LOS_NOMBRES.filter((n) => !AMBIGUOS.has(n)))})(?![a-z])`);
-// Provincia de las ciudades más comunes: si el cliente da la ciudad, la provincia ya se sabe y no se vuelve a pedir
-const PROVINCIA_DE_CIUDAD = {
-  quito: "pichincha", sangolqui: "pichincha", guayaquil: "guayas", duran: "guayas", milagro: "guayas", daule: "guayas",
-  samborondon: "guayas", cuenca: "azuay", manta: "manabi", portoviejo: "manabi", ibarra: "imbabura", latacunga: "cotopaxi",
-  riobamba: "chimborazo", babahoyo: "los rios", machala: "el oro", ambato: "tungurahua", pelileo: "tungurahua",
-  tulcan: "carchi", tena: "napo", puyo: "pastaza", "la libertad": "santa elena", "santo domingo": "santo domingo",
-};
-const CIUDAD_CON_PROVINCIA = new RegExp(`(?<![a-z])(?:${alternativas(Object.keys(PROVINCIA_DE_CIUDAD))})(?![a-z])`);
 // Nombres dudosos: si aparecen en el mensaje, la IA decide
 const DUDOSAS_RE = new RegExp(`(?<![a-z])(?:${alternativas(AMBIGUOS)})(?![a-z])`);
 const PROVINCIAS =
@@ -303,10 +375,12 @@ const NOMBRE_ANTES_DE_DATO = /((?:[a-záéíóúñ]+\s+){1,3}[a-záéíóúñ]+)
 const NO_ES_NOMBRE = /calle|avenida|\bav\b|talla|provincia|ciudad|canton|parroquia|sector|referencia|frente|agencia|servientrega|gintracom|laar|courier|envi|casa|colegio|quiero|verde|negro|militar|domicilio|retir|\bde\b|\bmi\b|hola|buen|noches|tardes|quisiera|tengo|camiseta|traje|kit|overs|promo|pedido|precio|cuanto|color|modelo/i;
 // Nombre al inicio de un mensaje con todos los datos seguidos: "Nombre Apellido <teléfono> <ciudad>..." (el nombre va antes del primer número)
 const NOMBRE_AL_INICIO = /^\s*((?:[a-záéíóúñ]+\s+){1,4}[a-záéíóúñ]+)\s+(?=\d)/i;
+// Nombre con mayúsculas seguido de la calle: "Galo Ortega calle 10 de agosto" (sin mayúsculas no cuenta: "vivo en la calle" no es un nombre)
+const NOMBRE_ANTES_DE_VIA = /^\s*((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+){1,3}[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)\s+(?=(?:calle|av|avenida|pasaje|barrio|sector|km|urb|ciudadela)\b)/i;
 function nombreEnTexto(texto) {
   // La cédula (la sigla "C I" y el número que va después) no es parte del nombre
   const sinCedula = texto.replace(/\bc\.?\s?i\b\.?|c[eé]dula/gi, " ");
-  return [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO, NOMBRE_AL_INICIO].some((re) => {
+  return [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO, NOMBRE_AL_INICIO, NOMBRE_ANTES_DE_VIA].some((re) => {
     const m = sinCedula.match(re);
     return Boolean(m) && !NO_ES_NOMBRE.test(m[1]);
   });
@@ -400,7 +474,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
       !/calle|avenida|\bav\b|talla|provincia|ciudad|canton|referencia|frente|agencia|retir/.test(norm(v))
   );
   const ciudad = CIUDADES.test(t) || /provincia|ciudad|canton/.test(t);
-  const provincia = PROVINCIAS.test(t) || CIUDAD_CON_PROVINCIA.test(t) || Boolean(conocidos.ciudad && PROVINCIA_DE_CIUDAD[norm(conocidos.ciudad)]) || /provincia/.test(t);
+  const provincia = PROVINCIAS.test(t) || CIUDAD_CON_PROVINCIA.test(t) || Boolean(provinciaDeCiudad(conocidos.ciudad)) || /provincia/.test(t);
   // "Km 1 Urb Río Grande" cuenta como calle: es una vía y una urbanización
   const marcas = (t.match(/\b(calle|av|avenida|pasaje|via|callejon|barrio|sector|bulevar|km|kilometro|urb|urbanizacion|ciudadela)\b/g) || []).length;
   const conector = /\s(y|e|entre|esquina|con)\s|\/|&/.test(t);
@@ -479,6 +553,17 @@ function mensajePedirDatos(faltan, producto) {
   return `Te leo 😊. Para registrar tu pedido me falta: ${lista}.`;
 }
 
+// Lo que se responde cuando faltan datos: lo anotado, la pregunta de las camisetas (si faltan) y lo demás que falta.
+// Siempre termina con una pregunta: nunca se queda sin contestar
+function textoFaltan(faltan, producto, piezas = null, base = mensajeFaltan) {
+  // Si las camisetas no tienen nada anotado ni pregunta propia, se pide todo en una sola lista
+  if (faltan.includes("piezas") && !piezas?.pregunta) return base(faltan, producto);
+  const sinPiezas = faltan.filter((f) => f !== "piezas");
+  const pregunta = faltan.includes("piezas") ? piezas?.pregunta || `Para registrar tu pedido me falta: ${pedirDe("piezas", producto)} 😊.` : null;
+  const partes = [piezas?.anota, pregunta, sinPiezas.length ? base(sinPiezas, producto) : null].filter(Boolean);
+  return partes.length === 1 ? partes[0] : partes;
+}
+
 // Clave de una lista de datos que falta: si el cliente ya recibió esa misma lista, no se vuelve a mandar
 const claveLista = (faltan) => faltan.join("|");
 
@@ -508,6 +593,7 @@ function resumen(s, producto, registrado = false, conPregunta = true) {
         ? `Total pagado en la tienda: ${s.totalShopify}, envío gratis, pagas al recibir`
         : `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
+    provinciaDelPedido(s) && `Provincia: ${provinciaDelPedido(s)}`,
     `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
     registrado
       ? "Si algo no está bien, escríbeme antes del despacho 😊"
@@ -524,7 +610,7 @@ function registrarPedido(s, cliente, producto) {
     producto: producto.modelos ? `${producto.codigo} - ${s.modelo || "sin modelo"}` : producto.codigo,
     retiro: Boolean(s.retiro),
     talla: producto.piezas ? "Varias (ver detalle)" : s.talla || "",
-    datos: [s.textoFormulario.trim(), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && producto.promos.find((p) => p.cantidad === s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
+    datos: [provinciaDelPedido(s) ? `Provincia: ${provinciaDelPedido(s)}` : "", s.textoFormulario.trim(), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && producto.promos.find((p) => p.cantidad === s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
   s.faltanShopify = null; // la nota de lo que faltó va solo en este pedido
@@ -755,8 +841,8 @@ const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo
 function normalizarTallas(texto) {
   return String(texto)
     .replace(/(?<![a-zA-Z0-9])(\d)x+(?:\s?l)?(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`)
-    // "2 XL" con espacio también es XXL. Sin la L no se toca: "5 x 4" es una medida
-    .replace(/(?<![a-zA-Z0-9])(\d)\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
+    // "2 XL" y "3 XL" con espacio son XXL y XXXL. Con 4 o más es una cantidad ("5 xl 3 negras"): no se toca. Sin la L no se toca: "5 x 4" es una medida
+    .replace(/(?<![a-zA-Z0-9])([23])\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
 }
 // La última talla con X que dice el cliente ("ya no quiero 3X, ahora quiero 3XL" → XXXL). Devuelve en minúsculas: xl, xxl, xxxl, xxxxl
 function ultimaTallaX(tn) {
@@ -910,6 +996,11 @@ const esDatoSuelto = (texto) => {
   );
 };
 
+// Un mensaje con calle, teléfono o una agencia trae datos de entrega: se guarda entero en el formulario,
+// aunque también diga la talla, la ciudad o las camisetas ("Galo Ortega calle 10 de agosto, Cuenca, 5 XL 3 negras")
+const pareceDatosDeEntrega = (texto) =>
+  esDatoSuelto(texto) && (/\d{7,}/.test(texto) || /\b(calle|avenida|av|casa|referencia|barrio|sector|pasaje|frente|esquina|servientrega|gintracom|laar|courier|agencia)\b/i.test(texto) || /:|\n/.test(texto));
+
 function agregarHistorial(s, rol, texto) {
   s.historial.push({ rol, texto });
   if (s.historial.length > 12) s.historial.splice(0, s.historial.length - 12);
@@ -999,6 +1090,7 @@ function promptMenu() {
 
 // Reglas de talla para la IA: el traje va por letras (con su tabla de números); los zapatos van por número directo
 function reglasTalla(producto) {
+  if (producto?.piezas) return ["- Cada camiseta lleva su talla: M, L, XL o XXL. Si el cliente pide camisetas sin decir la talla de cada una, pregúntale la talla de esas. No digas que el producto no maneja tallas."];
   if (producto?.sin_talla) return ["- Este producto no tiene tallas: no preguntes ni ofrezcas talla."];
   if (producto?.tallas?.numericas) {
     const t = producto.tallas.numericas;
@@ -1014,6 +1106,7 @@ function reglasTalla(producto) {
 
 // Regla de colores: el traje tiene el verde militar, que la IA no ofrece por su cuenta; los zapatos ofrecen sus modelos
 function reglaColores(producto) {
+  if (producto?.piezas) return "- Las camisetas vienen en los colores de la lista del producto. Si preguntan por otro color, dile que el equipo confirma si lo tenemos.";
   if (producto?.sin_talla && !producto?.modelos && producto.colores) return `- Este producto no tiene tallas. Solo viene en ${producto.colores.join(", ")}: si preguntan por otro color, diles que solo tenemos ese.`;
   if (producto?.sin_talla && !producto?.modelos) return "- Este producto no tiene tallas ni modelos para elegir. Si preguntan por colores, dile que el equipo confirma los colores disponibles.";
   if (producto?.modelos) {
@@ -1507,7 +1600,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     }
   }
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
-  if (producto.piezas && s.estado === "producto" && (!/[?¿]/.test(texto) || (!cantidadCamisetas(tn) && DISPONIBILIDAD_CAMISETAS.test(tn)))) {
+  if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || (!cantidadCamisetas(tn) && DISPONIBILIDAD_CAMISETAS.test(tn)))) {
     const rc = responderCamisetas(s, producto, texto);
     if (rc) return rc;
   }
@@ -1645,19 +1738,20 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
 
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
   // después el bot espera en silencio, como en el formulario
-  if (s.estado === "producto" && !leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))) {
+  if (s.estado === "producto" && (pareceDatosDeEntrega(texto) || (!leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))))) {
     s.estado = "formulario";
     s.textoFormulario += `\n${texto}`;
     capturarModelo(s, texto);
     s.retiro = detectaRetiro(tn, s.retiro);
     await completarEntregaIA(s, texto);
+    const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, texto) : null;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
     if (faltan.length) {
       s.pendienteRecordatorio = true;
       s.recordatorioClave = claveLista(faltan);
-      return mensajePedirDatos(faltan, producto);
+      return { texto: textoFaltan(faltan, producto, piezasInfo, mensajePedirDatos) };
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
@@ -1697,6 +1791,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const textoAntes = s.textoFormulario;
     s.textoFormulario += `\n${texto}`;
     await completarEntregaIA(s, texto);
+    const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, texto) : null;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     // Un nombre suelto solo cuenta si va con mayúsculas ("Juan Pérez"): "se ven finos" no es un nombre
     const quitados = antes.filter((x) => !faltan.includes(x));
@@ -1710,19 +1805,20 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       if (ia) return ia;
       if (!antes.length) return null;
       // La lista ya se mandó y el cliente no dio datos nuevos: no se repite
-      if (s.recordatorioClave === claveLista(antes)) return null;
+      // La misma lista otra vez: se pide lo que falta de nuevo, para que el cliente nunca se quede sin pregunta
+      const repetidaLista = s.recordatorioClave === claveLista(antes);
       s.recordatorioClave = claveLista(antes);
-      return { texto: mensajeFaltan(antes, producto) };
+      return { texto: repetidaLista ? mensajePedirDatos(antes, producto) : mensajeFaltan(antes, producto) };
     }
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
     // Cada dato que llega se confirma y se dice qué falta. Si el cliente se queda en pausa, un recordatorio lo ayuda (ver recordatoriosFormulario)
     if (faltan.length) {
       s.pendienteRecordatorio = true;
-      // Si el mensaje no quitó nada de la lista y ya se mandó esa misma lista, no se repite: solo se confirma
-      if (quitados.length === 0 && s.recordatorioClave === claveLista(faltan)) return { texto: "Anotado 😊." };
+      // Si el mensaje no quitó nada de la lista y ya se mandó esa misma lista, se vuelve a pedir lo que falta: nunca se queda sin pregunta
+      const repetida = quitados.length === 0 && s.recordatorioClave === claveLista(faltan) && !piezasInfo;
       s.recordatorioClave = claveLista(faltan);
-      return { texto: mensajeFaltan(faltan, producto) };
+      return { texto: repetida ? mensajePedirDatos(faltan, producto) : textoFaltan(faltan, producto, piezasInfo) };
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
@@ -2502,6 +2598,7 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
       forma: c.forma,
       typo: c.typo,
       n: numero ? numero.n : 1,
+      explicito: Boolean(numero),
       tal: propia ? propia.tal : tallaUnica || tallaDefault,
       propia: Boolean(propia),
     });
@@ -2575,14 +2672,64 @@ function aplicarTallaTodas(s, producto, talla) {
   s.tallaCamisetas = talla;
   return { texto: `Perfecto, todas en ${talla} 😊. ${s.cantidad ? "¿Qué colores quieres?" : "¿Cuántas camisetas y de qué colores?"}` };
 }
+// Número y color de la casa o del edificio ("casa 12 blanca", "casa azul", "depto 3"): no son camisetas
+const QUITAR_CASA = /\b(casa|edificio|departamento|depto|dpto|local|porton|fachada|pared|puerta|piso|numero|num)\b\.?(\s*#?\s*\d+[a-z]?)?(\s+(de\s+)?(color\s+)?(es\s+)?(blanc[oa]s?|negr[oa]s?|roj[oa]s?|verd[ea]s?|azul(es)?|amarill[oa]s?|gris(es)?|caf[ée]s?|naranj[ao]s?|rosad[oa]s?|celeste|crema|plomo|marr[óo]n|beige|morad[oa]|dorad[oa]|plata|platead[oa]s?|vino|caqui|terracota))?/gi;
+// En el formulario también se leen la cantidad, los colores y las tallas de las camisetas ("5 XL 3 negras y 2 blancas").
+// Devuelve lo que se anotó (anota) y la pregunta de lo que falta (pregunta). Null si el mensaje no habla de camisetas
+function leerPiezasFormulario(s, producto, texto) {
+  // El número de casa ("casa 12 blanca") no es una cantidad de camisetas: se quita antes de leer
+  const sinCasa = texto.replace(QUITAR_CASA, " ");
+  const tn = norm(normalizarTallas(sinCasa)).replace(/\s+/g, " ");
+  const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
+  const cant = cantidadCamisetas(tn);
+  const soloTalla = s.piezasPendientesTexto ? tallaSola(tn) : null;
+  const pc = soloTalla ? null : piezasDeTextoCamisetas(sinCasa, producto, s.tallaCamisetas || null);
+  // Más camisetas que la promo más grande no es un pedido: es otro número del mensaje
+  if (pc && pc.total > 8 && !cant) return null;
+  const hayPiezas = Boolean(soloTalla || cant || (pc && pc.piezas.some((p) => p.explicito)) || (pc && s.piezasPendientesTexto));
+  if (!hayPiezas) return null;
+  // Las piezas que quedaron sin talla reciben la talla que dice el cliente; las demás se suman a las que ya hay
+  const piezas = soloTalla
+    ? s.piezasPendientesTexto.map((p) => ({ ...p, tal: p.tal || soloTalla }))
+    : [...(s.piezasPendientesTexto && !cant ? s.piezasPendientesTexto : []), ...(pc ? pc.piezas : [])];
+  if (!piezas.length) {
+    // Solo la cantidad ("quiero 5 camisetas"): se pregunta de qué colores y tallas
+    if (!tramo(cant)) return { pregunta: `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?` };
+    s.cantidad = cant;
+    return { pregunta: producto.respuestas.cierre_piezas };
+  }
+  const total = piezas.reduce((t, p) => t + p.n, 0);
+  const cantidad = cant || s.cantidad || total;
+  if (!tramo(cantidad)) return { pregunta: `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?` };
+  if (total !== cantidad) {
+    s.cantidad = cantidad;
+    s.piezasPendientesTexto = piezas;
+    const faltan = cantidad - total;
+    return { pregunta: `Me confirmas: pediste ${cantidad} camisetas y me indicas ${total}. ${faltan > 0 ? `¿Me dices los colores de las ${faltan} que faltan?` : `¿Cuál quitamos para que queden ${cantidad}?`}` };
+  }
+  s.cantidad = cantidad;
+  if (piezas.some((p) => !p.tal)) {
+    s.piezasPendientesTexto = piezas;
+    const sinTalla = piezas.filter((p) => !p.tal);
+    const quien = sinTalla.length === piezas.length ? "las quieres" : `le pongo a ${enumerar(sinTalla.map(nombrePieza))}`;
+    return { pregunta: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos M, L, XL y XXL 😊.` };
+  }
+  s.piezasPendientesTexto = null;
+  s.piezasPedido = piezas;
+  s.piezas = detallePiezas(piezas);
+  return { anota: `Anotado: ${cantidad} camisetas por $${tramo(cantidad).precio.toFixed(2)} (${s.piezas}) 😊.` };
+}
+
 // Responde a la cantidad, a los colores y a las tallas del mensaje. Null si el mensaje no trae nada de eso
 function responderCamisetas(s, producto, texto) {
   const r = producto.respuestas;
   const tn = norm(normalizarTallas(texto));
   if (/\bxxxl\b/.test(tn)) return { texto: r.talla_fuera };
-  const cant = cantidadCamisetas(tn);
   // Lo que dice este mensaje, sin contar la talla que el cliente dio antes
   const delMensaje = piezasDeTextoCamisetas(texto, producto, null);
+  // La cantidad: "5 camisetas"; un número solo (cuando ya preguntamos cuántas); o las piezas con su número, aunque pregunte el precio
+  const piezasContadas = !/[?¿]/.test(texto) && delMensaje && delMensaje.piezas.some((p) => p.explicito) ? delMensaje.total : null;
+  const cant = cantidadCamisetas(tn) ?? (/^\d{1,2}$/.test(tn.trim()) ? Number(tn.trim()) : null) ?? piezasContadas;
   const conTalla = Boolean(delMensaje && delMensaje.piezas.some((p) => p.tal));
   const disponibilidad = DISPONIBILIDAD_CAMISETAS.test(tn);
   const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr/.test(tn);
