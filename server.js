@@ -3511,14 +3511,12 @@ function guardarSesiones() {
 }
 
 // ---------- Seguimientos ----------
-// Solo a clientes con producto que no terminaron el pedido y no contestaron. Se escriben dentro de las 24 horas
-// del último mensaje del cliente (así WhatsApp permite texto libre, sin plantilla), aunque sea otro día.
-// Máximo 2: el primero al menos 2 horas después del último mensaje, el segundo en la otra jornada.
+// Solo a clientes con producto que no terminaron el pedido y no contestaron. Un solo seguimiento por cada silencio:
+// se manda entre 22 horas y 23 horas 55 minutos después de su último mensaje, en su jornada: casi a la misma hora del día siguiente.
+// Así cae dentro de la ventana de 24 horas de WhatsApp, donde se puede escribir texto libre sin plantilla.
 // Jornadas (hora de Ecuador): mañana de 9:00 a 12:00 y tarde de 14:00 a 20:00.
-// Quien escribió de madrugada recibe el primer seguimiento desde las 10:00.
-const SEGUIMIENTO_VENTANA_MS = 24 * 60 * 60 * 1000;
-const SEGUIMIENTO_ESPERA_MS = 2 * 60 * 60 * 1000;
-const MAX_SEGUIMIENTOS = 2;
+const SEGUIMIENTO_DESDE_MS = 22 * 60 * 60 * 1000;
+const SEGUIMIENTO_HASTA_MS = (23 * 60 + 55) * 60 * 1000;
 
 // Minutos desde medianoche en Ecuador
 function minutosEcuador(ahora) {
@@ -3555,25 +3553,31 @@ function textoSeguimiento(s) {
   return `Hola 😊 ¿Sigues interesado en ${producto}? Si quieres, dime ${pedir} y te dejo el pedido listo.`;
 }
 
-// Cuentagotas: los seguimientos salen en lotes de SEGUIMIENTO_LOTE (5). Entre lote y lote hay una pausa de 2 a 3 minutos,
-// y entre un mensaje y otro del mismo lote una pausa corta. Así no se mandan muchos mensajes de golpe.
-// Se puede cambiar con variables de entorno (0 = sin pausa).
+// Cuentagotas: los seguimientos salen de 5 en 5 (SEGUIMIENTO_LOTE). Después de cada lote se esperan 10 minutos antes del siguiente,
+// y entre un mensaje y otro del mismo lote una pausa corta. SEGUIMIENTOS_ACTIVOS=0 apaga los seguimientos automáticos.
 function valorConDefecto(valor, porDefecto) {
   return valor === undefined || valor === "" ? porDefecto : Number(valor);
 }
+const SEGUIMIENTOS_ACTIVOS = process.env.SEGUIMIENTOS_ACTIVOS !== "0";
 const SEGUIMIENTO_LOTE = Math.max(1, valorConDefecto(process.env.SEGUIMIENTO_LOTE, 5));
-const SEGUIMIENTO_PAUSA_LOTE_MIN_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_LOTE_MIN_MS, 2 * 60 * 1000);
-const SEGUIMIENTO_PAUSA_LOTE_MAX_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_LOTE_MAX_MS, 3 * 60 * 1000);
+const SEGUIMIENTO_PAUSA_LOTE_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_LOTE_MS, 10 * 60 * 1000);
 const SEGUIMIENTO_PAUSA_CORTA_MIN_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_CORTA_MIN_MS, 3000);
 const SEGUIMIENTO_PAUSA_CORTA_MAX_MS = valorConDefecto(process.env.SEGUIMIENTO_PAUSA_CORTA_MAX_MS, 8000);
-let seguimientosEnCurso = false; // una tanda a la vez: si la anterior todavía espera, la nueva no empieza
+let seguimientosEnCurso = false; // una tanda a la vez: si la anterior todavía envía, la nueva no empieza
+let ultimoLoteAt = 0; // cuándo terminó el último lote; el siguiente espera SEGUIMIENTO_PAUSA_LOTE_MS
 
 function esperar(minMs, maxMs) {
   const ms = minMs + Math.random() * Math.max(0, maxMs - minMs);
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
-// ¿Toca un seguimiento ahora? Ventana de 24 horas, jornada, cuántos ya recibió y si el cliente sigue sin contestar
+function esperar(minMs, maxMs) {
+  const ms = minMs + Math.random() * Math.max(0, maxMs - minMs);
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+}
+
+// ¿Toca el seguimiento ahora? Uno solo por silencio: entre 22 horas y 23 h 55 min después del último mensaje del cliente, en jornada.
+// Si el cliente vuelve a escribir, su contador se reinicia y tiene un nuevo silencio.
 function puedeSeguimiento(cliente, s, ahora) {
   if (esAtendidoAMano(cliente)) return false;
   if (!s.ultimoMensaje || !s.producto) return false;
@@ -3581,36 +3585,30 @@ function puedeSeguimiento(cliente, s, ahora) {
   // Si el formulario ya tiene todos los datos, no hay nada que pedir: no se le escribe "faltan tus datos"
   if (s.estado === "formulario" && revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto).faltan.length === 0) return false;
   if (pausadoPorPersona(s, ahora)) return false;
-  const enviados = s.seguimientos || 0;
-  // Si dijo que está ocupado, solo un seguimiento: no se le escribe más de una vez
-  if (enviados >= (s.pospuestoDesde ? 1 : MAX_SEGUIMIENTOS)) return false;
+  if ((s.seguimientos || 0) >= 1) return false;
   const desde = ahora - s.ultimoMensaje;
-  if (desde > SEGUIMIENTO_VENTANA_MS) return false; // se cerró la ventana de 24 horas
-  if (enviados === 0 && desde < SEGUIMIENTO_ESPERA_MS) return false;
-  const jornada = jornadaActual(ahora);
-  if (!jornada) return false; // de noche no se escribe
-  if (enviados === 0 && jornada === "M" && minutosEcuador(ahora) < 10 * 60) return false;
-  if (enviados === 1 && jornada === s.jornadaSeguimiento) return false; // el segundo va en la otra jornada
-  return true;
+  if (desde < SEGUIMIENTO_DESDE_MS || desde > SEGUIMIENTO_HASTA_MS) return false;
+  return Boolean(jornadaActual(ahora));
 }
 
 async function ejecutarSeguimientos() {
-  if (seguimientosEnCurso) return;
+  if (!SEGUIMIENTOS_ACTIVOS || seguimientosEnCurso) return;
+  // Entre lote y lote pasan 10 minutos: si el último lote salió hace menos, se espera
+  if (Date.now() - ultimoLoteAt < SEGUIMIENTO_PAUSA_LOTE_MS) return;
   seguimientosEnCurso = true;
   try {
-    const candidatos = [...sesiones.keys()].filter((cliente) => puedeSeguimiento(cliente, sesiones.get(cliente), Date.now()));
-    if (candidatos.length) console.log("SEGUIMIENTOS_PENDIENTES", candidatos.length, "lotes de", SEGUIMIENTO_LOTE);
-    let enviadosEnTanda = 0;
-    let esperaAntes = null; // "lote" o "corta": qué pausa va antes del próximo envío
-    for (const cliente of candidatos) {
-      if (esperaAntes === "lote") {
-        console.log("SEGUIMIENTO_PAUSA_LOTE", enviadosEnTanda, new Date().toISOString());
-        await esperar(SEGUIMIENTO_PAUSA_LOTE_MIN_MS, SEGUIMIENTO_PAUSA_LOTE_MAX_MS);
-      } else if (esperaAntes === "corta") {
-        await esperar(SEGUIMIENTO_PAUSA_CORTA_MIN_MS, SEGUIMIENTO_PAUSA_CORTA_MAX_MS);
-      }
-      esperaAntes = null;
-      // Mientras esperábamos, el cliente pudo escribir, cambiar de estado o cerrarse la jornada: se revisa otra vez
+    const ahora0 = Date.now();
+    // Primero los que llevan más tiempo sin contestar: su ventana de 24 horas se cierra antes
+    const lote = [...sesiones.keys()]
+      .filter((cliente) => puedeSeguimiento(cliente, sesiones.get(cliente), ahora0))
+      .sort((a, b) => sesiones.get(a).ultimoMensaje - sesiones.get(b).ultimoMensaje)
+      .slice(0, SEGUIMIENTO_LOTE);
+    if (!lote.length) return;
+    console.log("SEGUIMIENTOS_LOTE", lote.length, new Date().toISOString());
+    let enviados = 0;
+    for (const cliente of lote) {
+      if (enviados > 0) await esperar(SEGUIMIENTO_PAUSA_CORTA_MIN_MS, SEGUIMIENTO_PAUSA_CORTA_MAX_MS);
+      // Mientras esperábamos, el cliente pudo escribir o cambiar de estado: se revisa otra vez
       const ahora = Date.now();
       const s = sesiones.get(cliente);
       if (!s || !puedeSeguimiento(cliente, s, ahora)) continue;
@@ -3619,11 +3617,11 @@ async function ejecutarSeguimientos() {
       s.seguimientos = (s.seguimientos || 0) + 1;
       s.jornadaSeguimiento = jornada;
       s.ultimoSeguimiento = ahora;
-      enviadosEnTanda++;
-      esperaAntes = enviadosEnTanda % SEGUIMIENTO_LOTE === 0 ? "lote" : "corta";
+      enviados++;
       console.log("SEGUIMIENTO", cliente, s.seguimientos, jornada, new Date().toISOString());
       guardarSesiones();
     }
+    ultimoLoteAt = Date.now();
   } finally {
     seguimientosEnCurso = false;
   }
@@ -3636,11 +3634,13 @@ async function ejecutarSeguimientos() {
 const RECORDATORIO_PAUSA_MS = Number(process.env.RECORDATORIO_PAUSA_MS) || 5 * 60 * 1000;
 
 async function recordatoriosFormulario(ahora = Date.now()) {
+  // Apagado: el seguimiento es el único mensaje automático que recibe el cliente (RECORDATORIO_FORMULARIO=1 lo enciende)
+  if (process.env.RECORDATORIO_FORMULARIO !== "1") return;
   for (const [cliente, s] of sesiones) {
     if (esAtendidoAMano(cliente)) continue;
     if (s.estado !== "formulario" || !s.pendienteRecordatorio || !s.ultimoMensaje || !s.producto || s.proveedor || s.postventa) continue;
     const desde = ahora - s.ultimoMensaje;
-    if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
+    if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_HASTA_MS) continue;
     if (!jornadaActual(ahora)) continue;
     // Un cliente que dijo que está ocupado no recibe la lista: el seguimiento lo retoma con calma
     if (s.pospuestoDesde) {
@@ -3664,6 +3664,6 @@ cargarSesiones();
 setInterval(() => {
   recordatoriosFormulario().catch((err) => console.error("Error en recordatorios:", err));
   ejecutarSeguimientos().catch((err) => console.error("Error en seguimientos:", err));
-}, Number(process.env.SEGUIMIENTO_INTERVALO_MS) || 5 * 60 * 1000);
+}, Number(process.env.SEGUIMIENTO_INTERVALO_MS) || 60 * 1000);
 
 app.listen(PORT, () => console.log(`Bot escuchando en el puerto ${PORT}`));
