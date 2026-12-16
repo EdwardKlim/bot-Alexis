@@ -510,18 +510,25 @@ function detectaRetiro(tnCrudo, actual) {
   return actual;
 }
 
-// Instrucciones para leer cómo quiere recibir el pedido el cliente, cuando las reglas no lo encuentran
-const ENTREGA_SYSTEM = `Eres el asistente de una tienda que envía productos en Ecuador por WhatsApp. El cliente puede escribir sus datos en una sola oración, con nombre, teléfono, ciudad y cómo quiere recibir el pedido. Responde solo JSON: {"entrega": "agencia" | "domicilio" | null, "agencia": true | false, "calles": true | false, "referencia": true | false}.
-- entrega = "agencia" si quiere recibirlo o retirarlo en una oficina o agencia de Servientrega (un terminal terrestre, una oficina, un punto de encomiendas de Servientrega, etc.), aunque lo diga con otras palabras. Gintracom y Laar Courier no tienen retiro en agencia: si pide recibirlo en una agencia de ellas, pon "domicilio".
-- entrega = "domicilio" si quiere que llegue a su casa o a una dirección, o si pide Gintracom o Laar Courier. null si no se sabe.
-- agencia = true si nombra el lugar de la agencia, terminal o punto donde se recoge.
-- calles = true si da una calle, una avenida o un cruce de calles.
-- referencia = true si da un lugar para llegar: "al lado de...", "frente a...", "junto a...", "cerca de...", una farmacia, un local, un banco, etc.
-Ejemplos: "envíeme al Servientrega del Terminal terrestre para Machala" -> entrega agencia, agencia true. "que quede en Babahoyo, al lado de la farmacia Fibeco" -> entrega null, referencia true. "calle Bolivar y Sucre, al lado del UPS" -> entrega domicilio, calles true, referencia true.
-Si no estás seguro, pon null o false.`;
+// Extracción: una sola lectura del mensaje del cliente. La IA devuelve los datos del pedido que estén en el texto.
+// El bot anota un dato solo si aparece en el mensaje y si es válido para el producto: así no inventa datos.
+const DATOS_SYSTEM = `Extraes los datos de un pedido de una tienda de Ecuador. El cliente escribe por WhatsApp, a veces con abreviaciones y errores (cll, av, pje, prov, ref, "serbi entrega"). Responde solo JSON, sin texto fuera de él, con estas claves; usa null o false si el mensaje no lo dice:
+{"nombre": "nombre y apellido" | null, "ciudad": "ciudad, cantón o parroquia" | null, "provincia": "provincia" | null, "entrega": "agencia" | "domicilio" | null, "agencia": true | false, "calles": true | false, "referencia": true | false, "talla": "talla" | null, "modelo": "uno de los modelos de la lista, escrito igual" | null}
+- Copia nombre, ciudad, provincia y talla tal como aparecen en el mensaje.
+- entrega = "agencia" solo si quiere recibirlo o retirarlo en una agencia u oficina de Servientrega, aunque lo diga con otras palabras. Gintracom y Laar Courier no tienen agencia: si pide una agencia de ellas, pon "domicilio".
+- entrega = "domicilio" si quiere que llegue a una casa o dirección, o si pide Gintracom o Laar Courier. null si no se sabe.
+- agencia = true si nombra el lugar de la agencia, terminal u oficina donde se recoge.
+- calles = true si da una calle, una avenida o un cruce de calles, aunque esté abreviado.
+- referencia = true si da un lugar para llegar: "al lado de...", "frente a...", una farmacia, un local, el color de la casa.
+- Si no estás seguro, pon null o false. Nunca inventes un dato que no está en el mensaje.`;
 
-async function leerEntregaIA(texto) {
+// Campos que el formulario necesita y que la extracción puede completar
+const CAMPOS_IA = ["nombre", "ciudad", "provincia", "talla", "modelo", "calles", "referencia", "agencia"];
+
+async function leerDatosIA(texto, producto) {
   if (!ANTHROPIC_API_KEY) return null;
+  const modelos = (producto?.modelos || []).map((m) => (typeof m === "string" ? m : m.nombre)).join(", ") || "ninguno";
+  const tallas = producto?.sin_talla ? "ninguna" : producto?.tallas?.numericas ? producto.tallas.numericas.join(", ") : "M, L, XL, XXL, XXXL";
   const controlador = new AbortController();
   const tiempo = setTimeout(() => controlador.abort(), 15000);
   try {
@@ -530,46 +537,73 @@ async function leerEntregaIA(texto) {
       headers: { "content-type": "application/json", "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
         model: MODELO_INTERPRETE,
-        max_tokens: 120,
-        system: ENTREGA_SYSTEM,
-        messages: [{ role: "user", content: `Mensaje del cliente: "${texto}"` }],
+        max_tokens: 300,
+        system: DATOS_SYSTEM,
+        messages: [{ role: "user", content: `Mensaje del cliente: "${texto}"\nModelos del producto: ${modelos}\nTallas del producto: ${tallas}` }],
       }),
       signal: controlador.signal,
     });
     if (!res.ok) {
-      console.error("IA_ERROR entrega", res.status);
+      console.error("IA_ERROR datos", res.status);
       return null;
     }
     const data = await res.json();
-    const salida = (data.content || []).map((b) => b.text || "").join("");
-    const json = JSON.parse(salida.match(/\{[\s\S]*\}/)[0]);
-    return {
-      entrega: json.entrega === "agencia" || json.entrega === "domicilio" ? json.entrega : null,
-      agencia: json.agencia === true,
-      calles: json.calles === true,
-      referencia: json.referencia === true,
-    };
+    const salida = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const inicio = salida.indexOf("{");
+    const fin = salida.lastIndexOf("}");
+    if (inicio < 0 || fin < inicio) throw new Error("respuesta sin JSON");
+    return JSON.parse(salida.slice(inicio, fin + 1));
   } catch (err) {
-    console.error("IA_ERROR entrega", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    console.error("IA_ERROR datos", err.name === "AbortError" ? "tiempo agotado" : err.message);
     return null;
   } finally {
     clearTimeout(tiempo);
   }
 }
 
-// Si las reglas no encuentran agencia, calles o referencia, la IA lee el mensaje y completa solo eso
-async function completarEntregaIA(s, texto) {
+// Anota lo que la IA encontró, solo si: está en el mensaje (y no se había anotado antes) y es válido para el producto
+function aplicarDatosIA(s, texto, producto, d) {
+  const textoNorm = norm(texto);
+  const limpio = (v) => (typeof v === "string" ? v.trim() : "");
+  // Palabra completa: una talla "L" no cuenta si solo está dentro de otra palabra
+  const enTexto = (v) => {
+    if (!v) return false;
+    const escapado = norm(v).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![a-z0-9])${escapado}(?![a-z0-9])`).test(textoNorm);
+  };
+  const nombre = limpio(d.nombre);
+  if (!s.nombreIA && enTexto(nombre)) s.nombreIA = titulo(nombre);
+  const provincia = limpio(d.provincia);
+  if (!s.provinciaIA && enTexto(provincia)) s.provinciaIA = titulo(provincia);
+  const ciudad = limpio(d.ciudad);
+  if (!s.ciudad && enTexto(ciudad)) s.ciudad = titulo(ciudad);
+  const talla = limpio(d.talla).toUpperCase();
+  const tallaValida = producto.sin_talla ? false : producto.tallas?.numericas ? producto.tallas.numericas.map(String).includes(talla) : ["M", "L", "XL", "XXL", "XXXL"].includes(talla);
+  if (!s.talla && tallaValida && enTexto(limpio(d.talla))) s.talla = talla;
+  const modelo = limpio(d.modelo);
+  if (!s.modelo && modelo && producto.modelos) {
+    const nombres = producto.modelos.map((m) => (typeof m === "string" ? m : m.nombre));
+    const encontrado = nombres.find((n) => norm(n) === norm(modelo));
+    if (encontrado) s.modelo = encontrado;
+  }
+  s.entregaIA = {
+    calles: Boolean(s.entregaIA?.calles || d.calles === true),
+    referencia: Boolean(s.entregaIA?.referencia || d.referencia === true),
+    agencia: Boolean(s.entregaIA?.agencia || d.agencia === true),
+  };
+  if (d.entrega === "agencia") s.retiro = true;
+}
+
+// Si las reglas dejan algún campo sin encontrar, la IA lee el mensaje completo una vez y completa solo eso
+async function completarDatosIA(s, texto) {
   if (!ANTHROPIC_API_KEY) return;
   const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
-  if (!faltan.some((f) => f === "calles" || f === "agencia" || f === "referencia")) return;
-  const lectura = await leerEntregaIA(texto);
-  if (!lectura) return;
-  s.entregaIA = {
-    calles: Boolean(s.entregaIA?.calles || lectura.calles),
-    referencia: Boolean(s.entregaIA?.referencia || lectura.referencia),
-    agencia: Boolean(s.entregaIA?.agencia || lectura.agencia),
-  };
-  if (lectura.entrega === "agencia") s.retiro = true;
+  if (!faltan.some((f) => CAMPOS_IA.includes(f))) return;
+  // Una sola palabra ("Quito", "XL") la lee la regla; la IA se usa para mensajes con más de una palabra
+  if (texto.trim().split(/\s+/).length < 2) return;
+  const d = await leerDatosIA(texto, s.producto);
+  if (!d) return;
+  aplicarDatosIA(s, texto, s.producto, d);
 }
 
 function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
@@ -584,13 +618,13 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const telefono = /(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(t) || Boolean(conocidos.telefono);
   const sinTelefono = t.replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, "");
   // Un nombre suelto solo cuenta si parece nombre: "Esa tela no pica" o "Sería por Servientrega" no lo son
-  const nombre = nombreEnTexto(texto) || valores.some(
+  const nombre = nombreEnTexto(texto) || Boolean(conocidos.nombre) || valores.some(
     (v) => pareceNombreSuelto(v) && !/calle|avenida|\bav\b|talla|provincia|ciudad|canton|referencia|frente|agencia|retir/.test(norm(v))
   );
   // La ciudad y la provincia no se buscan en la línea del nombre ("Vinces" puede ser un apellido)
   const tSinNombres = norm(sinLineasDeNombre(texto));
   const ciudad = CIUDADES.test(tSinNombres) || /provincia|ciudad|canton/.test(tSinNombres);
-  const provincia = PROVINCIAS.test(tSinNombres) || CIUDAD_CON_PROVINCIA.test(tSinNombres) || Boolean(provinciaDeCiudad(conocidos.ciudad)) || /provincia/.test(tSinNombres);
+  const provincia = PROVINCIAS.test(tSinNombres) || CIUDAD_CON_PROVINCIA.test(tSinNombres) || Boolean(provinciaDeCiudad(conocidos.ciudad)) || Boolean(conocidos.provincia) || /provincia/.test(tSinNombres);
   // "Km 1 Urb Río Grande" cuenta como calle: es una vía y una urbanización
   const marcas = (t.match(/\b(calle|av|avenida|pasaje|via|callejon|barrio|sector|bulevar|km|kilometro|urb|urbanizacion|ciudadela)\b/g) || []).length;
   const conector = /\s(y|e|entre|esquina|con)\s|\/|&/.test(t);
@@ -992,7 +1026,7 @@ const RESPUESTA_CORTESIA = (texto) =>
   /hola|buen/.test(norm(texto)) ? `¡Hola! ${PRESENTACION.replace(" 😊.", " 😊.")} Estamos para ayudarte en lo que necesites.` : "¡Con gusto! 😊 Estamos para ayudarte en lo que necesites.";
 
 // Lo que el formulario ya sabe de la talla, el modelo y la ciudad
-const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo, telefono: s.telefono, piezas: s.piezas, calles: s.entregaIA?.calles, referencia: s.entregaIA?.referencia, agencia: s.entregaIA?.agencia });
+const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo, telefono: s.telefono, piezas: s.piezas, nombre: s.nombreIA, provincia: s.provinciaIA, calles: s.entregaIA?.calles, referencia: s.entregaIA?.referencia, agencia: s.entregaIA?.agencia });
 
 // Lee una respuesta corta con talla, modelo y/o ciudad: "XL", "Quito", "XL, Quito", "talla L para Guayaquil",
 // "40 blanco con azul para Quito". Si trae otras palabras, devuelve null y el mensaje se trata como una pregunta normal.
@@ -2035,7 +2069,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     // Un dato nuevo (una calle, un número, lo que faltaba) se anota. Si ya están todos, el resumen vuelve a pedir el OK
     if (!esPregunta && (/\d/.test(texto) || PISTA_DATO.test(tn) || (pendientes && !esOK && !esSocial(tn)))) {
       s.textoFormulario += `\n${texto}`;
-      await completarEntregaIA(s, texto);
+      await completarDatosIA(s, texto);
       const { faltan: nuevos } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
       s.faltanShopify = nuevos.length ? nuevos : null;
       return { texto: nuevos.length ? mensajeFaltan(nuevos, producto) : resumen(s, producto) };
@@ -2067,7 +2101,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     s.textoFormulario += `\n${sinLineasDeConsulta(texto, producto)}`;
     capturarColorYTalla(s, texto);
     s.retiro = detectaRetiro(tn, s.retiro);
-    await completarEntregaIA(s, texto);
+    await completarDatosIA(s, texto);
     const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, texto) : null;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     if (talla) s.talla = talla;
@@ -2130,7 +2164,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const antes = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto).faltan;
     const textoAntes = s.textoFormulario;
     if (soloDatos.trim()) s.textoFormulario += `\n${sinLineasDeConsulta(soloDatos, producto)}`;
-    await completarEntregaIA(s, texto);
+    await completarDatosIA(s, texto);
     const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, partesPiezas.piezas || texto) : null;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     // Un nombre suelto solo cuenta si va con mayúsculas ("Juan Pérez"): "se ven finos" no es un nombre
