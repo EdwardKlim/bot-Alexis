@@ -270,7 +270,7 @@ function respuestaDeVarias(intents, producto, s) {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 
@@ -316,7 +316,7 @@ const PROVINCIA_DE_CIUDAD = {
   // Galápagos
   "puerto baquerizo moreno": "Galápagos", "puerto ayora": "Galápagos", "san cristobal": "Galápagos",
   // Guayas
-  guayaquil: "Guayas", daule: "Guayas", duran: "Guayas", milagro: "Guayas", samborondon: "Guayas", balzar: "Guayas", colimes: "Guayas",
+  guayaquil: "Guayas", playas: "Guayas", daule: "Guayas", duran: "Guayas", milagro: "Guayas", samborondon: "Guayas", balzar: "Guayas", colimes: "Guayas",
   "el triunfo": "Guayas", empalme: "Guayas", naranjal: "Guayas", naranjito: "Guayas", palestina: "Guayas", "pedro carbo": "Guayas",
   salitre: "Guayas", "santa lucia": "Guayas", yaguachi: "Guayas", nobol: "Guayas", "isidro ayora": "Guayas",
   "lomas de sargentillo": "Guayas", "simon bolivar": "Guayas",
@@ -369,7 +369,7 @@ const CIUDAD_CON_PROVINCIA = new RegExp(`(?<![a-z])(?:${alternativas(NOMBRES_DE_
 // Provincia de la ciudad dicha ("Cuenca" → Azuay), o null si no es una ciudad de la lista
 const provinciaDeCiudad = (ciudad) => (ciudad ? PROVINCIA_DE_CIUDAD[norm(ciudad)] || null : null);
 // Provincia del pedido: la de la ciudad que dijo el cliente, en el chat o en el formulario. Sin ciudad de la lista, null
-const provinciaDelPedido = (s) => provinciaDeCiudad(s.ciudad || ciudadEnTexto(s.textoFormulario || ""));
+const provinciaDelPedido = (s) => provinciaDeCiudad(s.ciudad || ciudadEnTexto(sinLineasDeNombre(s.textoFormulario || "")));
 const TODOS_LOS_NOMBRES = [...new Set([...LUGARES.nombres, ...CIUDADES_BASE.source.split("|"), ...NOMBRES_DE_CIUDAD])];
 // Nombres seguros: el bot los reconoce directo
 const CIUDADES = new RegExp(`(?<![a-z])(?:${alternativas(TODOS_LOS_NOMBRES.filter((n) => !AMBIGUOS.has(n)))})(?![a-z])`);
@@ -478,14 +478,14 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   // El número desde el que escribe el cliente es su WhatsApp: no se le vuelve a pedir
   const telefono = /(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(t) || Boolean(conocidos.telefono);
   const sinTelefono = t.replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, "");
+  // Un nombre suelto solo cuenta si parece nombre: "Esa tela no pica" o "Sería por Servientrega" no lo son
   const nombre = nombreEnTexto(texto) || valores.some(
-    (v) =>
-      /^[a-zñáéíóú]{2,}\s+[a-zñáéíóú]{2,}/i.test(v) &&
-      !/\d/.test(v) &&
-      !/calle|avenida|\bav\b|talla|provincia|ciudad|canton|referencia|frente|agencia|retir/.test(norm(v))
+    (v) => pareceNombreSuelto(v) && !/calle|avenida|\bav\b|talla|provincia|ciudad|canton|referencia|frente|agencia|retir/.test(norm(v))
   );
-  const ciudad = CIUDADES.test(t) || /provincia|ciudad|canton/.test(t);
-  const provincia = PROVINCIAS.test(t) || CIUDAD_CON_PROVINCIA.test(t) || Boolean(provinciaDeCiudad(conocidos.ciudad)) || /provincia/.test(t);
+  // La ciudad y la provincia no se buscan en la línea del nombre ("Vinces" puede ser un apellido)
+  const tSinNombres = norm(sinLineasDeNombre(texto));
+  const ciudad = CIUDADES.test(tSinNombres) || /provincia|ciudad|canton/.test(tSinNombres);
+  const provincia = PROVINCIAS.test(tSinNombres) || CIUDAD_CON_PROVINCIA.test(tSinNombres) || Boolean(provinciaDeCiudad(conocidos.ciudad)) || /provincia/.test(tSinNombres);
   // "Km 1 Urb Río Grande" cuenta como calle: es una vía y una urbanización
   const marcas = (t.match(/\b(calle|av|avenida|pasaje|via|callejon|barrio|sector|bulevar|km|kilometro|urb|urbanizacion|ciudadela)\b/g) || []).length;
   const conector = /\s(y|e|entre|esquina|con)\s|\/|&/.test(t);
@@ -681,7 +681,7 @@ function ultimaPreguntaFue(s) {
 // Devuelve la palabra si es ciudad, null si la IA dice que no, y undefined si la IA no respondió
 const MODELO_INTERPRETE = process.env.MODELO_INTERPRETE || "claude-sonnet-5-5";
 // Palabras comunes que no se toman como ciudad aunque la IA no responda
-const PALABRAS_COMUNES = new Set(["mira", "sur", "norte", "centro", "central", "libre", "buena", "bueno", "sin", "nota", "real", "lomas", "pacto", "quero", "ventanas", "playas", "limon", "cambio", "firma", "deseo", "joya", "monjas", "palmar", "cajas", "colorado", "dorado", "caracol", "pasaje", "union", "victoria", "esperanza", "unidad", "progreso", "nueva", "nuevo"]);
+const PALABRAS_COMUNES = new Set(["mira", "sur", "norte", "centro", "central", "libre", "buena", "bueno", "sin", "nota", "real", "lomas", "pacto", "quero", "ventanas", "limon", "cambio", "firma", "deseo", "joya", "monjas", "palmar", "cajas", "colorado", "dorado", "caracol", "pasaje", "union", "victoria", "esperanza", "unidad", "progreso", "nueva", "nuevo"]);
 async function interpretarCiudad(texto, palabras, s) {
   if (!ANTHROPIC_API_KEY) return undefined;
   const ultimo = [...(s.historial || [])].reverse().find((h) => h.rol === "assistant")?.texto || "";
@@ -1011,6 +1011,74 @@ const esDatoSuelto = (texto) => {
 // aunque también diga la talla, la ciudad o las camisetas ("Galo Ortega calle 10 de agosto, Cuenca, 5 XL 3 negras")
 const pareceDatosDeEntrega = (texto) =>
   esDatoSuelto(texto) && (/\d{7,}/.test(texto) || /\b(calle|avenida|av|casa|referencia|barrio|sector|pasaje|frente|esquina|servientrega|gintracom|laar|courier|agencia)\b/i.test(texto) || /:|\n/.test(texto));
+
+// Palabras que no son parte de un nombre: artículos, verbos y palabras de la venta ("Esa tela no pica" no es un nombre)
+const PALABRAS_QUE_NO_SON_NOMBRE = new Set(
+  "el la los las un una unos unas de del al en por para con sin que es son esa ese eso esta este esto esas esos no si pero y o a me mi mis tu tus su sus lo le les se ya ni hay tiene tienen tengo quiero quisiera puedo puede pueden podria podrian porque como cuando donde cuanto cuanta cuantos cual cuales pica tela telas solo pregunto pregunta preguntar duda consulta envio envia envien entrega pago pagas precio cuesta valor camiseta camisetas talla tallas color colores negro negra negros negras blanco blanca blancos blancas caqui abano verde azul rojo gris listo ok gracias hola buenas buenos noches tardes dias calle av avenida frente casa oficina agencia terminal retirar retirarla retiro servientrega gintracom laar courier sirve seria ayuda ayudar algo oversize oversight overzie muy bien bueno bonita bonito cambiar cambio domicilio"
+    .split(" ")
+);
+// Un nombre suelto: entre 2 y 4 palabras, sin números y sin palabras de la venta ("Ana María López Vera", "pedro gomez")
+function pareceNombreSuelto(linea) {
+  const v = String(linea || "").trim();
+  if (!v || /\d/.test(v) || NO_ES_NOMBRE.test(v)) return false;
+  const palabras = norm(v).match(/[a-zñ]+/g) || [];
+  return palabras.length >= 2 && palabras.length <= 4 && palabras.every((p) => !PALABRAS_QUE_NO_SON_NOMBRE.has(p));
+}
+// Para buscar la ciudad no se mira la línea del nombre: un apellido puede ser el nombre de un pueblo ("Vinces")
+const sinLineasDeNombre = (texto) => String(texto || "").split("\n").filter((l) => !pareceNombreSuelto(l)).join("\n");
+// ¿El mensaje trae un dato del pedido? Un número (teléfono, casa, cantidad), una calle, una referencia, una agencia o un domicilio,
+// una ciudad o un nombre. Sin ninguno, es una pregunta o un comentario sobre el producto
+function tieneDatoDelPedido(texto) {
+  const t = norm(texto);
+  return (
+    /\d/.test(texto) ||
+    /\b(calle|avenida|av|pasaje|via|barrio|sector|urbanizacion|ciudadela|conjunto|edificio|casa|departamento|depto|frente|al lado|al costado|esquina|junto|cerca|enfrente|referencia|servientrega|gintracom|laar|courier|agencia|oficina|terminal|sucursal|cooperativa|correos|retir\w*|domicilio|direccion)\b/.test(t) ||
+    CIUDADES.test(t) ||
+    texto.split(/\n|,/).some(pareceNombreSuelto)
+  );
+}
+// Frases con las que el cliente dice que pregunta ("solo pregunto", "tengo una duda")
+const MARCAS_CONSULTA = /\b(pregunt\w*|duda|consult\w*|curiosidad|quisiera saber|quiero saber|saber si|saber que|me explica\w*|me puede decir|me puedes decir)\b/;
+// Lo que el cliente pregunta sobre el producto. Solo cuentan las que no pueden ser un dato del pedido ("cambiar", "seguro" o "ciudad" no lo son)
+const INTENCIONES_CONSULTA = ["precio", "envio", "pago", "material", "comodidad", "medidas", "dimension", "pintura", "video", "descripcion", "tallaje", "diferencia", "oversize", "enfria"];
+// Una consulta: el cliente pregunta algo o comenta sobre el producto, tenga o no signo de interrogación ("Esa tela no pica / Solo pregunto").
+// Una consulta no es un dato del pedido: no se guarda en el formulario
+function esConsulta(texto, tn, producto = null) {
+  if (/[?¿]/.test(texto)) return true;
+  if (tieneDatoDelPedido(texto)) return false;
+  return MARCAS_CONSULTA.test(tn) || intencionesDelMensaje(tn, producto).some((k) => INTENCIONES_CONSULTA.includes(k));
+}
+// Solo consulta: ningún dato del pedido en el mismo mensaje
+const esConsultaSola = (texto, tn, producto = null) => esConsulta(texto, tn, producto) && !tieneDatoDelPedido(texto);
+// Pregunta sin signo de interrogación ("Sería por Servientrega"): se contesta, no se guarda
+const PREGUNTA_CONDICIONAL = /\b(seria|podria|sera posible|es posible)\b/;
+// En un mensaje con datos, cada línea que es solo una pregunta se quita antes de guardar el pedido
+// ("Esa tela no pica / Solo pregunto / Para retirarla en oficina" guarda solo la última línea)
+// Una pregunta con signo ("¿Cuánto cuesta el envío a Quito?") es consulta, salvo que traiga palabras de dirección
+const PALABRAS_DE_DIRECCION_LINEA = /\b(calle|avenida|av|pasaje|via|barrio|sector|urbanizacion|ciudadela|conjunto|edificio|casa|departamento|depto|esquina|referencia|agencia|oficina|terminal|sucursal|retir\w*|domicilio)\b/;
+const lineaDeConsulta = (l, producto) => {
+  if (/\d/.test(l)) return false;
+  const tn = norm(l).trim();
+  if (PREGUNTA_CONDICIONAL.test(tn)) return true;
+  if (/[?¿]/.test(l)) return !PALABRAS_DE_DIRECCION_LINEA.test(tn);
+  return esConsultaSola(l, tn, producto);
+};
+function sinLineasDeConsulta(texto, producto = null) {
+  return String(texto || "").split("\n").filter((l) => !lineaDeConsulta(l, producto)).join("\n");
+}
+// Une dos respuestas en una: primero lo que preguntó el cliente y después lo que falta del pedido
+function unirRespuestas(a, b) {
+  const A = typeof a === "string" ? { texto: a } : a;
+  const B = typeof b === "string" ? { texto: b } : b;
+  return { ...B, texto: [...[A.texto].flat(), ...[B.texto].flat()], cierre: B.cierre || A.cierre };
+}
+// Contesta lo que el cliente pregunta dentro del formulario (solo las preguntas que tienen respuesta en el producto)
+function respuestaPreguntasFormulario(s, intents, producto) {
+  const preguntas = intents.filter((k) => PREGUNTAS_EN_FORMULARIO.includes(k));
+  if (!preguntas.length) return null;
+  s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
+  return respuestaDeVarias(preguntas.slice(0, 3), producto, s);
+}
 
 function agregarHistorial(s, rol, texto) {
   s.historial.push({ rol, texto });
@@ -1342,8 +1410,9 @@ function buscarNumeroTalla(texto, producto = null) {
 const tieneNumeroTabla = (texto, producto = null) => regexNumeroTabla(producto).test(norm(texto));
 
 // La ciudad de nuestra lista que aparece en el mensaje, si hay alguna
+// Una ciudad dicha después de "y" (av 15 de agosto y paquisha) es una calle cruzada, no la ciudad del pedido
 function ciudadEnTexto(texto) {
-  const m = norm(texto).match(new RegExp(`(?<![a-z])(?:${CIUDADES.source})(?![a-z])`));
+  const m = norm(texto).match(new RegExp(`(?<![a-z])(?<!\\by )(?:${CIUDADES.source})(?![a-z])`));
   return m ? titulo(m[0]) : null;
 }
 
@@ -1749,9 +1818,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
 
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
   // después el bot espera en silencio, como en el formulario
-  if (s.estado === "producto" && (pareceDatosDeEntrega(texto) || (!leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))))) {
+  if (s.estado === "producto" && !esConsultaSola(texto, tn, producto) && (pareceDatosDeEntrega(texto) || (!leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))))) {
     s.estado = "formulario";
-    s.textoFormulario += `\n${texto}`;
+    s.textoFormulario += `\n${sinLineasDeConsulta(texto, producto)}`;
     capturarModelo(s, texto);
     s.retiro = detectaRetiro(tn, s.retiro);
     await completarEntregaIA(s, texto);
@@ -1774,23 +1843,29 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (eeuu) return eeuu;
     // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
     s.retiro = detectaRetiro(tn, s.retiro);
-    const intent = intencion(tn, producto);
     const intents = intencionesDelMensaje(tn, producto);
-    // Una pregunta con signo de interrogación no es un dato solo por ser larga
-    const esPregunta = /[?¿]/.test(texto) && intent && PREGUNTAS_EN_FORMULARIO.includes(intent);
-    const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || (texto.length > 60 && !esPregunta);
-    // Una descripción de la casa ("casa verde frente al parque") no es una pregunta sobre el producto
-    const pideInfo = /[?¿]/.test(texto) || !PISTA_DATO.test(tn) || ["diferencia", "descripcion", "tallaje"].includes(intent);
-    if (intent && intents[0] === intent && PREGUNTAS_EN_FORMULARIO.includes(intent) && !pareceDato && pideInfo) {
-      // Si pregunta dos cosas ("el envío y el pago") se contestan las dos
-      const respuesta = respuestaDeVarias(intents.filter((k) => PREGUNTAS_EN_FORMULARIO.includes(k)).slice(0, 3), producto, s);
-      s.preguntasSinCierre = (s.preguntasSinCierre || 0) + 1;
-      if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return respuesta;
-      // Después de varias preguntas el bot no se queda solo respondiendo: vuelve a pedir los datos para cerrar
-      const base = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
-      return { ...base, texto: [...[base.texto].flat(), TEXTO_CIERRE_FORMULARIO, pedirFormulario(s, r)] };
+    // Una talla que la tienda no tiene ("talla s") no se anota en el pedido: se dice cuáles hay
+    if (/\btalla\s+(xxs|xs|s|4xl|5xl)\b/.test(tn) && producto.respuestas?.talla_fuera && !producto.tallas?.numericas) {
+      return { texto: producto.respuestas.talla_fuera };
     }
-
+    // Una consulta ("Esa tela no pica / Solo pregunto") se contesta y no se guarda como dato del pedido
+    if (esConsultaSola(texto, tn, producto)) {
+      const respuesta = respuestaPreguntasFormulario(s, intents, producto);
+      if (respuesta) {
+        if (s.preguntasSinCierre < PREGUNTAS_PARA_CIERRE) return respuesta;
+        // Después de varias preguntas el bot no se queda solo respondiendo: vuelve a pedir los datos para cerrar
+        const base = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+        return { ...base, texto: [...[base.texto].flat(), TEXTO_CIERRE_FORMULARIO, pedirFormulario(s, r)] };
+      }
+      const ia = await respuestaIA(s, "formulario");
+      if (ia) return ia;
+      return { texto: MARCAS_CONSULTA.test(tn) ? "Claro 😊, dime tu pregunta." : r.desconocida };
+    }
+    // Si trae una pregunta y un dato ("Ana López, Quito, ¿cuánto cuesta el envío?") la pregunta se contesta primero y el dato se guarda
+    const antesDatos = esConsulta(texto, tn, producto) ? respuestaPreguntasFormulario(s, intents, producto) : null;
+    const datos = await (async () => {
+    // Una pregunta con signo de interrogación no es un dato solo por ser larga
+    const pareceDato = /\d/.test(texto) || /:|\n/.test(texto) || texto.length > 60;
     if (esSocial(tn)) {
       const ia = await respuestaIA(s, "formulario");
       if (ia) return ia;
@@ -1800,7 +1875,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     capturarModelo(s, texto);
     const antes = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto).faltan;
     const textoAntes = s.textoFormulario;
-    s.textoFormulario += `\n${texto}`;
+    s.textoFormulario += `\n${sinLineasDeConsulta(texto, producto)}`;
     await completarEntregaIA(s, texto);
     const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, texto) : null;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
@@ -1833,6 +1908,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
+    })();
+    if (!antesDatos) return datos;
+    return datos ? unirRespuestas(antesDatos, datos) : antesDatos;
   }
 
   // El cliente responde a la pregunta de cierre: "sí" empieza el pedido; una talla, una ciudad o las dos
@@ -2400,7 +2478,9 @@ function encolarDatosFormulario(cliente, texto, fotoCitada) {
   const fotoPrevia = espera?.fotoCitada;
   clearTimeout(espera?.timer);
   datosEnEspera.delete(cliente);
-  if (/[?¿]/.test(texto)) {
+  // Una pregunta o un comentario sobre el producto ("Esa tela no pica / Solo pregunto") no espera: se contesta ya,
+  // y antes se contestan los datos que estaban en espera
+  if (esConsulta(texto, norm(texto).trim(), sesionDe(cliente).producto)) {
     if (previos.length) enFila(cliente, () => contestar(cliente, previos, fotoPrevia));
     enFila(cliente, () => contestar(cliente, [texto], fotoCitada));
     return;
