@@ -2096,21 +2096,28 @@ async function responderAudio(cliente, mensaje) {
 }
 
 // ----- UBICACIÓN Y FOTOS: cuentan como datos de envío, igual que un mensaje escrito -----
-// Lo que la IA debe hacer con una imagen: dirección, producto o cualquier otra cosa
+// Lo que la IA debe hacer con una imagen: qué producto muestra, dirección, pedido escrito o cualquier otra cosa
 function promptImagen(s) {
-  const producto = s.producto
-    ? `Producto que le interesa al cliente: ${s.producto.nombre}, ${precioTexto(s.producto)} con envío gratis, pago en efectivo al recibir.`
-    : "Todavía no sabemos qué producto le interesa. Nuestro producto es el KIT-01: traje impermeable de 2 piezas para la lluvia, $26.50 con envío gratis.";
+  const catalogo = Object.values(PRODUCTOS).map(
+    (p) => `- ${p.codigo}: ${p.nombre}, ${precioTexto(p)}. Se reconoce por: ${p.palabras.slice(0, 6).join(", ")}.`
+  );
+  const elegido = s.producto
+    ? `El cliente ya eligió ${s.producto.nombre} (${s.producto.codigo}).`
+    : "El cliente todavía no ha elegido producto.";
   return [
-    "Eres Alexis, el asistente de ventas de Vivo Store, una tienda de Ecuador. Atiendes clientes por WhatsApp.",
-    producto,
-    "Un cliente te manda una imagen. Interprétala y responde en español neutral de Ecuador, de tú, en una o dos frases cortas que terminen con una pregunta.",
-    '- Si la imagen muestra una dirección o un lugar para llegar, saca solo los datos útiles de llegada: calle o nombre de calle si se lee, número o descripción de la casa, color de la casa o del portón, y un local cercano. Ponlos en "direccion".',
-    '- Si la imagen es del producto, de un anuncio o de una conversación sobre el kit para la lluvia, di qué ves, pregunta qué talla necesita y pon "tipo": "producto".',
-    "- Si la imagen trae una pregunta o un mensaje, responde a eso usando solo la información del producto.",
-    "- No describas ni identifiques personas. No inventes stock, descuentos ni fechas.",
-    '- Si la imagen trae un pedido o un mensaje que escribió el cliente (colores, tallas, cantidades, una pregunta), copia ese texto tal como está en "texto". No copies el texto del anuncio ni de la tienda.',
-    '- Responde solo con JSON, sin texto fuera de él: {"tipo": "direccion" | "producto" | "otra", "direccion": "datos de llegada o vacío", "texto": "pedido o mensaje del cliente, o vacío", "respuesta": "respuesta corta para el cliente"}.',
+    "Eres Alexis, el asistente de ventas de Vivo Store, una tienda de Ecuador. Atiendes clientes por WhatsApp, como lo haría una persona de la tienda.",
+    "Estos son los productos que vendemos:",
+    ...catalogo,
+    elegido,
+    'Un cliente te manda una imagen. Primero mira qué producto de la lista muestra. Una prenda, una captura del anuncio, una carta de colores o una foto del producto cuentan como ese producto: pon su código en "producto". Si lo que se ve no es de la lista, deja "producto" vacío y dilo con honestidad en la respuesta; no lo asignes a otro producto.',
+    "Si la foto muestra un producto de la lista, nunca le preguntes al cliente qué producto busca.",
+    "Luego interpreta la imagen:",
+    '- Si muestra una dirección o un lugar para llegar, saca solo los datos útiles: calle o nombre de calle si se lee, número o descripción de la casa, color de la casa o del portón, y un local cercano. Ponlos en "direccion".',
+    '- Si trae un pedido o un mensaje que escribió el cliente (colores, tallas, cantidades, una pregunta), copia ese texto tal como está en "texto". No copies el texto del anuncio ni de la tienda.',
+    "- Si trae una pregunta, responde usando solo la información de la lista. No inventes stock, descuentos ni fechas.",
+    "- Si el producto de la foto es distinto del que ya eligió el cliente, dilo y pregunta si lo quiere también o si lo cambia.",
+    "Responde en español neutral de Ecuador, de tú, en una o dos frases cortas. No describas ni identifiques personas.",
+    'Responde solo con JSON, sin texto fuera de él: {"producto": "código de la lista o vacío", "tipo": "direccion" | "producto" | "pedido" | "otra", "direccion": "datos de llegada o vacío", "texto": "pedido o mensaje del cliente, o vacío", "respuesta": "respuesta corta para el cliente"}.',
   ].join("\n");
 }
 
@@ -2152,9 +2159,11 @@ async function leerImagen(bytes, mime, leyenda, s) {
     const inicio = texto.indexOf("{");
     const fin = texto.lastIndexOf("}");
     if (inicio < 0 || fin < inicio) return null;
-    const { tipo, direccion, respuesta, texto: pedido } = JSON.parse(texto.slice(inicio, fin + 1));
+    const { tipo, direccion, respuesta, texto: pedido, producto } = JSON.parse(texto.slice(inicio, fin + 1));
+    const codigo = String(producto || "").trim().toUpperCase();
     return {
       tipo: String(tipo || "otra"),
+      producto: PRODUCTOS[codigo] ? codigo : null,
       direccion: String(direccion || "").trim() || null,
       texto: String(pedido || "").trim() || null,
       respuesta: String(respuesta || "").trim() || null,
@@ -2332,6 +2341,41 @@ async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
   return { texto: lectura.respuesta || "No alcanzo a ver marcados los colores en la foto 😊. ¿Me dices cuáles quieres y en qué talla?" };
 }
 
+// Estados en los que el cliente ya tiene un pedido en curso: una foto no cambia el producto
+const ESTADOS_CON_PEDIDO = ["formulario", "confirmacion", "pedido_recibido", "humano"];
+
+// Si ya dio talla, modelo, cantidad, colores o ciudad, el pedido no cambia de producto por una foto
+function hayDatosDelPedido(s) {
+  return Boolean((s.talla && s.talla !== "Única") || s.modelo || s.cantidad || s.piezasPedido || s.piezasPendientes || s.ciudad);
+}
+
+// La foto de otro producto cambia la conversación solo si todavía no hay datos del pedido. Se borra lo que era de las camisetas
+function cambiarProductoPorFoto(s, producto) {
+  s.producto = producto;
+  s.estado = "producto";
+  s.talla = producto.sin_talla ? "Única" : null;
+  s.modelo = null;
+  s.cantidad = null;
+  s.piezas = null;
+  s.piezasPedido = null;
+  s.piezasPendientes = null;
+  s.piezasPendientesTexto = null;
+  s.confirmarPiezas = false;
+}
+
+// La foto muestra el mismo producto que el cliente ya eligió: se confirma y se sigue con lo que falta
+function confirmarProductoDeFoto(s) {
+  const acuse = "Sí, es el mismo producto que elegiste 😊.";
+  if (s.estado === "formulario") {
+    const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
+    return faltan.length ? { texto: [acuse, mensajeFaltan(faltan, s.producto)] } : acuse;
+  }
+  // Si el último mensaje del bot ya hizo una pregunta, no se repite: sigue pendiente
+  const ultimo = (s.historial || []).filter((h) => h.rol === "assistant").pop()?.texto || "";
+  if (/[?¿]/.test(ultimo)) return acuse;
+  return { texto: acuse, cierre: cierreFaltante(s, s.producto) || "¿Te dejo el pedido listo? 😊" };
+}
+
 async function responderFoto(cliente, mensaje) {
   const s = sesionDe(cliente);
   let bytes = null;
@@ -2341,24 +2385,28 @@ async function responderFoto(cliente, mensaje) {
   } catch (err) {
     console.error("FOTO_NO_DESCARGADA", err.message);
   }
-  // Camisetas: la foto trae los colores marcados, nunca es una dirección
-  if (s.producto?.piezas) return responderFotoCamisetas(cliente, s, bytes, mime, mensaje.image?.caption);
-  const imagen = bytes ? await leerImagen(bytes, mime, mensaje.image?.caption, s) : null;
+  const leyenda = mensaje.image?.caption;
+  const imagen = bytes ? await leerImagen(bytes, mime, leyenda, s) : null;
+  // Lo que muestra la foto dice de qué producto habla el cliente: no se le pregunta cuál es
+  const deFoto = imagen?.producto ? PRODUCTOS[imagen.producto] : null;
+  const pedidoAbierto = ESTADOS_CON_PEDIDO.includes(s.estado) || hayDatosDelPedido(s);
+  const eligioAhora = Boolean(deFoto && deFoto !== s.producto && !pedidoAbierto);
+  if (eligioAhora) cambiarProductoPorFoto(s, deFoto);
+  // La foto de un lugar para llegar entra al formulario, con cualquier producto
   if (imagen?.direccion) {
     return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${imagen.direccion}`, "📷 Recibí tu foto, gracias.", cliente);
   }
-  if (imagen?.texto) return responder(cliente, imagen.texto);
-  if (imagen?.respuesta) {
-    // Si la imagen habla del kit y el cliente todavía no tenía producto, queda registrado
-    if (!s.producto && imagen.tipo === "producto" && PRODUCTOS["KIT-01"]) {
-      s.producto = PRODUCTOS["KIT-01"];
-      s.estado = "producto";
-    }
-    return imagen.respuesta;
+  // Camisetas: la foto trae los colores marcados, la captura del anuncio o un pedido escrito
+  if (s.producto?.piezas && (!deFoto || deFoto.codigo === s.producto.codigo)) {
+    return responderFotoCamisetas(cliente, s, bytes, mime, leyenda);
   }
-  return s.producto
-    ? "Recibí tu foto 📷, gracias. ¿Me escribes la calle principal y la referencia para llegar?"
-    : "Recibí tu foto 📷. ¿Qué producto te interesa?";
+  // Producto que la foto muestra y que el cliente todavía no tenía: se atiende como si lo hubiera escrito
+  if (eligioAhora) return imagen.texto ? responder(cliente, imagen.texto) : respuestaSaludo(deFoto, s);
+  if (imagen?.texto) return responder(cliente, imagen.texto);
+  if (deFoto && deFoto.codigo === s.producto?.codigo) return confirmarProductoDeFoto(s);
+  if (imagen?.respuesta) return imagen.respuesta;
+  if (s.estado === "formulario" && s.producto) return "Recibí tu foto 📷, gracias. ¿Me escribes la calle principal y la referencia para llegar?";
+  return s.producto ? "Recibí tu foto 📷, gracias. ¿Me cuentas qué necesitas saber?" : "Recibí tu foto 📷. ¿Me cuentas qué estás buscando?";
 }
 
 // Clientes que ya tienen toda su información y los atiende una persona: el bot no les escribe nada.
