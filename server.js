@@ -147,6 +147,9 @@ function sesionDe(cliente) {
       humanoHasta: null, // hasta cuándo una persona de la tienda atiende: el bot no manda recordatorios ni seguimientos
       proveedor: false, // chat de un proveedor (la tienda le pidió fotos y videos): el bot no contesta
       postventa: false, // cliente que ya compró y pregunta por su pedido: el equipo lo atiende, el bot no contesta
+      pospuestoDesde: null, // cuándo dijo el cliente que está ocupado o que escribe después (ms); el bot no insiste mientras tanto
+      acusesPospuesto: 0, // cuántas veces se le dio el acuse de "ocupado"
+      acusesSinDatos: 0, // acuses que se dan en lugar de repetir la lista de datos
       asesoria: null, // "preguntada": el bot ya preguntó para qué lo necesita; "lista": ya lo asesoró y puede pedir los datos
     });
   }
@@ -1508,7 +1511,75 @@ function responderCompraShopify(s, cliente, compra) {
 }
 
 // Videos con la primera consulta de interés (ver conVideoDeInteres). El saludo, el menú, la cortesía y la compra de Shopify no cuentan
+// ----- Cliente ocupado o que contesta después: el bot no insiste con el pedido -----
+// Lo que dice el cliente cuando no puede seguir ahora ("estoy ocupado", "luego", "en la noche le confirmo", "¿por qué?")
+const PATRON_OCUPADO = /\b(ocupad[oa]s?|mas tarde|en el trabajo|estoy trabajando|trabajando|le confirmo|te confirmo|le aviso|te aviso|le escribo|te escribo|despues te|despues le|mas adelante|en otro momento|cuando (pueda|me desocupe|salga|tenga tiempo))\b/;
+const PATRON_LUEGO = /\b(luego|despues|manana|al rato|ahorita no|ahora no|en la (noche|tarde|manana))\b/;
+const PREGUNTA_POR_QUE = /^(por que|porque|para que|por que motivo|para que es)$/;
+const ACUSES_OCUPADO = [
+  "Claro, sin problema 😊. Cuando te desocupes me escribes y seguimos con tu pedido.",
+  "Perfecto 😊. Cuando tengas un momento me escribes y te ayudo con el pedido.",
+  "Sin problema 😊. Aquí estaré cuando quieras seguir.",
+];
+const RESPUESTA_POR_QUE = "Es para registrar tu pedido y coordinar la entrega 😊. Cuando tengas un momento me escribes y seguimos.";
+const ACUSES_SIN_DATOS = [
+  "Entendido 😊. Cuando tengas el dato me escribes y seguimos.",
+  "Perfecto 😊. Aquí estoy cuando quieras seguir con tu pedido.",
+];
+
+const sinSignos = (texto) => norm(String(texto || "")).replace(/[.,!¡¿?;:]+/g, " ").replace(/\s+/g, " ").trim();
+
+// Un acuse que no vuelve a pedir la lista de datos. Se alterna para que no suene a plantilla
+function acuseSinDatos(s) {
+  s.acusesSinDatos = (s.acusesSinDatos || 0) + 1;
+  return ACUSES_SIN_DATOS[(s.acusesSinDatos - 1) % ACUSES_SIN_DATOS.length];
+}
+
+// Respuesta cuando el cliente está ocupado o contesta después. Null si el mensaje sigue el pedido normal
+function respuestaPospuesta(cliente, texto) {
+  const s = sesionDe(cliente);
+  const t = String(texto || "").trim();
+  if (!s.producto || !t || !["producto", "formulario", "confirmacion"].includes(s.estado)) return null;
+  const tn = sinSignos(t);
+  const pregunta = /[?¿]/.test(t);
+  const sinNumeros = !/\d/.test(t);
+  // "Estoy ocupado" o "¿por qué?" van antes que los datos: una frase así puede parecer un nombre corto
+  const ocupado = sinNumeros && PATRON_OCUPADO.test(tn);
+  const porQue = PREGUNTA_POR_QUE.test(tn);
+  if (ocupado || porQue) {
+    s.pospuestoDesde = Date.now();
+    s.pendienteRecordatorio = false;
+    guardarSesiones();
+    if (porQue) return RESPUESTA_POR_QUE;
+    s.acusesPospuesto = (s.acusesPospuesto || 0) + 1;
+    return ACUSES_OCUPADO[(s.acusesPospuesto - 1) % ACUSES_OCUPADO.length];
+  }
+  // Un dato (calle, talla, ciudad, nombre) siempre se atiende: el cliente ya volvió con el pedido
+  if (tieneDatoDelPedido(t)) {
+    s.pospuestoDesde = null;
+    return null;
+  }
+  if (!pregunta && PATRON_LUEGO.test(tn)) {
+    s.pospuestoDesde = Date.now();
+    s.pendienteRecordatorio = false;
+    s.acusesPospuesto = (s.acusesPospuesto || 0) + 1;
+    guardarSesiones();
+    return ACUSES_OCUPADO[(s.acusesPospuesto - 1) % ACUSES_OCUPADO.length];
+  }
+  // Ya dijo que está ocupado: un mensaje sin datos ni preguntas ("Trabajo") no vuelve a pedir el pedido
+  if (s.pospuestoDesde && !pregunta && !esAfirmacion(tn) && !esSocial(tn) && !esConsulta(t, tn, s.producto)) {
+    return acuseSinDatos(s);
+  }
+  return null;
+}
+
 async function responder(cliente, texto, referral, fotoCitada) {
+  // Cliente ocupado o que contesta después: un acuse y el pedido queda en pausa
+  const pospuesta = respuestaPospuesta(cliente, texto);
+  if (pospuesta) {
+    agregarHistorial(sesionDe(cliente), "user", String(texto || ""));
+    return pospuesta;
+  }
   const productoAntes = sesionDe(cliente).producto;
   const respuesta = await responderBase(cliente, texto, referral, fotoCitada);
   const s = sesionDe(cliente);
@@ -1901,7 +1972,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       // La misma lista otra vez: se pide lo que falta de nuevo, para que el cliente nunca se quede sin pregunta
       const repetidaLista = s.recordatorioClave === claveLista(antes);
       s.recordatorioClave = claveLista(antes);
-      return { texto: repetidaLista ? mensajePedirDatos(antes, producto) : mensajeFaltan(antes, producto) };
+      return { texto: repetidaLista ? acuseSinDatos(s) : mensajeFaltan(antes, producto) };
     }
     if (talla) s.talla = talla;
     s.preguntasSinCierre = 0;
@@ -1911,7 +1982,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       // Si el mensaje no quitó nada de la lista y ya se mandó esa misma lista, se vuelve a pedir lo que falta: nunca se queda sin pregunta
       const repetida = quitados.length === 0 && s.recordatorioClave === claveLista(faltan) && !piezasInfo;
       s.recordatorioClave = claveLista(faltan);
-      return { texto: repetida ? mensajePedirDatos(faltan, producto) : textoFaltan(faltan, producto, piezasInfo) };
+      return { texto: repetida ? acuseSinDatos(s) : textoFaltan(faltan, producto, piezasInfo) };
     }
     s.pendienteRecordatorio = false;
     return cerrarDatos(s, producto, cliente);
@@ -3242,6 +3313,7 @@ function jornadaActual(ahora) {
 }
 
 function textoSeguimiento(s) {
+  if (s.pospuestoDesde) return "Hola 😊 ¿Ya tienes un momento para seguir con tu pedido? Cuando te quede bien me escribes y lo dejamos listo.";
   const producto = s.producto?.seguimiento || "el kit para la lluvia";
   if (s.estado === "confirmacion") return "Hola 😊 ¿Me confirmas tu pedido? Solo responde OK y lo dejo listo para el envío.";
   if (s.estado === "formulario") return `Hola 😊 Te escribo para ver si todavía quieres ${producto}. Solo me faltan tus datos para dejarte el pedido listo.`;
@@ -3274,7 +3346,8 @@ function puedeSeguimiento(cliente, s, ahora) {
   if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor || s.postventa) return false;
   if (pausadoPorPersona(s, ahora)) return false;
   const enviados = s.seguimientos || 0;
-  if (enviados >= MAX_SEGUIMIENTOS) return false;
+  // Si dijo que está ocupado, solo un seguimiento: no se le escribe más de una vez
+  if (enviados >= (s.pospuestoDesde ? 1 : MAX_SEGUIMIENTOS)) return false;
   const desde = ahora - s.ultimoMensaje;
   if (desde > SEGUIMIENTO_VENTANA_MS) return false; // se cerró la ventana de 24 horas
   if (enviados === 0 && desde < SEGUIMIENTO_ESPERA_MS) return false;
@@ -3333,6 +3406,11 @@ async function recordatoriosFormulario(ahora = Date.now()) {
     const desde = ahora - s.ultimoMensaje;
     if (desde < RECORDATORIO_PAUSA_MS || desde > SEGUIMIENTO_VENTANA_MS) continue;
     if (!jornadaActual(ahora)) continue;
+    // Un cliente que dijo que está ocupado no recibe la lista: el seguimiento lo retoma con calma
+    if (s.pospuestoDesde) {
+      s.pendienteRecordatorio = false;
+      continue;
+    }
     s.pendienteRecordatorio = false;
     if (pausadoPorPersona(s, ahora)) continue;
     const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
