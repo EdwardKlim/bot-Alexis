@@ -60,7 +60,13 @@
     "waffle",
     "slim fit",
     "overseas",
-    "oversize"
+    "oversize",
+    "over size",
+    "oversise",
+    "overzise",
+    "overzie",
+    "oversaiz",
+    "oversight"
   ],
   "respuestas": {
     "saludo": "¡Hola! 😊 Tenemos la camiseta waffle slim fit, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99, 5 por $49.90, 7 por $74.99 y 8 por $84.99. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino.",
@@ -86,7 +92,7 @@
     "formulario_retiro_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n🏬 Agencia donde lo retiras (Servientrega, Gintracom o Laar Courier)",
     "video": "Por ahora no tengo videos de las camisetas 😊. Déjame confirmarlo con el equipo.",
     "video_no_disponible": "Por ahora no tengo videos de las camisetas 😊. Déjame confirmarlo con el equipo.",
-    "oversize": "Sí tenemos oversize 😊. Pack de 3 por $42.90 y pack de 5 por $64.99. El envío es gratis y pagas al recibir 💵. Los colores son los mismos de la foto.",
+    "oversize": "Sí, son oversize 😊. Pack de 3 por $42.90 y pack de 5 por $64.99. El envío es gratis y pagas al recibir 💵. Los colores son los mismos de la foto.",
     "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"
   }
 }

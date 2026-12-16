@@ -156,13 +156,17 @@ function sesionDe(cliente) {
 // Qué pregunta hace el cliente (texto ya normalizado: sin tildes y en minúsculas)
 const REGLAS_INTENCION = [
   ["video", /video/],
-  // "oversize" (también "overseas") es la línea de camisetas oversize: solo los productos con esa respuesta la contestan
-  ["oversize", /overs[ie]z|overseas|over ?size/],
+  // "oversize" (también "overseas") es la línea de camisetas oversize: solo los productos con esa respuesta la contestan.
+  // Incluye la mala escritura frecuente: oversise, overzise, overzie, oversaiz, oversight, overside, over size...
+  ["oversize", /overs[ie]z|overseas|\bover ?(size|sise|sze|zise|zize|siz|zie|zi|saiz|saize|saise|sais|zaiz|zaize|side|sight|sigth|site|seis|seize|siez|sice)\b|\bo?vesize\b|\bovresize\b/],
   // "cómo es" (sin más texto) pide la descripción del producto
   ["descripcion", /^(y |ya |ok |entonces |bueno )?¿?(como (es|son)|que es|de que (se trata|trata)|que (ofrecen|venden))( (esto|eso|este|ese|el producto|la oferta))?\??$/],
   // "¿enfría?", "¿cuánto enfría?", "¿enfría de verdad?": solo lo tienen los productos con respuesta de enfriar (el aire).
   // Va antes que "confianza", para que "de verdad" no se tome como pregunta de confianza
   ["enfria", /enfri|refresc|\bfrio\b|calor|\bm2\b|m²|metros? cuadrad/],
+  // "¿la tela es cómoda?", "¿pica?", "¿hace calor?": en las telas se contesta que no hacen calor y son cómodas.
+  // Va después de "enfria" (el aire también dice "calor") y solo cuenta en los productos de tela (ver aplicaIntencion)
+  ["comodidad", /comod|\bpic(a|an|ar)\b|\bcalor\b|\bcalurosa?s?\b|\bsudor|\bsofoc|\bcalient/],
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
   ["precio", /precio|cuanto (cuesta|vale|es)|\bvalor\b|\bcosto\b/],
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
@@ -182,9 +186,15 @@ const REGLAS_INTENCION = [
   ["talla", /talla|\bxxxl\b|\bxxl\b|\bxl\b|\bl\b|\bm\b/],
 ];
 
+// Si una intención aplica a este producto. "enfria" y "oversize" solo cuentan donde la ficha tiene su respuesta;
+// "comodidad" solo en los productos de tela (el aire también dice "calor", pero para enfriar)
+function aplicaIntencion(k, producto) {
+  if (["enfria", "oversize"].includes(k)) return Boolean(producto?.respuestas?.[k]);
+  if (k === "comodidad") return Boolean(producto?.respuestas?.material);
+  return true;
+}
 function intencion(tn, producto = null) {
-  // "enfria" solo cuenta en los productos que tienen esa respuesta: en los demás no cambia nada
-  const regla = REGLAS_INTENCION.find(([k, re]) => re.test(tn) && (!["enfria", "oversize"].includes(k) || producto?.respuestas?.[k]));
+  const regla = REGLAS_INTENCION.find(([k, re]) => re.test(tn) && aplicaIntencion(k, producto));
   return regla ? regla[0] : null;
 }
 // Respuestas que valen para todos los productos. La ficha de cada producto puede tener la suya, y esa es la que se usa
@@ -192,6 +202,7 @@ const RESPUESTAS_GENERALES = {
   pago: "Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊.",
   tallaje: "Déjame confirmarlo con el equipo para que la talla te quede bien 😊. Mientras tanto, ¿qué talla usas normalmente?",
   diferencia: "Las medidas exactas por talla te las confirma el equipo 😊.",
+  comodidad: "No hacen calor y son muy cómodas 😊.",
 };
 function respuestaDe(producto, intent) {
   // "cómo es" resume la oferta de cualquier producto (ver resumenOferta)
@@ -210,7 +221,7 @@ function resumenOferta(producto) {
 }
 // Todas las intenciones del mensaje que tienen respuesta, en el orden de REGLAS_INTENCION
 function intencionesDelMensaje(tn, producto) {
-  const lista = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && respuestaDe(producto, k)).map(([k]) => k);
+  const lista = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && aplicaIntencion(k, producto) && respuestaDe(producto, k)).map(([k]) => k);
   // "Las tallas vienen grandes" (tallaje) y "la diferencia entre M y L" no suman la respuesta de talla: la letra no es un dato
   const quitaTalla = lista.includes("tallaje") || lista.includes("diferencia");
   // "¿enfría de verdad?" pregunta por el producto: no suma la respuesta de confianza en la tienda
