@@ -288,6 +288,8 @@ function respuestaDeVariasBase(intents, producto, s) {
 const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
+// "Ya lo mandé", "ya le di mis datos", "qué datos si ya lo mandé" (también con errores: "fatos", "mande")
+const YA_MANDO = /\bya\b[^.?!]{0,16}\b((mand|envi|dej|escrib)\w*|(di|dimos)\b)|\b(que|qu[eé])\s+(dat[ao]s?|fat[ao]s|dats)\s+si\b/;
 
 // Dentro del formulario, cada dos preguntas el bot vuelve a pedir los datos para cerrar la venta
 const PREGUNTAS_PARA_CIERRE = 2;
@@ -412,13 +414,93 @@ function nombreEnTexto(texto) {
   });
 }
 
+// ---------- Abreviaciones y errores de escritura de la entrega y la dirección ----------
+// La gente escribe "serbi entrega", "cll", "av", "prov", "del oro", "e" entre calles... Antes de leer el dato se llevan
+// a la palabra que el bot entiende. Solo toca palabras de entrega y dirección; el resto del mensaje queda igual.
+function distancia(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+  }
+  return d[a.length][b.length];
+}
+// Cada palabra canónica: formas exactas (abreviaciones y errores comunes) y cuántas letras de diferencia se aceptan (margen)
+const ENTREGA_CANON = {
+  servientrega: { exactas: ["servi", "serbi", "sevi", "servien", "servie", "servientega"], margen: 2 },
+  gintracom: { exactas: ["gintra", "gintrac"], margen: 2 },
+  laar: { exactas: ["laar", "lar"], margen: 0 },
+  courier: { exactas: ["curier", "cour"], margen: 1 },
+  entrega: { exactas: ["entreg", "entrg", "entrga"], margen: 1 },
+  retiro: { exactas: ["retir", "retira", "retirar"], margen: 1 },
+  agencia: { exactas: ["agenc", "agencias"], margen: 1 },
+  oficina: { exactas: ["ofi", "ofic", "oficin"], margen: 1 },
+  domicilio: { exactas: ["domi", "dom", "domic"], margen: 2 },
+  calle: { exactas: ["cll", "cl", "cal", "call", "cale", "calles", "kalle"], margen: 0 },
+  avenida: { exactas: ["av", "avd", "avda", "avn"], margen: 1 },
+  pasaje: { exactas: ["pje", "psje", "psj", "pasaj"], margen: 1 },
+  provincia: { exactas: ["prov", "prv", "pcia", "provin"], margen: 2 },
+  ciudad: { exactas: ["cdad", "cd", "cdd", "cuidad", "ciudd"], margen: 1 },
+  canton: { exactas: ["cant", "cantn"], margen: 1 },
+  parroquia: { exactas: ["parr", "parroq"], margen: 2 },
+  referencia: { exactas: ["ref", "refe", "refer", "refrencia"], margen: 2 },
+  sector: { exactas: ["sec", "sect", "secto"], margen: 0 },
+  barrio: { exactas: ["barr", "bario"], margen: 0 },
+  edificio: { exactas: ["edif"], margen: 2 },
+  departamento: { exactas: ["depto", "dpto"], margen: 0 },
+  esquina: { exactas: ["esq"], margen: 1 },
+  urbanizacion: { exactas: ["urb"], margen: 1 },
+  ciudadela: { exactas: ["cdla", "ciudadel"], margen: 1 },
+  conjunto: { exactas: ["conj"], margen: 1 },
+  manzana: { exactas: ["mz", "mzna"], margen: 0 },
+  frente: { exactas: ["frnt", "frent"], margen: 0 },
+  santo: { exactas: ["sto", "sto."], margen: 0 },
+};
+// Palabra canónica de w, o null si no es una de ellas. pareja: w viene de unir dos palabras ("serbi entrega")
+function canonDe(w, pareja = false) {
+  if (!w) return null;
+  for (const [canon, { exactas, margen }] of Object.entries(ENTREGA_CANON)) {
+    if (w === canon || exactas.includes(w)) return canon;
+    if (margen > 0 && w.length >= (pareja ? 6 : 5) && distancia(w, canon) <= margen) return canon;
+  }
+  return null;
+}
+function corregirEntrega(t) {
+  const toks = String(t).split(/\s+/).filter(Boolean);
+  const out = [];
+  for (let i = 0; i < toks.length; i++) {
+    const a = toks[i].replace(/[.,]$/, "");
+    const b = i + 1 < toks.length ? toks[i + 1].replace(/[.,]$/, "") : null;
+    if (b && a.length + b.length >= 6) {
+      const pareja = canonDe(a + b, true);
+      if (pareja) {
+        out.push(pareja);
+        i++;
+        continue;
+      }
+    }
+    if (a === "del" && b === "oro") {
+      out.push("el", "oro");
+      i++;
+      continue;
+    }
+    out.push(canonDe(a) || toks[i]);
+  }
+  // "Luxemburgo e Portugal" (entre dos calles, con "e" en vez de "y")
+  const conCalle = /\b(calle|avenida|pasaje)\b/.test(out.join(" "));
+  return (conCalle ? out.map((w, i) => (w === "e" && i > 0 && i < out.length - 1 ? "y" : w)) : out).join(" ");
+}
+
 // Retiro en agencia: existe solo con Servientrega. Gintracom, Laar Courier y cualquier otra transportadora entregan solo a domicilio.
 // "a domicilio" anula la agencia, que es lo que el cliente dijo último
 // "No sé la calle", "no me acuerdo de las calles", "no conozco la dirección": el cliente sabe el lugar pero no la calle
 const NO_SABE_CALLE = /\bno (se|conozco|recuerdo|me acuerdo|tengo)\b[^.,;]{0,25}\b(calles?|direccion)\b|\bno (se|conozco|me acuerdo)\b[^.,;]{0,12}\bla calle\b/;
 // Incluye variantes de escritura ("gintracon", "LAR"): cualquier otra transportadora entrega solo a domicilio
 const OTRA_TRANSPORTADORA = /gintra|laar|\blar\b|courier|correos|cooperativa/;
-function detectaRetiro(tn, actual) {
+function detectaRetiro(tnCrudo, actual) {
+  const tn = corregirEntrega(tnCrudo);
   if (/domicilio|a mi casa|mi direccion/.test(tn)) return false;
   // Nombrada otra transportadora (y no Servientrega): la entrega es a domicilio, no hay retiro
   if (OTRA_TRANSPORTADORA.test(tn) && !/servientrega/.test(tn)) return false;
@@ -491,7 +573,7 @@ async function completarEntregaIA(s, texto) {
 }
 
 function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
-  const t = norm(texto);
+  const t = corregirEntrega(norm(texto));
   const valores = texto
     .split(/\n|,|;/)
     .map((l) => l.trim())
@@ -2023,6 +2105,14 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       if (ia) return ia;
       return { texto: MARCAS_CONSULTA.test(tn) ? "Claro 😊, dime tu pregunta." : r.desconocida };
     }
+    // "Ya lo mandé", "qué datos si ya lo mandé": el cliente cree que ya dio todo. Se le dice qué tiene anotado y qué falta
+    if (YA_MANDO.test(tn) && !PISTA_DATO.test(tn) && !/\d{5,}/.test(texto)) {
+      const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
+      if (!faltan.length) return cerrarDatos(s, producto, cliente);
+      s.pendienteRecordatorio = true;
+      s.recordatorioClave = claveLista(faltan);
+      return { texto: `Tienes razón, disculpa 😊. Ya tengo lo que me diste. Solo me falta: ${faltan.map((f) => pedirDe(f, producto)).join("; ")}.` };
+    }
     // Si trae una pregunta y un dato ("Ana López, Quito, ¿cuánto cuesta el envío?") la pregunta se contesta primero y el dato se guarda
     const antesDatos = esConsulta(texto, tn, producto) ? respuestaPreguntasFormulario(s, intents, producto) : null;
     const datos = await (async () => {
@@ -3421,7 +3511,12 @@ function textoSeguimiento(s) {
   if (s.pospuestoDesde) return "Hola 😊 ¿Ya tienes un momento para seguir con tu pedido? Cuando te quede bien me escribes y lo dejamos listo.";
   const producto = s.producto?.seguimiento || "el kit para la lluvia";
   if (s.estado === "confirmacion") return "Hola 😊 ¿Me confirmas tu pedido? Solo responde OK y lo dejo listo para el envío.";
-  if (s.estado === "formulario") return `Hola 😊 Te escribo para ver si todavía quieres ${producto}. Solo me faltan tus datos para dejarte el pedido listo.`;
+  if (s.estado === "formulario") {
+    // Solo se dice lo que de verdad falta: un dato que el cliente ya dio no se le vuelve a pedir
+    const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
+    const falta = faltan.length ? `Solo me falta: ${faltan.map((f) => pedirDe(f, s.producto)).join("; ")}.` : "Solo me faltan tus datos para dejarte el pedido listo.";
+    return `Hola 😊 Te escribo para ver si todavía quieres ${producto}. ${falta}`;
+  }
   const pedir = s.producto?.sin_talla ? "tu ciudad" : "tu talla y tu ciudad";
   return `Hola 😊 ¿Sigues interesado en ${producto}? Si quieres, dime ${pedir} y te dejo el pedido listo.`;
 }
@@ -3449,6 +3544,8 @@ function puedeSeguimiento(cliente, s, ahora) {
   if (esAtendidoAMano(cliente)) return false;
   if (!s.ultimoMensaje || !s.producto) return false;
   if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor || s.postventa) return false;
+  // Si el formulario ya tiene todos los datos, no hay nada que pedir: no se le escribe "faltan tus datos"
+  if (s.estado === "formulario" && revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto).faltan.length === 0) return false;
   if (pausadoPorPersona(s, ahora)) return false;
   const enviados = s.seguimientos || 0;
   // Si dijo que está ocupado, solo un seguimiento: no se le escribe más de una vez
