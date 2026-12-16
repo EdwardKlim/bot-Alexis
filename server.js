@@ -261,7 +261,19 @@ function respuestaEEUU(texto, tn, producto) {
   return { texto: textos };
 }
 // Si el mensaje trae dos preguntas de texto ("el envío y el pago") se contestan las dos. El video va solo
+// Una pregunta de tallas (talla o tallaje) también manda la guía de tallas del producto, si la ficha tiene guia_tallas
+function conGuiaDeTallas(r, producto, intents) {
+  const guia = producto?.guia_tallas;
+  if (!r || !guia?.length || !intents.some((k) => k === "talla" || k === "tallaje")) return r;
+  const base = typeof r === "string" ? { texto: r } : r;
+  const fotos = [...(base.fotos || [])];
+  for (const f of guia) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
+  return { ...base, fotos };
+}
 function respuestaDeVarias(intents, producto, s) {
+  return conGuiaDeTallas(respuestaDeVariasBase(intents, producto, s), producto, intents);
+}
+function respuestaDeVariasBase(intents, producto, s) {
   if (intents[0] === "video") return respuestaVideo(producto, s);
   if (intents.length >= 2 && intents.every((k) => typeof respuestaDe(producto, k) === "string")) {
     const textos = intents.map((k) => respuestaDe(producto, k));
