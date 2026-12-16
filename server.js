@@ -998,8 +998,25 @@ const POSITIVOS = ["👍", "👌", "✅", "✔", "😊", "🙌", "🙏", "❤", 
 const esPositivo = (emoji) => POSITIVOS.some((e) => String(emoji || "").trim().startsWith(e));
 
 // Un mensaje que trae datos del pedido (nombre, WhatsApp, dirección) y no es una pregunta
+// Una lista de colores de camisetas, una por línea o separada por comas ("Blanca\nGris oscuro\nAbano"), no son datos de entrega
+function esListaDeColoresCamiseta(texto) {
+  const producto = PRODUCTOS["CAMI-01"];
+  if (!producto?.piezas) return false;
+  const mapa = formasDeColor(producto);
+  const formas = [...mapa.keys()];
+  const segmentos = String(texto).split(/\n|,|;|\by\b/).map((x) => x.trim()).filter(Boolean);
+  let hayColor = false;
+  for (const seg of segmentos) {
+    const limpio = normalizarTonosCamiseta(norm(normalizarTallas(seg))).replace(/\b(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|xxl|xl|l|m|de|camisetas?|piezas?|unidades?|talla|tallas|en|todas?|todos|las|los)\b/g, " ").replace(/\s+/g, " ").trim();
+    if (!limpio) continue;
+    if (!mapa.has(corregirTypos(limpio, formas).texto)) return false;
+    hayColor = true;
+  }
+  return hayColor;
+}
 const esDatoSuelto = (texto) => {
   if (/[?¿]/.test(texto)) return false;
+  if (esListaDeColoresCamiseta(texto)) return false;
   // "para trabajar en la calle" dice dónde se usa el producto: no es una dirección
   if (/\b(en|por|de) la calle\b/i.test(texto) && !/\d/.test(texto)) return false;
   return (
@@ -2772,7 +2789,7 @@ const DISPONIBILIDAD_CAMISETAS = /\b(tienen|tiene|tienes|hay|existe|existen|disp
 // Cuántas camisetas pide el cliente ("5 camisetas")
 function cantidadCamisetas(tn) {
   // "la de 8" y "promo de 8" también cuentan: el cliente pregunta por esa promo
-  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/) || tn.match(/\b(?:promo|promos|la)\s+de\s+(\d{1,2})\b/);
+  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/) || tn.match(/\b(?:promo|promos|la|combo)\s+de\s+(\d{1,2})\b/);
   return m ? Number(m[1]) : null;
 }
 // Una talla sola ("xxl", "talla L", "todas en XL"): vale para todas las piezas. Null si el mensaje trae otra cosa
