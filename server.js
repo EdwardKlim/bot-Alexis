@@ -643,18 +643,7 @@ function registrarPedido(s, cliente, producto) {
 // Aviso que recibe todo cliente al registrar su pedido (todos los productos): la entrega puede ser por una agencia
 const AVISO_COBERTURA = "Te aviso desde ahora: si tu zona no tiene cobertura directa, es probable que tu pedido llegue por una agencia de entrega (como Servientrega, Gintracom o Laar Courier), por ser una zona de riesgo o por las lluvias 😊.";
 // Con todos los datos el pedido se registra y el resumen se manda para revisión: no hace falta el OK
-// Con una imagen de datos (guía o formulario de la agencia) el pedido no se registra solo: la tienda la revisa primero
-const ACUSE_IMAGEN_DATOS = "Recibí tu imagen 📷. La revisamos y te confirmamos tu pedido por aquí 😊.";
-const ACUSE_IMAGEN_REVISADA = "Ya tengo tu imagen 📷. Te confirmamos por aquí en un momento 😊.";
-function recibirImagenDeDatos(s) {
-  const primera = !s.imagenDatos;
-  s.imagenDatos = true;
-  s.pendienteRecordatorio = false;
-  if (primera) s.textoFormulario += "\n📷 Imagen con los datos de envío (la revisa la tienda)";
-  return primera ? ACUSE_IMAGEN_DATOS : ACUSE_IMAGEN_REVISADA;
-}
 function cerrarDatos(s, producto, cliente, acuse = null) {
-  if (s.imagenDatos) return { texto: acuse ? [acuse, ACUSE_IMAGEN_REVISADA] : ACUSE_IMAGEN_REVISADA };
   registrarPedido(s, cliente, producto);
   const texto = [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", AVISO_COBERTURA];
   return { texto: acuse ? [acuse, ...texto] : texto };
@@ -1778,8 +1767,6 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const producto = porAnuncio || porTextoAnuncio || (codigo ? PRODUCTOS[codigo] : undefined) || (mencionados.length === 1 ? PRODUCTOS[mencionados[0]] : undefined) || porPalabra;
     if (producto) {
       s.producto = producto;
-      // Un pedido nuevo después de uno ya registrado no hereda la revisión de la imagen anterior
-      if (s.estado === "pedido_recibido") s.imagenDatos = false;
       s.estado = "producto";
       if (producto.sin_talla) s.talla = "Única";
       // Camisetas: si el primer mensaje ya trae la cantidad o las piezas, se responde eso sin repetir la oferta
@@ -1958,7 +1945,6 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     }
     // Solo un OK registra el pedido
     if (esOK && !esPregunta) {
-      if (s.imagenDatos) return { texto: ACUSE_IMAGEN_REVISADA };
       registrarPedido(s, cliente, producto);
       return { texto: ["¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", AVISO_COBERTURA] };
     }
@@ -1977,8 +1963,6 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     return { texto: "Para registrar tu pedido responde OK 😊." };
   }
 
-  // Con una imagen de datos ya recibida, los datos que mande después solo reciben el acuse: la tienda los revisa con la imagen
-  if (s.imagenDatos && s.estado === "producto" && !/[?¿]/.test(texto) && (pareceDatosDeEntrega(texto) || tieneNumeroTabla(texto, producto) || esDatoSuelto(texto))) return { texto: ACUSE_IMAGEN_REVISADA };
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
   // después el bot espera en silencio, como en el formulario
   if (s.estado === "producto" && !esConsultaSola(texto, tn, producto) && (pareceDatosDeEntrega(texto) || (!leerCierre(tn, producto) && (esDatoSuelto(texto) || (!/[?¿]/.test(texto) && tieneNumeroTabla(texto, producto)))))) {
@@ -2011,8 +1995,6 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (/\btalla\s+(xxs|xs|s|4xl|5xl)\b/.test(tn) && producto.respuestas?.talla_fuera && !producto.tallas?.numericas) {
       return { texto: producto.respuestas.talla_fuera };
     }
-    // Con una imagen de datos ya recibida, la tienda la revisa: lo que no es pregunta solo recibe el acuse, sin volver a pedir la lista
-    if (s.imagenDatos && !/[?¿]/.test(texto)) return { texto: ACUSE_IMAGEN_REVISADA };
     // Una consulta ("Esa tela no pica / Solo pregunto") se contesta y no se guarda como dato del pedido
     if (esConsultaSola(texto, tn, producto)) {
       const respuesta = respuestaPreguntasFormulario(s, intents, producto);
@@ -2273,7 +2255,7 @@ function promptImagen(s) {
     'Un cliente te manda una imagen. Primero mira qué producto de la lista muestra. Una prenda, una captura del anuncio, una carta de colores o una foto del producto cuentan como ese producto: pon su código en "producto". Si lo que se ve no es de la lista, deja "producto" vacío y dilo con honestidad en la respuesta; no lo asignes a otro producto.',
     "Si la foto muestra un producto de la lista, nunca le preguntes al cliente qué producto busca.",
     "Luego interpreta la imagen:",
-    '- Si es una guía o un formulario de envío de Servientrega, Gintracom, Laar u otra agencia, o una captura con los datos del cliente (nombre, teléfono, provincia, ciudad, agencia o calles), pon tipo "datos" y deja "direccion" vacío. La tienda lo revisa: no lo tomes como dirección ni como pedido.',
+    '- Si es una guía o un formulario de envío de Servientrega, Gintracom, Laar u otra agencia, o una captura con los datos de un cliente (de un pedido anterior, de la agencia o de un chat), pon tipo "datos". En "texto" escribe solo los datos de quien RECIBE el producto (el destinatario, no el remitente ni la tienda), una línea por dato y con su etiqueta: "Nombre: ...", "Teléfono: ...", "Provincia: ...", "Ciudad: ...", "Agencia: ..." (si es para retirar en una agencia), "Calles: ...", "Referencia: ...". Omite lo que no se lea. No pongas la cédula. Deja "direccion" vacío.',
     '- Si muestra una foto de un lugar para llegar (una casa, un portón, una calle, un local cercano), saca solo los datos útiles: calle o nombre de calle si se lee, número o descripción de la casa, color de la casa o del portón, y un local cercano. Ponlos en "direccion".',
     '- Si trae un pedido o un mensaje que escribió el cliente (colores, tallas, cantidades, una pregunta), copia ese texto tal como está en "texto". No copies el texto del anuncio ni de la tienda.',
     "- Si trae una pregunta, responde usando solo la información de la lista. No inventes stock, descuentos ni fechas.",
@@ -2555,8 +2537,12 @@ async function responderFoto(cliente, mensaje) {
   const pedidoAbierto = ESTADOS_CON_PEDIDO.includes(s.estado) || hayDatosDelPedido(s);
   const eligioAhora = Boolean(deFoto && deFoto !== s.producto && !pedidoAbierto);
   if (eligioAhora) cambiarProductoPorFoto(s, deFoto);
-  // Una guía o un formulario de la agencia con los datos del cliente: no cierra el pedido, la tienda lo revisa
-  if (imagen?.tipo === "datos" && s.producto) return recibirImagenDeDatos(s);
+  // Una guía, un formulario o una captura con los datos del cliente: se leen y entran al formulario, igual que una ubicación
+  if (imagen?.tipo === "datos" && s.producto) {
+    if (!imagen.texto) return "📷 Recibí tu imagen, pero no alcanzo a leer bien los datos. ¿Me los escribes?";
+    s.retiro = detectaRetiro(norm(imagen.texto), s.retiro);
+    return recibirDatoDeMedio(s, `📷 Datos de la imagen:\n${imagen.texto}`, "📷 Recibí tu imagen, gracias.", cliente);
+  }
   // La foto de un lugar para llegar entra al formulario, con cualquier producto
   if (imagen?.direccion) {
     return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${imagen.direccion}`, "📷 Recibí tu foto, gracias.", cliente);
