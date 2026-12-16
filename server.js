@@ -400,23 +400,26 @@ function nombreEnTexto(texto) {
   });
 }
 
-// Entrega en agencia: "retiro en agencia", "agencia", "terminal", o Servientrega/Gintracom/Laar "de/del/en <lugar>".
+// Retiro en agencia: existe solo con Servientrega. Gintracom, Laar Courier y cualquier otra transportadora entregan solo a domicilio.
 // "a domicilio" anula la agencia, que es lo que el cliente dijo último
 // "No sé la calle", "no me acuerdo de las calles", "no conozco la dirección": el cliente sabe el lugar pero no la calle
 const NO_SABE_CALLE = /\bno (se|conozco|recuerdo|me acuerdo|tengo)\b[^.,;]{0,25}\b(calles?|direccion)\b|\bno (se|conozco|me acuerdo)\b[^.,;]{0,12}\bla calle\b/;
-const AGENCIA_NOMBRE = /servientrega|gintracom|laar|courier|correos|cooperativa/;
+// Incluye variantes de escritura ("gintracon", "LAR"): cualquier otra transportadora entrega solo a domicilio
+const OTRA_TRANSPORTADORA = /gintra|laar|\blar\b|courier|correos|cooperativa/;
 function detectaRetiro(tn, actual) {
   if (/domicilio|a mi casa|mi direccion/.test(tn)) return false;
-  if (/agencia|terminal|sucursal|retir|oficinas?\s+(de\s+|del\s+)?(servientrega|gintracom|laar|correos|cooperativa)|(servientrega|gintracom|laar|courier|correos|cooperativa)\s+(de|del|en|al|a la|en el)\s+[a-zñ]{3,}/.test(tn)) return true;
-  // Una agencia nombrada con "no sé las calles": se entrega en la agencia, no hacen falta calles
-  if (AGENCIA_NOMBRE.test(tn) && NO_SABE_CALLE.test(tn)) return true;
+  // Nombrada otra transportadora (y no Servientrega): la entrega es a domicilio, no hay retiro
+  if (OTRA_TRANSPORTADORA.test(tn) && !/servientrega/.test(tn)) return false;
+  if (/agencia|terminal|sucursal|retir|oficinas?\s+(de\s+|del\s+)?servientrega|servientrega\s+(de|del|en|al|a la|en el)\s+[a-zñ]{3,}/.test(tn)) return true;
+  // Servientrega con "no sé las calles": se entrega en la agencia, no hacen falta calles
+  if (/servientrega/.test(tn) && NO_SABE_CALLE.test(tn)) return true;
   return actual;
 }
 
 // Instrucciones para leer cómo quiere recibir el pedido el cliente, cuando las reglas no lo encuentran
 const ENTREGA_SYSTEM = `Eres el asistente de una tienda que envía productos en Ecuador por WhatsApp. El cliente puede escribir sus datos en una sola oración, con nombre, teléfono, ciudad y cómo quiere recibir el pedido. Responde solo JSON: {"entrega": "agencia" | "domicilio" | null, "agencia": true | false, "calles": true | false, "referencia": true | false}.
-- entrega = "agencia" si quiere recibirlo o retirarlo en una agencia u oficina de transporte (Servientrega, Gintracom, Laar, un terminal terrestre, una oficina, un punto de encomiendas, etc.), aunque lo diga con otras palabras.
-- entrega = "domicilio" si quiere que llegue a su casa o a una dirección. null si no se sabe.
+- entrega = "agencia" si quiere recibirlo o retirarlo en una oficina o agencia de Servientrega (un terminal terrestre, una oficina, un punto de encomiendas de Servientrega, etc.), aunque lo diga con otras palabras. Gintracom y Laar Courier no tienen retiro en agencia: si pide recibirlo en una agencia de ellas, pon "domicilio".
+- entrega = "domicilio" si quiere que llegue a su casa o a una dirección, o si pide Gintracom o Laar Courier. null si no se sabe.
 - agencia = true si nombra el lugar de la agencia, terminal o punto donde se recoge.
 - calles = true si da una calle, una avenida o un cruce de calles.
 - referencia = true si da un lugar para llegar: "al lado de...", "frente a...", "junto a...", "cerca de...", una farmacia, un local, un banco, etc.
@@ -523,11 +526,11 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const faltan = [];
   if (!nombre) faltan.push("nombre");
   if (!telefono) faltan.push("telefono");
-  const agenciaConCiudad = /(servientrega|gintracom|laar|courier|agencia)\s+(de|en)\s+[a-zñ]{3,}/.test(t);
+  const agenciaConCiudad = /(servientrega|agencia)\s+(de|en)\s+[a-zñ]{3,}/.test(t);
   if (!ciudad && !conocidos.ciudad && !agenciaConCiudad) faltan.push("ciudad");
   if (!provincia && !(esRetiro && agenciaConCiudad)) faltan.push("provincia");
   if (esRetiro) {
-    if (!conocidos.agencia && !/agencia|servientrega|gintracom|laar|courier|oficina|terminal|sucursal|cooperativa|correos/.test(t)) faltan.push("agencia");
+    if (!conocidos.agencia && !/agencia|servientrega|oficina|terminal|sucursal/.test(t)) faltan.push("agencia");
   } else {
     // "No sé la calle": no se vuelve a pedir la calle, pero sigue haciendo falta un lugar para llegar
     const sinCalles = NO_SABE_CALLE.test(t);
@@ -2255,7 +2258,7 @@ function promptImagen(s) {
     'Un cliente te manda una imagen. Primero mira qué producto de la lista muestra. Una prenda, una captura del anuncio, una carta de colores o una foto del producto cuentan como ese producto: pon su código en "producto". Si lo que se ve no es de la lista, deja "producto" vacío y dilo con honestidad en la respuesta; no lo asignes a otro producto.',
     "Si la foto muestra un producto de la lista, nunca le preguntes al cliente qué producto busca.",
     "Luego interpreta la imagen:",
-    '- Si es una guía o un formulario de envío de Servientrega, Gintracom, Laar u otra agencia, o una captura con los datos de un cliente (de un pedido anterior, de la agencia o de un chat), pon tipo "datos". En "texto" escribe solo los datos de quien RECIBE el producto (el destinatario, no el remitente ni la tienda), una línea por dato y con su etiqueta: "Nombre: ...", "Teléfono: ...", "Provincia: ...", "Ciudad: ...", "Agencia: ..." (si es para retirar en una agencia), "Calles: ...", "Referencia: ...". Omite lo que no se lea. No pongas la cédula. Deja "direccion" vacío.',
+    '- Si es una guía o un formulario de envío de Servientrega, Gintracom, Laar u otra agencia, o una captura con los datos de un cliente (de un pedido anterior, de la agencia o de un chat), pon tipo "datos". En "texto" escribe solo los datos de quien RECIBE el producto (el destinatario, no el remitente ni la tienda), una línea por dato y con su etiqueta: "Nombre: ...", "Teléfono: ...", "Provincia: ...", "Ciudad: ...", "Agencia: ..." (solo si es para retirar en una oficina de Servientrega; con Gintracom o Laar la entrega es a domicilio y no va Agencia), "Calles: ...", "Referencia: ...". Omite lo que no se lea. No pongas la cédula. Deja "direccion" vacío.',
     '- Si muestra una foto de un lugar para llegar (una casa, un portón, una calle, un local cercano), saca solo los datos útiles: calle o nombre de calle si se lee, número o descripción de la casa, color de la casa o del portón, y un local cercano. Ponlos en "direccion".',
     '- Si trae un pedido o un mensaje que escribió el cliente (colores, tallas, cantidades, una pregunta), copia ese texto tal como está en "texto". No copies el texto del anuncio ni de la tienda.',
     "- Si trae una pregunta, responde usando solo la información de la lista. No inventes stock, descuentos ni fechas.",
