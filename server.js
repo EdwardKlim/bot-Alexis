@@ -1070,7 +1070,14 @@ function sinLineasDeConsulta(texto, producto = null) {
 function unirRespuestas(a, b) {
   const A = typeof a === "string" ? { texto: a } : a;
   const B = typeof b === "string" ? { texto: b } : b;
-  return { ...B, texto: [...[A.texto].flat(), ...[B.texto].flat()], cierre: B.cierre || A.cierre };
+  // Las fotos y los videos de las dos respuestas se mandan; si no, la guía de tallas de una pregunta se perdería al unirla
+  return {
+    ...B,
+    texto: [...[A.texto].flat(), ...[B.texto].flat()],
+    fotos: [...(A.fotos || []), ...(B.fotos || [])],
+    videos: [...(A.videos || []), ...(B.videos || [])],
+    cierre: B.cierre || A.cierre,
+  };
 }
 // Contesta lo que el cliente pregunta dentro del formulario (solo las preguntas que tienen respuesta en el producto)
 function respuestaPreguntasFormulario(s, intents, producto) {

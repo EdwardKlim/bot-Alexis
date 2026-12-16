@@ -83,7 +83,14 @@
     "material": "Son de 80% algodón y 20% poliéster, de buena calidad y tipo slim fit 😊.",
     "colores": "Tenemos negro, blanco, gris oscuro, abano, caqui, terracota, verde pino y azul marino 😊. Mira la foto de colores.",
     "diferencia": "Son slim fit, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
-    "medidas": "Las medidas exactas por talla te las confirma el equipo en breve 😊.",
+    "medidas": {
+      "texto": "Estas son las medidas en cm por talla 😊.",
+      "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]
+    },
+    "dimension": {
+      "texto": "Estas son las medidas en cm por talla 😊.",
+      "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]
+    },
     "talla": "Tenemos talla M, L, XL y XXL 😊. Puedes pedir colores distintos en tallas distintas.",
     "talla_fuera": "Esa talla no la tenemos 😊. Tenemos M, L, XL y XXL. ¿Cuál te sirve?",
     "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia",
