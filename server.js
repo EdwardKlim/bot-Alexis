@@ -1969,17 +1969,19 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     }
     // Un mensaje sin ningún dato (por ejemplo "se ven finos") no se guarda en el pedido: el bot
     // reacciona a lo que dijo y vuelve a pedir lo que falta, sin sumar intentos
+    const partesPiezas = producto.piezas ? lineasDeColoresCamiseta(texto) : { piezas: "", datos: "" };
+    const soloDatos = partesPiezas.piezas ? partesPiezas.datos : texto;
     capturarModelo(s, texto);
     const antes = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto).faltan;
     const textoAntes = s.textoFormulario;
-    s.textoFormulario += `\n${sinLineasDeConsulta(texto, producto)}`;
+    if (soloDatos.trim()) s.textoFormulario += `\n${sinLineasDeConsulta(soloDatos, producto)}`;
     await completarEntregaIA(s, texto);
-    const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, texto) : null;
+    const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, partesPiezas.piezas || texto) : null;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
     // Un nombre suelto solo cuenta si va con mayúsculas ("Juan Pérez"): "se ven finos" no es un nombre
     const quitados = antes.filter((x) => !faltan.includes(x));
     const nombreClaro = /\b[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+\s+[A-ZÁÉÍÓÚÑ][a-zñáéíóú]+/.test(texto);
-    const aportaDato = !antes.length || pareceDato || PISTA_DATO.test(tn) || quitados.some((x) => x !== "nombre" || nombreClaro);
+    const aportaDato = !antes.length || pareceDato || Boolean(partesPiezas.piezas) || PISTA_DATO.test(tn) || quitados.some((x) => x !== "nombre" || nombreClaro);
     if (!aportaDato) {
       s.textoFormulario = textoAntes;
       // Si pregunta algo o quiere algo, la IA responde. Si no, el bot reacciona y dice qué falta
@@ -2965,6 +2967,13 @@ function aplicarTallaTodas(s, producto, talla) {
 const QUITAR_CASA = /\b(casa|edificio|departamento|depto|dpto|local|porton|fachada|pared|puerta|piso|numero|num)\b\.?(\s*#?\s*\d+[a-z]?)?(\s+(de\s+)?(color\s+)?(es\s+)?(blanc[oa]s?|negr[oa]s?|roj[oa]s?|verd[ea]s?|azul(es)?|amarill[oa]s?|gris(es)?|caf[ée]s?|naranj[ao]s?|rosad[oa]s?|celeste|crema|plomo|marr[óo]n|beige|morad[oa]|dorad[oa]|plata|platead[oa]s?|vino|caqui|terracota))?/gi;
 // En el formulario también se leen la cantidad, los colores y las tallas de las camisetas ("5 XL 3 negras y 2 blancas").
 // Devuelve lo que se anotó (anota) y la pregunta de lo que falta (pregunta). Null si el mensaje no habla de camisetas
+// Separa un mensaje del formulario en las líneas de piezas (colores, tallas, cantidades) y las demás (datos del pedido)
+function lineasDeColoresCamiseta(texto) {
+  const lineas = String(texto).split("\n").map((l) => l.trim()).filter(Boolean);
+  const esPieza = (l) => esListaDeColoresCamiseta(l) || /\b\d{1,2}\s*(camisetas?|piezas?|unidades?)\b/i.test(l);
+  return { piezas: lineas.filter(esPieza).join("\n"), datos: lineas.filter((l) => !esPieza(l)).join("\n") };
+}
+
 function leerPiezasFormulario(s, producto, texto) {
   // El número de casa ("casa 12 blanca") no es una cantidad de camisetas: se quita antes de leer
   const sinCasa = texto.replace(QUITAR_CASA, " ");
@@ -2975,7 +2984,9 @@ function leerPiezasFormulario(s, producto, texto) {
   const pc = soloTalla ? null : piezasDeTextoCamisetas(sinCasa, producto, s.tallaCamisetas || null);
   // Más camisetas que la promo más grande no es un pedido: es otro número del mensaje
   if (pc && pc.total > 8 && !cant) return null;
-  const hayPiezas = Boolean(soloTalla || cant || (pc && pc.piezas.some((p) => p.explicito)) || (pc && s.piezasPendientesTexto));
+  // Una lista de colores sin números ("Blanco\nAbano\nVerde pino") también son las piezas del pedido, igual que fuera del formulario
+  const listaDeColores = Boolean(pc) && esListaDeColoresCamiseta(sinCasa);
+  const hayPiezas = Boolean(soloTalla || cant || (pc && pc.piezas.some((p) => p.explicito)) || (pc && s.piezasPendientesTexto) || listaDeColores);
   if (!hayPiezas) return null;
   // Las piezas que quedaron sin talla reciben la talla que dice el cliente; las demás se suman a las que ya hay
   const piezas = soloTalla
