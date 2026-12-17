@@ -467,13 +467,15 @@ function canonDe(w, pareja = false) {
   }
   return null;
 }
+// Palabras de enlace: nunca se unen con la palabra de al lado ("servientrega en la…" no es "servientregaen")
+const PALABRAS_DE_ENLACE = new Set(["en", "la", "el", "de", "del", "a", "al", "y", "e", "o", "los", "las"]);
 function corregirEntrega(t) {
   const toks = String(t).split(/\s+/).filter(Boolean);
   const out = [];
   for (let i = 0; i < toks.length; i++) {
     const a = toks[i].replace(/[.,]$/, "");
     const b = i + 1 < toks.length ? toks[i + 1].replace(/[.,]$/, "") : null;
-    if (b && a.length + b.length >= 6) {
+    if (b && a.length + b.length >= 6 && !PALABRAS_DE_ENLACE.has(a) && !PALABRAS_DE_ENLACE.has(b)) {
       const pareja = canonDe(a + b, true);
       if (pareja) {
         out.push(pareja);
@@ -504,7 +506,8 @@ function detectaRetiro(tnCrudo, actual) {
   if (/domicilio|a mi casa|mi direccion/.test(tn)) return false;
   // Nombrada otra transportadora (y no Servientrega): la entrega es a domicilio, no hay retiro
   if (OTRA_TRANSPORTADORA.test(tn) && !/servientrega/.test(tn)) return false;
-  if (/agencia|terminal|sucursal|retir|oficinas?\s+(de\s+|del\s+)?servientrega|servientrega\s+(de|del|en|al|a la|en el)\s+[a-zñ]{3,}/.test(tn)) return true;
+  // "Servientrega en la Francisco de Orellana": el lugar de la agencia. "en la calle…" o "en la casa" no lo son
+  if (/agencia|terminal|sucursal|retir|oficinas?\s+(de\s+|del\s+)?servientrega|servientrega\s+(de|del|en|al|a la|en la|en el|en los|en las)\s+(?!(casa|direccion|calle|avenida|av|domicilio)\b)[a-zñ]{3,}/.test(tn)) return true;
   // Servientrega con "no sé las calles": se entrega en la agencia, no hacen falta calles
   if (/servientrega/.test(tn) && NO_SABE_CALLE.test(tn)) return true;
   return actual;
@@ -654,7 +657,7 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const faltan = [];
   if (!nombre) faltan.push("nombre");
   if (!telefono) faltan.push("telefono");
-  const agenciaConCiudad = /(servientrega|agencia)\s+(de|en)\s+[a-zñ]{3,}/.test(t);
+  const agenciaConCiudad = /(servientrega|agencia)\s+(de|en|en la|en el)\s+[a-zñ]{3,}/.test(t);
   if (!ciudad && !conocidos.ciudad && !agenciaConCiudad) faltan.push("ciudad");
   if (!provincia && !(esRetiro && agenciaConCiudad)) faltan.push("provincia");
   if (esRetiro) {
