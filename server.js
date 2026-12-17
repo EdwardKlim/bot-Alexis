@@ -513,6 +513,21 @@ function detectaRetiro(tnCrudo, actual) {
   return actual;
 }
 
+// Forma de entrega en el formulario. "A domicilio" la deja decidida como domicilio. Un "Servientrega" a secas (sin lugar, sin dirección,
+// con pocas palabras) es retiro en agencia: el bot pregunta "a domicilio o retiro en agencia de Servientrega" y esa es la respuesta
+const DOMICILIO_DICHO = /\b(domicilio|a casa|mi casa|a la casa|mi direccion|a mi direccion)\b/;
+function leerEntrega(s, tn) {
+  if (s.retiro) {
+    s.entregaDecidida = true;
+  } else if (DOMICILIO_DICHO.test(tn)) {
+    s.entregaDecidida = true;
+  } else if (!s.entregaDecidida && /\b(servientrega|agencia|oficina|sucursal|terminal)\b/.test(tn) && !/\d/.test(tn) && tn.trim().split(/\s+/).length <= 4) {
+    s.retiro = true;
+    s.entregaDecidida = true;
+  }
+  return s;
+}
+
 // Extracción: una sola lectura del mensaje del cliente. La IA devuelve los datos del pedido que estén en el texto.
 // El bot anota un dato solo si aparece en el mensaje y si es válido para el producto: así no inventa datos.
 const DATOS_SYSTEM = `Extraes los datos de un pedido de una tienda de Ecuador. El cliente escribe por WhatsApp, a veces con abreviaciones y errores (cll, av, pje, prov, ref, "serbi entrega"). Responde solo JSON, sin texto fuera de él, con estas claves; usa null o false si el mensaje no lo dice:
@@ -665,8 +680,13 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   } else {
     // "No sé la calle": no se vuelve a pedir la calle, pero sigue haciendo falta un lugar para llegar
     const sinCalles = NO_SABE_CALLE.test(t);
-    if (!calles && !lugar && !conUbicacion && !sinCalles) faltan.push("calles");
-    if (!referencia && !calles && !conUbicacion) faltan.push("referencia");
+    const conDireccion = calles || lugar || conUbicacion || sinCalles;
+    // Sin dirección y sin decir la entrega: primero se pregunta si es a domicilio o retiro en agencia (no se piden calles aún)
+    if (!conDireccion && !conocidos.entregaDecidida) faltan.push("entrega");
+    else {
+      if (!calles && !lugar && !conUbicacion && !sinCalles) faltan.push("calles");
+      if (!referencia && !calles && !conUbicacion) faltan.push("referencia");
+    }
   }
   if (!producto?.sin_talla && !talla && !conocidos.talla) faltan.push("talla");
   // El modelo (color) lo recoge el bot en la conversación (ver capturarModelo); aquí solo se revisa que ya esté
@@ -681,6 +701,7 @@ const PEDIR = {
   ciudad: "tu ciudad",
   provincia: "tu provincia",
   agencia: "la agencia donde lo retiras",
+  entrega: "saber si es a domicilio o retiro en agencia de Servientrega",
   calles: "las dos calles (por ejemplo: Luxemburgo y Portugal)",
   numero: "la descripción de tu domicilio (número de casa, color o un local cercano)",
   referencia: "la referencia (número de casa o un lugar cercano)",
@@ -729,6 +750,20 @@ function colorDe(s, producto) {
 }
 
 // Con ubicación o foto de la dirección el pedido ya queda registrado: el resumen confirma los datos sin pedir OK
+// Frases de entrega que el cliente escribe ("Por Servientrega", "Al Servientrega de Quito"): no son datos del pedido.
+// Se convierten en "Agencia: <lugar>" y la entrega va en su propia línea
+const LINEA_ENTREGA = /^(?:(?:por|al|a|en|lo|quiero|es|la)\s+)*(?:servientrega|agencia|retiro|retirar|domicilio)\b(?:\s+(?:en\s+agencia|a\s+domicilio))?(?:\s+servientrega)?(?:\s+(?:de|del|en|al|a|la|el|los|las)\s+)*(.*)$/i;
+function datosDelPedido(s, conEntrega = true) {
+  const lineas = [];
+  for (const l of (s.textoFormulario || "").split("\n").map((x) => x.trim()).filter(Boolean)) {
+    const m = l.match(LINEA_ENTREGA);
+    if (!m) lineas.push(l);
+    else if (m[1].trim()) lineas.push(`Agencia: ${m[1].trim()}`);
+  }
+  if (conEntrega) lineas.push(s.retiro ? "Entrega: retiro en agencia Servientrega" : "Entrega: a domicilio");
+  return lineas.join("\n");
+}
+
 function resumen(s, producto, registrado = false, conPregunta = true) {
   const entrega = s.retiro ? "Retiro en agencia (máximo 3 días)" : "A domicilio";
   const promo = s.cantidad === 2 && producto.precio_dos_pares;
@@ -749,7 +784,7 @@ function resumen(s, producto, registrado = false, conPregunta = true) {
         : `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
     provinciaDelPedido(s) && `Provincia: ${provinciaDelPedido(s)}`,
-    `Datos: ${s.textoFormulario.trim().slice(0, 400)}`,
+    `Datos: ${datosDelPedido(s, false).slice(0, 400)}`,
     registrado
       ? "Si algo no está bien, escríbeme antes del despacho 😊"
       : conPregunta ? "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊" : null,
@@ -765,7 +800,7 @@ function registrarPedido(s, cliente, producto) {
     producto: producto.modelos ? `${producto.codigo} - ${s.modelo || "sin modelo"}` : producto.codigo,
     retiro: Boolean(s.retiro),
     talla: producto.piezas ? "Varias (ver detalle)" : s.talla || "",
-    datos: [provinciaDelPedido(s) ? `Provincia: ${provinciaDelPedido(s)}` : "", s.textoFormulario.trim(), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && producto.promos.find((p) => p.cantidad === s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
+    datos: [provinciaDelPedido(s) ? `Provincia: ${provinciaDelPedido(s)}` : "", datosDelPedido(s), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && producto.promos.find((p) => p.cantidad === s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
   s.faltanShopify = null; // la nota de lo que faltó va solo en este pedido
@@ -776,8 +811,14 @@ function registrarPedido(s, cliente, producto) {
 
 // Aviso que recibe todo cliente al registrar su pedido (todos los productos): la entrega puede ser por una agencia
 const AVISO_COBERTURA = "Te aviso desde ahora: si tu zona no tiene cobertura directa, es probable que tu pedido llegue por una agencia de entrega (como Servientrega, Gintracom o Laar Courier), por ser una zona de riesgo o por las lluvias 😊.";
-// Con todos los datos el pedido se registra y el resumen se manda para revisión: no hace falta el OK
-function cerrarDatos(s, producto, cliente, acuse = null) {
+// Con todos los datos escritos, el cliente revisa el resumen y responde OK: el pedido se registra con ese OK, no antes.
+// Con la ubicación o la foto de la dirección (registrarYa) el pedido se registra de una vez y el resumen queda para revisión
+function cerrarDatos(s, producto, cliente, acuse = null, registrarYa = false) {
+  if (!registrarYa) {
+    s.estado = "confirmacion";
+    const texto = [resumen(s, producto, false, true)];
+    return { texto: acuse ? [acuse, ...texto] : texto };
+  }
   registrarPedido(s, cliente, producto);
   const texto = [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", AVISO_COBERTURA];
   return { texto: acuse ? [acuse, ...texto] : texto };
@@ -930,7 +971,7 @@ async function clasificarCiudad(texto) {
 }
 
 // "sí" del cliente: se revisa sin signos, así "Sí, me gusta" cuenta igual que "sí"
-const AFIRMA = /^(si|claro|dale|ok|okey|listo|perfecto|quiero|si quiero|me gusta|si me gusta|me encanta|de una|me lo llevo|comprar)$/;
+const AFIRMA = /^(si|claro|dale|ok|okey|listo|perfecto|quiero|si quiero|me gusta|si me gusta|me encanta|de una|me lo llevo|comprar|si por favor|si porfa|si porfavor|si claro|claro que si|claro por favor|si gracias)$/;
 const esAfirmacion = (tn) => AFIRMA.test(tn.replace(/[.,!¡¿?;:]+/g, " ").replace(/\s+/g, " ").trim());
 
 // Palabras que pueden acompañar a la talla o a la ciudad ("talla XL para Quito")
@@ -1034,7 +1075,7 @@ const RESPUESTA_CORTESIA = (texto) =>
   /hola|buen/.test(norm(texto)) ? `¡Hola! ${PRESENTACION.replace(" 😊.", " 😊.")} Estamos para ayudarte en lo que necesites.` : "¡Con gusto! 😊 Estamos para ayudarte en lo que necesites.";
 
 // Lo que el formulario ya sabe de la talla, el modelo y la ciudad
-const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo, telefono: s.telefono, piezas: s.piezas, nombre: s.nombreIA, provincia: s.provinciaIA, calles: s.entregaIA?.calles, referencia: s.entregaIA?.referencia, agencia: s.entregaIA?.agencia });
+const conocidosDe = (s) => ({ talla: s.talla, ciudad: s.ciudad, modelo: s.modelo, telefono: s.telefono, piezas: s.piezas, nombre: s.nombreIA, provincia: s.provinciaIA, calles: s.entregaIA?.calles, referencia: s.entregaIA?.referencia, agencia: s.entregaIA?.agencia, entregaDecidida: s.entregaDecidida });
 
 // Lee una respuesta corta con talla, modelo y/o ciudad: "XL", "Quito", "XL, Quito", "talla L para Guayaquil",
 // "40 blanco con azul para Quito". Si trae otras palabras, devuelve null y el mensaje se trata como una pregunta normal.
@@ -1084,9 +1125,32 @@ function leerCierre(tn, producto = null) {
 
 const titulo = (s) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
-// Pide el formulario. Si ya hay talla y ciudad, no vuelve a pedirlas.
+// Cada dato que falta, con su línea de la lista. Lo que ya se tiene (WhatsApp del chat, provincia de la ciudad, talla) no aparece
+const LINEA_DATO = {
+  nombre: "👤 Nombre y apellido",
+  telefono: "📱 Número de WhatsApp",
+  ciudad: "🏙️ Ciudad",
+  provincia: "🗺️ Provincia",
+  entrega: "🚚 Cómo lo recibes: a domicilio o retiro en agencia de Servientrega",
+  calles: "📍 Dirección con calles y referencia",
+  referencia: "📍 Dirección con calles y referencia",
+  agencia: "🏬 Agencia de Servientrega donde lo retiras",
+  talla: "👕 Talla",
+  modelo: "👟 Modelo",
+  piezas: "🎨 Colores y tallas de cada camiseta",
+};
+// La lista de datos que todavía faltan. Null si no falta nada
+function listaFormulario(s, producto) {
+  const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
+  const lineas = [...new Set(faltan.map((f) => LINEA_DATO[f]).filter(Boolean))];
+  return lineas.length ? `Para registrar tu pedido necesito estos datos:\n\n${lineas.join("\n")}` : null;
+}
+
+// Pide el formulario: solo los datos que faltan. Si ya hay talla y ciudad, no vuelve a pedirlas.
 function pedirFormulario(s, r) {
   s.preguntasSinCierre = 0; // al pedir el formulario se reinicia la cuenta de preguntas
+  const lista = listaFormulario(s, s.producto);
+  if (lista) return lista;
   const listo = Boolean(s.talla && s.ciudad && (!s.producto?.modelos || s.modelo));
   if (s.retiro) return listo && r.formulario_retiro_listo ? r.formulario_retiro_listo : r.formulario_retiro;
   return listo && r.formulario_listo ? r.formulario_listo : r.formulario;
@@ -2079,10 +2143,16 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const cierreOK = "¿Está todo bien? Para confirmar, responde OK 👍 😊";
     // Un dato nuevo (una calle, un número, lo que faltaba) se anota. Si ya están todos, el resumen vuelve a pedir el OK
     if (!esPregunta && (/\d/.test(texto) || PISTA_DATO.test(tn) || (pendientes && !esOK && !esSocial(tn)))) {
+      // Una frase de entrega sola ("Al Servientrega de Quito") después del resumen: se anota y no se repite todo el resumen
+      const soloEntrega = LINEA_ENTREGA.test(texto.trim()) && !/\d/.test(texto);
       s.textoFormulario += `\n${texto}`;
+      // La entrega que diga después del resumen se anota como en el formulario
+      s.retiro = detectaRetiro(tn, s.retiro);
+      leerEntrega(s, tn);
       await completarDatosIA(s, texto);
-      const { faltan: nuevos } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
+      const { faltan: nuevos } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
       s.faltanShopify = nuevos.length ? nuevos : null;
+      if (!nuevos.length && soloEntrega) return { texto: `Anotado: ${s.retiro ? "retiro en agencia Servientrega" : "a domicilio"} 😊.`, cierre: cierreOK };
       return { texto: nuevos.length ? mensajeFaltan(nuevos, producto) : resumen(s, producto) };
     }
     // Solo un OK registra el pedido
@@ -2112,6 +2182,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     s.textoFormulario += `\n${sinLineasDeConsulta(texto, producto)}`;
     capturarColorYTalla(s, texto);
     s.retiro = detectaRetiro(tn, s.retiro);
+    leerEntrega(s, tn);
     await completarDatosIA(s, texto);
     const piezasInfo = producto.piezas && !s.piezas ? leerPiezasFormulario(s, producto, texto) : null;
     const { faltan, talla } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
@@ -2132,10 +2203,19 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (eeuu) return eeuu;
     // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
     s.retiro = detectaRetiro(tn, s.retiro);
+    leerEntrega(s, tn);
     const intents = intencionesDelMensaje(tn, producto);
     // Una talla que la tienda no tiene ("talla s") no se anota en el pedido: se dice cuáles hay
     if (/\btalla\s+(xxs|xs|s|4xl|5xl)\b/.test(tn) && producto.respuestas?.talla_fuera && !producto.tallas?.numericas) {
       return { texto: producto.respuestas.talla_fuera };
+    }
+    // Un "sí" ("sí por favor", "si") a lo que el bot preguntó: no es una consulta ni un dato. Se pide lo que falta, o se pasa al resumen
+    if (esAfirmacion(tn)) {
+      const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
+      if (!faltan.length) return cerrarDatos(s, producto, cliente);
+      s.pendienteRecordatorio = true;
+      s.recordatorioClave = claveLista(faltan);
+      return { texto: ["Perfecto 😊.", mensajeFaltan(faltan, producto)] };
     }
     // Una consulta ("Esa tela no pica / Solo pregunto") se contesta y no se guarda como dato del pedido
     if (esConsultaSola(texto, tn, producto)) {
@@ -2487,7 +2567,7 @@ function recibirDatoDeMedio(s, dato, acuse, cliente) {
     return `${acuse} Para registrar tu pedido me falta: ${lista} 😊`;
   }
   s.pendienteRecordatorio = false;
-  return cerrarDatos(s, producto, cliente, acuse);
+  return cerrarDatos(s, producto, cliente, acuse, true);
 }
 
 async function responderUbicacion(cliente, ubicacion) {
