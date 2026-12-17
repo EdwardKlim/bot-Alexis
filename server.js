@@ -1814,7 +1814,9 @@ const FRASES_CIUDAD_NO_ENTENDIDA = [
   "Si no encuentras tu ciudad, dime la provincia o el cantón y lo reviso con el equipo 😊.",
 ];
 function respuestaCiudadNoEntendida(s, cierre) {
-  const ultimos = (s.historial || []).filter((h) => h.rol === "assistant").slice(-6).map((h) => h.texto || "");
+  // Si lo que falta no es la ciudad (cantidad, colores, talla), se repite esa pregunta sin relleno ni frases de ciudad
+  if (cierre && !/ciudad/i.test(cierre)) return { texto: cierre };
+  const ultimos =(s.historial || []).filter((h) => h.rol === "assistant").slice(-6).map((h) => h.texto || "");
   const veces = ultimos.filter((t) => t.includes("Para seguir con tu pedido") || FRASES_CIUDAD_NO_ENTENDIDA.some((f) => t.includes(f))).length;
   if (veces === 0) return { texto: "Para seguir con tu pedido 😊.", cierre };
   return { texto: FRASES_CIUDAD_NO_ENTENDIDA[Math.min(veces - 1, FRASES_CIUDAD_NO_ENTENDIDA.length - 1)] };
@@ -2608,10 +2610,21 @@ function fijarPiezasColores(s, producto, colores, talla) {
   return { texto: `Los colores que marcaste son ${enumerar(colores)}, todas en ${talla}. ¿Están bien así?` };
 }
 
+// Si no se pudo leer la foto, se usa lo que el cliente escribió con ella (el pie de foto): colores o talla
+function respuestaFotoSinLectura(s, producto, pie) {
+  const texto = String(pie || "").trim();
+  // Una talla escrita en el pie ("tala xl") vale para todas, si el pie no es una pregunta
+  const talla = texto && !/[?¿]/.test(texto) ? tallaDeCamiseta(texto) : null;
+  let r = texto ? responderCamisetas(s, producto, texto) : null;
+  if (!r && talla) r = aplicarTallaTodas(s, producto, talla);
+  if (r) return { ...r, texto: `Recibí tu foto 😊. ${r.texto}` };
+  return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos M, L, XL y XXL." };
+}
+
 async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
   const producto = s.producto;
   const lectura = bytes ? await leerImagenCamisetas(bytes, mime, producto) : null;
-  if (!lectura) return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos M, L, XL y XXL." };
+  if (!lectura) return respuestaFotoSinLectura(s, producto, leyenda);
   // Un pedido escrito en la imagen se atiende como si el cliente lo hubiera escrito
   if (!lectura.colores.length && lectura.texto) return responder(cliente, lectura.texto);
   const talla = tallaDeCamiseta(leyenda || "") || lectura.talla;
@@ -3313,7 +3326,11 @@ function responderCamisetasBase(s, producto, texto) {
   let pc = delMensaje ? piezasDeTextoCamisetas(texto, producto, s.tallaCamisetas || null) : null;
   // Un solo color sin talla ni cantidad ("quiero negro") todavía no es un pedido
   if (pc && !cant && !conTalla && pc.total === 1 && !s.piezasPendientesTexto) pc = null;
-  if (!cant && !pc) return null;
+  if (!cant && !pc) {
+    // "...en la talla xl" sin colores: la talla queda para todas, igual que cuando la escribe sola
+    const mt = !/[?¿]/.test(texto) ? tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m)\b/) : null;
+    return mt ? aplicarTallaTodas(s, producto, mt[1].toUpperCase()) : null;
+  }
   const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
   // Con 1 o 2 camisetas no hay venta: solo se muestran las promos
   if (cant && cant < 3) return { texto: `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?` };
