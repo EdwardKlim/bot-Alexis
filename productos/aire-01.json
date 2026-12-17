@@ -4,6 +4,7 @@
   "nombre": "Aire acondicionado portátil AirFlow Mini",
   "resumen": "Este es el aire acondicionado portátil AirFlow Mini 🌬️, con modo frío y modo calor.",
   "precio": 54,
+  "plazo_entrega": "4 a 5 días",
   "sin_talla": true,
   "fotos": [
     { "archivo": "aire-01-foto-1.jpg" }
@@ -25,11 +26,11 @@
   },
   "seguimiento": "el aire acondicionado",
   "respuestas": {
-    "saludo": "¡Hola! 😊 Te presento el aire acondicionado portátil AirFlow Mini 🌬️. Enfría de verdad y tiene modo frío y modo calor. Cuesta $54 con envío gratis y pagas al recibir.",
+    "saludo": "¡Hola! 😊 Te presento el aire acondicionado portátil AirFlow Mini 🌬️. Enfría de verdad y tiene modo frío y modo calor. Cuesta $54 con envío gratis, llega en 4 a 5 días y pagas al recibir.",
     "cierre_ciudad": "¿En qué ciudad estás? Así te confirmo la cobertura 😊",
     "precio": "1 aire cuesta $54 💵, 2 cuestan $90 y 3 cuestan $135. El envío es gratis y pagas al recibir.",
-    "envio": "Llega en 2 a 3 días hábiles 🚚 a todo Ecuador. El envío es gratis.",
-    "tiempo_entrega": "Llega en 2 a 3 días hábiles 🚚 a todo Ecuador.",
+    "envio": "Llega en 4 a 5 días 🚚 a todo Ecuador. El envío es gratis.",
+    "tiempo_entrega": "Llega en 4 a 5 días 🚚 a todo Ecuador.",
     "pago": "Pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊. Solo se aceptan pagos en efectivo.",
     "retiro": "Sí, puedes retirarlo en una agencia de Servientrega 😊. Tienes máximo 3 días para hacerlo.",
     "garantia": "Si llega dañado, te lo cambiamos 😊. Para la garantía, el equipo te confirma los detalles.",

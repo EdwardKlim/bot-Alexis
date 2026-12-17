@@ -1777,7 +1777,7 @@ function responderCompraShopify(s, cliente, compra) {
   // Después del resumen van las fotos y los videos (para que vea que el aire sí llega) y la pregunta del OK al final.
   const { faltan } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
   s.faltanShopify = faltan.length ? faltan : null;
-  const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en 2 a 3 días hábiles y pagas al recibir.";
+  const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en " + (producto.plazo_entrega || "2 a 3 días hábiles") + " y pagas al recibir.";
   s.pendienteRecordatorio = false;
   s.estado = "confirmacion";
   const texto = [acuse, resumen(s, producto, false, false)];
@@ -2885,7 +2885,7 @@ function responderConfirmacionAire(s, mensaje) {
     s.estado = "pedido_recibido"; // desde aquí el bot ya no contesta: el pedido lo sigue el equipo
     guardarSesiones();
     console.log("CONFIRMACION_AIRE_SI", new Date().toISOString());
-    return "Perfecto 😊. Quedó confirmado tu pedido del aire acondicionado.";
+    return "Perfecto 😊. Quedó confirmado tu pedido del aire acondicionado. Llega en " + (s.producto?.plazo_entrega || "4 a 5 días") + " 🚚.";
   }
   if (["no", "no gracias", "no quiero", "no me interesa", "no deseo", "ya no", "cancelar", "cancela"].includes(limpio)) {
     s.aireDeclinado = true;
