@@ -807,7 +807,12 @@ function cierreFaltante(s, producto) {
   const r = producto.respuestas;
   // Camisetas: primero la cantidad, después los colores y tallas de cada pieza, y al final la ciudad
   if (producto.piezas && !s.cantidad && r.cierre_cantidad) return r.cierre_cantidad;
-  if (producto.piezas && !s.piezas && r.cierre_piezas) return r.cierre_piezas;
+  if (producto.piezas && !s.piezas && r.cierre_piezas) {
+    // Si descartó colores ("menos blanca"), la pregunta solo nombra los que sí puede elegir
+    const descartados = s.descartadosCamisetas || [];
+    if (descartados.length) return `¿De qué colores las quieres? Puedes elegir entre ${enumerar(producto.colores.filter((c) => !descartados.includes(c)))} 😊`;
+    return r.cierre_piezas;
+  }
   if (!s.ciudad && r.cierre_ciudad) return r.cierre_ciudad;
   const falta = [!s.talla && "talla", producto.modelos && !s.modelo && "modelo", !s.ciudad && "ciudad"].filter(Boolean);
   return falta.length ? r[`cierre_${falta.join("_")}`] || null : null;
@@ -1039,7 +1044,8 @@ function normalizarTallas(texto) {
   return String(texto)
     .replace(/(?<![a-zA-Z0-9])(\d)x+(?:\s?l)?(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`)
     // "2 XL" y "3 XL" con espacio son XXL y XXXL. Con 4 o más es una cantidad ("5 xl 3 negras"): no se toca. Sin la L no se toca: "5 x 4" es una medida
-    .replace(/(?<![a-zA-Z0-9])([23])\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
+    // Si el número es una cantidad ("quiero 3 xl", "son 2 XL", "3 camisetas xl") no se convierte en talla
+    .replace(/(?<!(?:quiero|son|llevo|dame|pido|necesito|tomo|camisetas?|piezas?|unidades?)\s)(?<![a-zA-Z0-9])([23])\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
 }
 // La última talla con X que dice el cliente ("ya no quiero 3X, ahora quiero 3XL" → XXXL). Devuelve en minúsculas: xl, xxl, xxxl, xxxxl
 function ultimaTallaX(tn) {
@@ -3074,6 +3080,41 @@ function tallaSola(tn) {
   const t = tn.trim();
   return /^(?:(?:talla|todas?|en|la|las|es|son|quiero|para)\s+)*(xxl|xl|l|m)$/.test(t) ? t.match(/(xxl|xl|l|m)$/)[1].toUpperCase() : null;
 }
+// Talla dicha junto con otras cosas: "5 xxl", "quiero 5 xl", "en la talla L"
+function tallaDeMensaje(tn) {
+  const m = tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m)\b/) || tn.match(/\b\d{1,2}\s+(xxl|xl|l|m)\b/) || tn.match(/\b(xxl|xl)\b/);
+  return m ? m[1].toUpperCase() : null;
+}
+// Cantidad sin la palabra "camisetas": "quiero 5", "son 5", "5 xxl"
+function cantidadSinColores(tn) {
+  const m = tn.match(/\b(?:quiero|son|serian|seria|llevo|dame|pido|necesito|seran|tomo)\s+(\d{1,2})\b/) || tn.match(/\b(\d{1,2})\s+(?:xxl|xl|l|m)\b/);
+  return m ? Number(m[1]) : null;
+}
+// Un color va descartado si lo nombra después de "menos", "sin", "excepto", "salvo", "no" o "quita", y no hay un número entre medio
+const NEGACION_COLOR = /\b(menos|sin|excepto|salvo|no|quita|quitar|quitamos|saca|sacar)\b/g;
+function estaNegado(tn, pos) {
+  const negs = [...tn.slice(0, pos).matchAll(NEGACION_COLOR)];
+  if (!negs.length) return false;
+  const ultima = negs[negs.length - 1];
+  return !/\d/.test(tn.slice(ultima.index + ultima[0].length, pos));
+}
+// Colores que el cliente descarta en este mensaje ("son 5 menos blanca y negro" -> blanco y negro)
+function coloresDescartados(texto, producto) {
+  const mapa = formasDeColor(producto);
+  const formas = [...mapa.keys()].sort((a, b) => b.length - a.length);
+  if (!formas.length) return [];
+  const { texto: tn } = corregirTypos(normalizarTonosCamiseta(norm(normalizarTallas(texto)).replace(/\s+/g, " ")), formas);
+  const colorRe = new RegExp(`\\b(${formas.map(escaparRe).join("|")})\\b`, "g");
+  const descartados = [...tn.matchAll(colorRe)].filter((m) => estaNegado(tn, m.index)).map((m) => mapa.get(m[0]));
+  return [...new Set(descartados)];
+}
+// Tres vueltas sin acuerdo sobre el pedido de camisetas: el chat pasa a una persona y el bot deja de preguntar
+function pasarAEquipoCamisetas(s) {
+  s.estado = "humano";
+  s.vueltasCamisetas = 0;
+  console.log("CAMISETAS_SIN_ACUERDO: pasa a una persona");
+  return { texto: "Creo que nos estamos confundiendo 😊. Lo reviso con el equipo y te escriben en breve." };
+}
 // Cada forma que puede escribir el cliente (normalizada) -> color de la carta
 function formasDeColor(producto) {
   const mapa = new Map();
@@ -3139,7 +3180,7 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
     forma: m[0],
     color: mapa.get(m[0]),
     typo: corregidas.has(m[0]),
-  }));
+  })).filter((c) => !estaNegado(tn, c.pos)); // los colores descartados ("menos blanca") no son piezas del pedido
   if (!colores.length) return null;
   const tallas = [...tn.matchAll(/\b(xxl|xl|l|m)\b/g)].map((m) => ({ pos: m.index, fin: m.index + m[0].length, tal: m[0].toUpperCase() }));
   const numeros = [...tn.matchAll(/\b(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/g)].map((m) => ({
@@ -3194,6 +3235,7 @@ function detallePiezas(piezas) {
 }
 // Anota las piezas ya completas (cantidad, colores y tallas) y el precio de la promo; después el bot confirma
 function confirmarPiezasCamisetas(s, producto, piezas) {
+  s.vueltasCamisetas = 0;
   s.piezas = detallePiezas(piezas);
   s.piezasPedido = piezas;
   s.confirmarPiezas = true;
@@ -3201,13 +3243,19 @@ function confirmarPiezasCamisetas(s, producto, piezas) {
   return { texto: `Anotado: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ¿Están bien así?` };
 }
 // Con las piezas que hay: si no cuadran con la cantidad, pregunta solo lo que falta; si falta talla, la pide; si no, confirma
-function resolverPiezas(s, producto, piezas) {
+function resolverPiezas(s, producto, piezasDichas) {
+  // Un color que el cliente descartó no cuenta como pieza, aunque se haya dicho antes
+  const piezas = piezasDichas.filter((p) => !(s.descartadosCamisetas || []).includes(p.color));
   const total = piezas.reduce((t, p) => t + p.n, 0);
   const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
   if (s.cantidad && total !== s.cantidad) {
     s.piezasPendientesTexto = piezas;
+    s.vueltasCamisetas = (s.vueltasCamisetas || 0) + 1;
+    if (s.vueltasCamisetas >= 3) return pasarAEquipoCamisetas(s);
     const faltan = s.cantidad - total;
-    return { texto: `Me confirmas: pediste ${s.cantidad} camisetas y me indicas ${total}. ${faltan > 0 ? `¿Me dices los colores de las ${faltan} que faltan?` : `¿Cuál quitamos para que queden ${s.cantidad}?`}` };
+    // Se nombran los colores que ya tiene anotados, para que el cliente vea exactamente qué quitar o qué falta
+    const lista = piezas.length ? ` (${enumerar(piezas.map((p) => (p.n > 1 ? `${p.color} x${p.n}` : p.color)))})` : "";
+    return { texto: `Me confirmas: pediste ${s.cantidad} camisetas y me indicas ${total}${lista}. ${faltan > 1 ? `¿Me dices los colores de las ${faltan} que faltan?` : faltan === 1 ? "¿Me dices el color de la que falta?" : `¿Cuál quitamos para que queden ${s.cantidad}?`}` };
   }
   if (!s.cantidad) {
     if (!tramo(total)) return { texto: `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?` };
@@ -3309,9 +3357,17 @@ function responderCamisetasBase(s, producto, texto) {
   if (/\bxxxl\b/.test(tn)) return { texto: r.talla_fuera };
   // Lo que dice este mensaje, sin contar la talla que el cliente dio antes
   const delMensaje = piezasDeTextoCamisetas(texto, producto, null);
-  // La cantidad: "5 camisetas"; un número solo (cuando ya preguntamos cuántas); o las piezas con su número, aunque pregunte el precio
+  // Colores que descarta ("menos blanca y negro"): quedan anotados y no son piezas del pedido
+  const descartes = coloresDescartados(texto, producto);
+  if (descartes.length) s.descartadosCamisetas = [...new Set([...(s.descartadosCamisetas || []), ...descartes])];
+  // Un color que vuelve a pedir deja de estar descartado
+  if (delMensaje && s.descartadosCamisetas) s.descartadosCamisetas = s.descartadosCamisetas.filter((c) => !delMensaje.piezas.some((p) => p.color === c));
+  const conColores = Boolean(delMensaje && delMensaje.piezas.length);
+  // "quita el azul" o "sin azul" con un pedido ya armado: se quita y se vuelve a revisar lo que hay
+  if (descartes.length && !conColores && s.piezasPendientesTexto) return resolverPiezas(s, producto, s.piezasPendientesTexto);
+  // La cantidad: "5 camisetas"; un número solo (cuando ya preguntamos cuántas); "quiero 5" o "5 xxl"; o las piezas con su número, aunque pregunte el precio
   const piezasContadas = !/[?¿]/.test(texto) && delMensaje && delMensaje.piezas.some((p) => p.explicito) ? delMensaje.total : null;
-  const cant = cantidadCamisetas(tn) ?? (/^\d{1,2}$/.test(tn.trim()) ? Number(tn.trim()) : null) ?? piezasContadas;
+  const cant = cantidadCamisetas(tn) ?? (/^\d{1,2}$/.test(tn.trim()) ? Number(tn.trim()) : null) ?? (conColores ? null : cantidadSinColores(tn)) ?? piezasContadas;
   const conTalla = Boolean(delMensaje && delMensaje.piezas.some((p) => p.tal));
   const disponibilidad = DISPONIBILIDAD_CAMISETAS.test(tn);
   const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr/.test(tn);
@@ -3326,10 +3382,12 @@ function responderCamisetasBase(s, producto, texto) {
   // Solo una talla ("xxl", "talla L"): vale para todas
   const talla = !cant && !delMensaje ? tallaSola(tn) : null;
   if (talla) return aplicarTallaTodas(s, producto, talla);
-  let pc = delMensaje ? piezasDeTextoCamisetas(texto, producto, s.tallaCamisetas || null) : null;
+  let pc = conColores ? piezasDeTextoCamisetas(texto, producto, s.tallaCamisetas || null) : null;
   // Un solo color sin talla ni cantidad ("quiero negro") todavía no es un pedido
   if (pc && !cant && !conTalla && pc.total === 1 && !s.piezasPendientesTexto) pc = null;
   if (!cant && !pc) {
+    // Solo un descarte ("menos blanca y negra"): se anota y se pregunta lo que falta
+    if (descartes.length) return { texto: `Anoté que no quieres ${enumerar(descartes)} 😊.`, cierre: cierreFaltante(s, producto) };
     // "...en la talla xl" sin colores: la talla queda para todas, igual que cuando la escribe sola
     const mt = !/[?¿]/.test(texto) ? tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m)\b/) : null;
     return mt ? aplicarTallaTodas(s, producto, mt[1].toUpperCase()) : null;
@@ -3345,6 +3403,12 @@ function responderCamisetasBase(s, producto, texto) {
     }
     s.cantidad = cant;
   }
+  // Cantidad y talla en el mismo mensaje ("quiero 5 xxl"): la talla vale para todas las piezas
+  const tallaDicha = !conColores && !/[?¿]/.test(texto) ? tallaDeMensaje(tn) : null;
+  if (cant && tallaDicha) {
+    if (s.piezasPedido || s.piezasPendientesTexto) return aplicarTallaTodas(s, producto, tallaDicha);
+    s.tallaCamisetas = tallaDicha;
+  }
   if (pc) {
     // "5 camisetas negras": todo el pedido es de ese color
     if (cant && pc.piezas.length === 1 && pc.total === 1) {
@@ -3353,7 +3417,9 @@ function responderCamisetasBase(s, producto, texto) {
     }
     // Colores que llegan en otro mensaje se suman a los que ya estaban pendientes, si este no trae cantidad nueva
     const previas = s.piezasPendientesTexto && !cant ? s.piezasPendientesTexto : [];
-    return resolverPiezas(s, producto, [...previas, ...pc.piezas]);
+    // Un color que ya estaba pendiente y vuelve a decirse no se cuenta dos veces
+    const nuevas = pc.piezas.filter((p) => !previas.some((q) => q.color === p.color));
+    return resolverPiezas(s, producto, [...previas, ...nuevas]);
   }
   const detalle = s.piezas ? ` (${s.piezas})` : "";
   // Con colores y tallas, el bot confirma antes de pedir la ciudad
@@ -3363,7 +3429,8 @@ function responderCamisetasBase(s, producto, texto) {
   }
   // Si ya dio talla, no se vuelve a preguntar: solo faltan los colores
   const cierre = s.tallaCamisetas ? `¿De qué colores las quieres? Todas en ${s.tallaCamisetas} 😊.` : cierreFaltante(s, producto);
-  return { texto: `Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)} 😊.`, cierre };
+  const prefijoDescarte = descartes.length ? `Anoté que no quieres ${enumerar(descartes)} 😊. ` : "";
+  return { texto: `${prefijoDescarte}Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)} 😊.`, cierre };
 }
 
 // Bienvenida: el texto del producto y las fotos que existan en la carpeta productos/fotos
