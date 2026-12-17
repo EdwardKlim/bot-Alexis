@@ -2589,7 +2589,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "habano", "caqui", "terracota", "verde pino", "azul marino"];
+const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "caqui", "terracota", "verde pino", "azul marino"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 // Solo se ofrecen las dos primeras promos (3 y 5). Las de 7 y 8 se contestan únicamente si el cliente las pide
 const listaPromosCamisetas = (producto) => enumerar(producto.promos.slice(0, 2).map((p) => String(p.cantidad)));
@@ -2616,7 +2616,7 @@ const esAfirmativo = (texto) =>
 function promptImagenCamisetas(producto) {
   return [
     "Eres Alexis, el asistente de ventas de Vivo Store (camisetas waffle slim fit, Ecuador). Lees una imagen que te manda un cliente por WhatsApp.",
-    `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene beige: el beige claro y el café claro son habano; el beige oscuro y el café oscuro son caqui; el plomo es gris oscuro.`,
+    `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene beige ni café: el beige y el café, claros u oscuros, son caqui; el plomo es gris oscuro.`,
     "La imagen puede ser:",
     '- "carta": una carta de colores de las camisetas, con el nombre de cada color arriba. El cliente la marcó para elegir. Cuenta cualquier marca (punto, círculo, línea, palomita, X, flecha, número, subrayado o resaltado), de cualquier color, sobre la camiseta o sobre su nombre. Pon en "colores" los colores marcados, con los nombres de la carta.',
     '- "anuncio": una captura o foto de la camiseta del anuncio, con su texto o su precio.',
@@ -3207,7 +3207,7 @@ function modelosCandidatos(texto, producto) {
 }
 
 // ----- Camisetas: colores y tallas de cada pieza, como los escribe el cliente -----
-// Los colores de la carta y sus sinónimos ("café" es habano, "vino" es terracota) vienen de la ficha del producto
+// Los colores de la carta y sus sinónimos ("café" es caqui, "vino" es terracota) vienen de la ficha del producto
 const NUMEROS_PALABRA = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
 const escaparRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Palabras que no son colores: no se corrigen aunque se parezcan a uno
@@ -3270,12 +3270,12 @@ function formasDeColor(producto) {
   }
   return mapa;
 }
-// Tonos que el cliente nombra como beige o café. La carta no tiene beige: claro es habano y oscuro es caqui.
+// Tonos que el cliente nombra como beige o café. La carta no tiene beige: claro y oscuro son caqui.
 // "Gris claro" no es gris oscuro: se deja como una palabra que no es color de la carta
 const BASES_TONO = "beige|bhess|bhes|bess|bes|cafe|cafes|camel|marron";
 const normalizarTonosCamiseta = (tn) =>
   tn
-    .replace(new RegExp(`\\b(?:${BASES_TONO})\\s+(?:la\\s+|el\\s+)?(?:mas\\s+)?clar\\w*`, "g"), "habano")
+    .replace(new RegExp(`\\b(?:${BASES_TONO})\\s+(?:la\\s+|el\\s+)?(?:mas\\s+)?clar\\w*`, "g"), "caqui")
     .replace(new RegExp(`\\b(?:${BASES_TONO})\\s+(?:la\\s+|el\\s+)?(?:mas\\s+)?oscur\\w*`, "g"), "caqui")
     .replace(/\b(?:gris|plomo)\s+(?:la\s+|el\s+)?(?:mas\s+)?clar\w*/g, "grisclaro");
 // ¿La forma escrita es el mismo color en otro género o número ("negra" de negro, "azul" de azul marino)?
@@ -3365,7 +3365,7 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
   }
   return { piezas, total: piezas.reduce((t, p) => t + p.n, 0) };
 }
-// Cómo se dice cada pieza: "2 negras", "1 terracota (vino)", "1 habano" si el cliente escribió mal "cafe"
+// Cómo se dice cada pieza: "2 negras", "1 terracota (vino)", "1 caqui" si el cliente escribió mal "cafe"
 function nombrePieza(p) {
   let nombre;
   if (p.typo) nombre = p.color;
