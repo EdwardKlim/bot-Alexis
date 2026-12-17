@@ -2855,6 +2855,47 @@ function registrarActividadHumana(cliente, idMensaje) {
 }
 const pausadoPorPersona = (s, ahora = Date.now()) => Boolean(s.humanoHasta && ahora < s.humanoHasta);
 
+// Confirmación del aire: la escribe el equipo a mano a quien llenó el formulario de la web. Son chats aparte del flujo de venta.
+// Si la persona no responde, el bot hace seguimiento solo del aire. Si responde, solo habla del aire y confirma si quiere pedir.
+const esConfirmacionAire = (texto) => {
+  const t = norm(String(texto || ""));
+  return /somos bebop store/.test(t) && /usted nos escribe por el aire/.test(t);
+};
+function marcarConfirmacionAire(cliente) {
+  if (!cliente) return;
+  const s = sesionDe(String(cliente));
+  s.confirmacionAire = true;
+  s.producto = PRODUCTOS["AIRE-01"];
+  // El plazo del seguimiento arranca con la confirmación que escribió el equipo
+  s.ultimoMensaje = Date.now();
+  s.seguimientos = 0;
+  s.ultimoSeguimiento = null;
+  s.jornadaSeguimiento = null;
+  guardarSesiones();
+  console.log("CONFIRMACION_AIRE_INICIO", cliente);
+}
+// Respuesta de la persona en un chat de confirmación del aire: solo confirma si quiere pedir, o contesta sobre el aire
+function responderConfirmacionAire(s, mensaje) {
+  if (mensaje.type === "reaction") return null;
+  const tn = mensaje.type === "text" ? norm(mensaje.text?.body || "") : "";
+  const limpio = tn.replace(/[^a-z ]/g, " ").replace(/ +/g, " ").trim();
+  // Después de un no, el bot se calla salvo que la persona cambie de opinión y confirme
+  if (s.aireDeclinado && !(mensaje.type === "text" && esAfirmacion(tn))) return null;
+  if (mensaje.type === "text" && esAfirmacion(tn)) {
+    s.estado = "pedido_recibido"; // desde aquí el bot ya no contesta: el pedido lo sigue el equipo
+    guardarSesiones();
+    console.log("CONFIRMACION_AIRE_SI", new Date().toISOString());
+    return "Perfecto 😊. Quedó confirmado tu pedido del aire acondicionado.";
+  }
+  if (["no", "no gracias", "no quiero", "no me interesa", "no deseo", "ya no", "cancelar", "cancela"].includes(limpio)) {
+    s.aireDeclinado = true;
+    console.log("CONFIRMACION_AIRE_NO", new Date().toISOString());
+    return "Entendido 😊. Gracias por responder.";
+  }
+  const saludo = s.producto?.respuestas?.saludo || "Con gusto te cuento del aire acondicionado 😊.";
+  return saludo + " ¿Quieres que te confirme tu pedido? Responde sí o no 😊";
+}
+
 async function procesar(body) {
   for (const entrada of body.entry || []) {
     for (const cambio of entrada.changes || []) {
@@ -2863,6 +2904,11 @@ async function procesar(body) {
       if (valor.metadata?.phone_number_id !== PHONE_NUMBER_ID) continue;
       for (const eco of valor.message_echoes || []) {
         const destino = eco.to || eco.recipient_id;
+        // Confirmación del aire que escribe el equipo: va aparte del flujo de venta (ver marcarConfirmacionAire)
+        if (esConfirmacionAire(eco.text?.body || eco.image?.caption)) {
+          marcarConfirmacionAire(destino);
+          continue;
+        }
         // Si la tienda se presenta y pide fotos o videos, es un proveedor: el bot ya no le contesta
         if (esMensajeProveedor(eco.text?.body)) marcarProveedor(destino);
         registrarActividadHumana(destino, eco.id);
@@ -2893,6 +2939,13 @@ async function procesar(body) {
         if (!reinicioPrueba && ((!compraShopify && (sesion.estado === "pedido_recibido" || sesion.postventa)) || sesion.proveedor)) {
           console.log("PEDIDO_TOMADO_SILENCIO", cliente);
           guardarSesiones();
+          continue;
+        }
+        // Chat de confirmación del aire: el bot solo habla del aire y confirma si quiere pedir (ver responderConfirmacionAire)
+        if (sesion.confirmacionAire) {
+          const respuestaAire = responderConfirmacionAire(sesion, mensaje);
+          guardarSesiones();
+          if (respuestaAire) await enviarRespuesta(cliente, sesion, respuestaAire, mensaje.type !== "reaction");
           continue;
         }
         // Para comprobar el ID del anuncio: si el cliente llegó desde un anuncio, aquí aparece el referral
@@ -3793,6 +3846,7 @@ function jornadaActual(ahora) {
 }
 
 function textoSeguimiento(s) {
+  if (s.confirmacionAire) return "Hola 😊 ¿Sigues interesado en el aire acondicionado? Si quieres que te confirme tu pedido, responde sí.";
   if (s.pospuestoDesde) return "Hola 😊 ¿Ya tienes un momento para seguir con tu pedido? Cuando te quede bien me escribes y lo dejamos listo.";
   const producto = s.producto?.seguimiento || "el kit para la lluvia";
   if (s.estado === "confirmacion") return "Hola 😊 ¿Me confirmas tu pedido? Solo responde OK y lo dejo listo para el envío.";
@@ -3835,6 +3889,7 @@ function puedeSeguimiento(cliente, s, ahora) {
   if (esAtendidoAMano(cliente)) return false;
   if (!s.ultimoMensaje || !s.producto) return false;
   if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor || s.postventa) return false;
+  if (s.aireDeclinado) return false;
   // Si el formulario ya tiene todos los datos, no hay nada que pedir: no se le escribe "faltan tus datos"
   if (s.estado === "formulario" && revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto).faltan.length === 0) return false;
   if (pausadoPorPersona(s, ahora)) return false;
