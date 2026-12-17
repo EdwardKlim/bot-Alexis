@@ -2902,6 +2902,11 @@ async function procesar(body) {
       const valor = cambio.value || {};
       // Solo atendemos mensajes que llegan al número del bot
       if (valor.metadata?.phone_number_id !== PHONE_NUMBER_ID) continue;
+      // Eventos del grupo: al crearlo llega aquí el ID del grupo (se pone en GRUPO_PEDIDOS_ID)
+      if (cambio.field === "group_lifecycle_update") {
+        for (const g of valor.groups || []) console.log("GRUPO_EVENTO", g.type, "id:", g.group_id, g.invite_link ? "invitacion: " + g.invite_link : "");
+        continue;
+      }
       for (const eco of valor.message_echoes || []) {
         const destino = eco.to || eco.recipient_id;
         // Confirmación del aire que escribe el equipo: va aparte del flujo de venta (ver marcarConfirmacionAire)
@@ -2915,6 +2920,11 @@ async function procesar(body) {
       }
       for (const mensaje of valor.messages || []) {
         const cliente = mensaje.from;
+        // Lo que escriben dentro de un grupo no se contesta: el bot atiende solo chats privados
+        if (mensaje.group_id) {
+          console.log("GRUPO_MENSAJE_IGNORADO", mensaje.group_id);
+          continue;
+        }
         if (esAtendidoAMano(cliente)) {
           console.log("ATENDIDO_A_MANO", cliente);
           continue;
@@ -3788,6 +3798,34 @@ async function enviarTexto(para, texto) {
   });
   if (!res.ok) console.error("Error al enviar:", res.status, await res.text());
   if (res.ok) registrarEnvio((await res.json().catch(() => ({}))).messages?.[0]?.id);
+  return res.ok;
+}
+
+// ---------- Grupo de pedidos (API de grupos de Meta) ----------
+// El ID del grupo llega por webhook al crearlo (scripts/crear-grupo.js) y se guarda en GRUPO_PEDIDOS_ID.
+// Solo se usa para mensajes que el equipo pide mandar al grupo; el bot no contesta dentro de grupos.
+async function enviarAGrupo(texto) {
+  const grupoId = process.env.GRUPO_PEDIDOS_ID || "";
+  if (!grupoId) {
+    console.error("GRUPO_SIN_ID: falta la variable GRUPO_PEDIDOS_ID");
+    return false;
+  }
+  const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${WHATSAPP_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      recipient_type: "group",
+      to: grupoId,
+      type: "text",
+      text: { body: texto },
+    }),
+  });
+  if (!res.ok) console.error("Error al enviar al grupo:", res.status, await res.text());
   return res.ok;
 }
 
