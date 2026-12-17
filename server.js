@@ -972,7 +972,15 @@ async function clasificarCiudad(texto) {
 
 // "sí" del cliente: se revisa sin signos, así "Sí, me gusta" cuenta igual que "sí"
 const AFIRMA = /^(si|claro|dale|ok|okey|listo|perfecto|quiero|si quiero|me gusta|si me gusta|me encanta|de una|me lo llevo|comprar|si por favor|si porfa|si porfavor|si claro|claro que si|claro por favor|si gracias)$/;
-const esAfirmacion = (tn) => AFIRMA.test(tn.replace(/[.,!¡¿?;:]+/g, " ").replace(/\s+/g, " ").trim());
+// Cualquier respuesta hecha solo de palabras de afirmación cuenta como sí: "si si ésta bien", "si está bien", "ok gracias"
+const PALABRAS_AFIRMAR = new Set(["si", "claro", "dale", "ok", "okey", "okay", "listo", "perfecto", "correcto", "bien", "esta", "asi", "es", "de", "acuerdo", "por", "favor", "porfa", "porfavor", "gracias", "ya", "eso", "todo", "me", "gusta", "encanta", "quiero", "la", "lo", "una", "bueno"]);
+const CLAVE_AFIRMAR = /\b(si|claro|dale|ok|okey|okay|listo|perfecto|correcto|bien|asi|acuerdo|quiero|gusta|encanta|bueno)\b/;
+const esAfirmacion = (tn) => {
+  const t = tn.replace(/[.,!¡¿?;:]+/g, " ").replace(/\s+/g, " ").trim();
+  if (AFIRMA.test(t)) return true;
+  const palabras = t.split(" ").filter(Boolean);
+  return palabras.length > 0 && palabras.length <= 6 && palabras.every((p) => PALABRAS_AFIRMAR.has(p)) && CLAVE_AFIRMAR.test(t);
+};
 
 // Palabras que pueden acompañar a la talla o a la ciudad ("talla XL para Quito")
 const RELLENO_CIERRE = /^(talla|para|en|de|a|y|soy|estoy|es|mi|me|la|el|ciudad|provincia|quiero|necesito|necesita|necesitas|tengo|lo|enviar|mandar|envio|envien|llegue|lleguen|entregar|vivo|por|favor|porfa|porfavor|gracias|si|gusta|gustan|gustaria|envia|enviame|enviamelo|enviamela|mandame|las|los|este|esta|ese|esa|prefiero|dame|al|del|quisiera)$/;
@@ -2228,7 +2236,11 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       }
       const ia = await respuestaIA(s, "formulario");
       if (ia) return ia;
-      return { texto: MARCAS_CONSULTA.test(tn) ? "Claro 😊, dime tu pregunta." : r.desconocida };
+      if (MARCAS_CONSULTA.test(tn)) return { texto: "Claro 😊, dime tu pregunta." };
+      // Lo que no es pregunta y no se reconoció ("si si ésta bien" sin reconocer) no se contesta con "buena pregunta": se repite lo que falta
+      const { faltan: sinResolver } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
+      if (sinResolver.length && !/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que|tienen|hay)\b/.test(tn)) return { texto: mensajeFaltan(sinResolver, producto) };
+      return { texto: r.desconocida };
     }
     // "Ya lo mandé", "qué datos si ya lo mandé": el cliente cree que ya dio todo. Se le dice qué tiene anotado y qué falta
     if (YA_MANDO.test(tn) && !PISTA_DATO.test(tn) && !/\d{5,}/.test(texto)) {
@@ -3146,7 +3158,8 @@ function modelosCandidatos(texto, producto) {
 const NUMEROS_PALABRA = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
 const escaparRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Palabras que no son colores: no se corrigen aunque se parezcan a uno
-const PALABRAS_SIN_COLOR = new Set(["camisetas", "camiseta", "quiero", "quieren", "tallas", "talla", "todas", "todos", "pedido", "colores", "color", "gracias", "hola", "buenas", "tienen", "quedan", "para", "favor", "pero", "tambien", "dame", "envio", "precio", "cuesta", "pago", "entrega", "promo", "promos"]);
+const POSICION_FOTO = /\b(abajo|arriba|debajo|encima)\b/;
+const PALABRAS_SIN_COLOR = new Set(["camisetas", "camiseta", "quiero", "quieren", "tallas", "talla", "todas", "todos", "pedido", "colores", "color", "gracias", "hola", "buenas", "tienen", "quedan", "para", "favor", "pero", "tambien", "dame", "envio", "precio", "cuesta", "pago", "entrega", "promo", "promos", "abajo", "arriba", "debajo", "encima", "foto", "imagen", "fila", "derecha", "izquierda"]);
 // Palabras que preguntan si hay un color ("¿tienen en vino?")
 const DISPONIBILIDAD_CAMISETAS = /\b(tienen|tiene|tienes|hay|existe|existen|disponible|disponibles|queda|quedan|venden|manejan)\b/;
 // Cuántas camisetas pide el cliente ("5 camisetas")
@@ -3435,6 +3448,17 @@ function responderCamisetasBase(s, producto, texto) {
   const r = producto.respuestas;
   const tn = norm(normalizarTallas(texto));
   if (/\bxxxl\b/.test(tn)) return { texto: r.talla_fuera };
+  // "blanco abajo": la posición en la foto no dice el color. Se anotan los colores y la talla que sí dijo y se pregunta el que falta
+  if (POSICION_FOTO.test(tn)) {
+    const dichos = piezasDeTextoCamisetas(texto, producto, null);
+    const piezas = dichos ? dichos.piezas : [];
+    const tallaDicha = tallaDeMensaje(tn);
+    s.piezasPendientesTexto = piezas.length ? piezas.map((p) => ({ ...p, tal: p.tal || tallaDicha })) : null;
+    if (tallaDicha) s.tallaCamisetas = tallaDicha;
+    const colores = piezas.map((p) => p.color);
+    const anotado = colores.length ? `Anoté ${colores.join(" y ")}${tallaDicha ? `, todas en ${tallaDicha}` : ""}. ` : "";
+    return { texto: `${anotado}¿De qué color es el de abajo? 😊` };
+  }
   // Lo que dice este mensaje, sin contar la talla que el cliente dio antes
   const delMensaje = piezasDeTextoCamisetas(texto, producto, null);
   // Colores que descarta ("menos blanca y negro"): quedan anotados y no son piezas del pedido
