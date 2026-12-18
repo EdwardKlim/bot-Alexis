@@ -858,6 +858,17 @@ function registrarPedido(s, cliente, producto) {
     datos: [provinciaDelPedido(s) ? `Provincia: ${provinciaDelPedido(s)}` : "", datosDelPedido(s), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && producto.promos.find((p) => p.cantidad === s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
+  // Camisetas: la hoja de camisetas tiene columnas propias (nombre, teléfono, dirección, camisas, guía y estatus)
+  if (producto.piezas) Object.assign(pedido, {
+    fecha: new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" }),
+    nombre: s.nombreIA ? s.nombreIA.toUpperCase() : "POR CONFIRMAR",
+    telefono: telefonoDePedido(s),
+    direccion: direccionDeCamiseta(s),
+    camisas: listaCamisetas(s).join("\n"),
+    guia: "",
+    estatus: "Pendiente",
+    id: `CAM-${Date.now()}`,
+  });
   s.faltanShopify = null; // la nota de lo que faltó va solo en este pedido
   // El pedido queda también en los logs, por si la hoja falla
   console.log("PEDIDO", JSON.stringify(pedido));
@@ -3205,7 +3216,49 @@ function guardarPedidosCamisetas() {
 // "resumen de pedidos", "pedidos" o "estatus": solo los números de CONSULTA_PEDIDOS_NUMEROS lo pueden pedir
 const esConsultaPedidos = (texto) => /\b(resumen|pedidos?|estatus)\b/.test(norm(texto || ""));
 
+// Lee las filas de la hoja de camisetas (el script de la hoja responde con las filas en JSON)
+async function leerPedidosCamisetasHoja() {
+  const { url, token } = hojaDe("CAMI01");
+  if (!url) return null;
+  try {
+    const res = await fetch(`${url}?accion=lista&token=${encodeURIComponent(token || "")}`);
+    const filas = await res.json();
+    return Array.isArray(filas) ? filas : null;
+  } catch (err) {
+    console.error("CONSULTA_HOJA_FALLO", err.message);
+    return null;
+  }
+}
+
+// El bloque de cada pedido sale de su fila: el equipo cambia GUIA y ESTATUS en la hoja
+function bloqueDePedidoFila(f) {
+  return [
+    `*NOMBRE:* ${f.NOMBRE || "POR CONFIRMAR"}`,
+    `*TELEFONO:* ${f.TELEFONO || "POR CONFIRMAR"}`,
+    `*DIRECCIÓN:* ${f.DIRECCION || "POR CONFIRMAR"}`,
+    `*GUÍA:* ${f.GUIA || "por asignar al despachar"}`,
+    `*ESTATUS:* ${f.ESTATUS || "Pendiente"}`,
+    "",
+    "*CAMISAS:*",
+    "",
+    f.CAMISAS || "POR CONFIRMAR",
+  ].join("\n");
+}
+
 async function responderConsultaPedidos(cliente) {
+  const filas = await leerPedidosCamisetasHoja();
+  if (filas) {
+    if (!filas.length) {
+      await enviarTexto(cliente, "Todavía no hay pedidos de camisetas registrados.");
+      return;
+    }
+    await enviarTexto(cliente, `Pedidos de camisetas: ${filas.length}`);
+    for (const [i, f] of filas.entries()) {
+      await enviarTexto(cliente, `Pedido ${i + 1} de ${filas.length} · ${f.FECHA || ""}\n\n${bloqueDePedidoFila(f)}`);
+    }
+    return;
+  }
+  // Si la hoja no responde, se usa el registro que guarda el bot
   if (!pedidosCamisetas.length) {
     await enviarTexto(cliente, "Todavía no hay pedidos de camisetas registrados.");
     return;
