@@ -783,7 +783,7 @@ function nombreDelPedido(s) {
 }
 
 // Piezas dichas en el texto ("2 negras M y 1 blanca L", "1 camiseta caqui XL"): no son dirección
-const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gris(?:es)?|caqui(?:s)?|terracota(?:s)?|verde(?:s)?(?:\s+pino)?|azul(?:es)?(?:\s+marino)?)\s*(?:(?:talla\s*)?(?:xxxl|xxl|xl|xs|m|l)\b)?\s*(?:y\s+)?)+|\btallas?\s+(?:xxxl|xxl|xl|xs|m|l)\b/gi;
+const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gris(?:es)?|caqui(?:s)?|terracota(?:s)?|verde(?:s)?(?:\s+pino)?|azul(?:es)?(?:\s+marino)?)\s*(?:(?:talla\s*)?(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b)?\s*(?:y\s+)?)+|\btallas?\s+(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b/gi;
 // Palabras de colores y tallas: un pedazo que solo las tiene no es dirección ("casa verde" sí lo es)
 const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blanco blancos gris grises caqui caquis terracota terracotas verde verdes pino azul azules marino talla tallas camiseta camisetas xxxl xxl xl xs m l s y".split(" "));
 // La dirección sin lo que no lo es: el nombre, el teléfono, la ciudad y la provincia, las piezas y las notas de entrega ("Prefiero el sábado...")
@@ -1600,7 +1600,7 @@ function promptMenu() {
 
 // Reglas de talla para la IA: el traje va por letras (con su tabla de números); los zapatos van por número directo
 function reglasTalla(producto) {
-  if (producto?.piezas) return ["- Cada camiseta lleva su talla: M, L, XL o XXL. Si el cliente pide camisetas sin decir la talla de cada una, pregúntale la talla de esas. No digas que el producto no maneja tallas."];
+  if (producto?.piezas) return ["- Cada camiseta lleva su talla: S, M, L, XL o XXL. Si el cliente pide camisetas sin decir la talla de cada una, pregúntale la talla de esas. No digas que el producto no maneja tallas."];
   if (producto?.sin_talla) return ["- Este producto no tiene tallas: no preguntes ni ofrezcas talla."];
   if (producto?.tallas?.numericas) {
     const t = producto.tallas.numericas;
@@ -2055,7 +2055,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   const s = sesionDe(cliente);
   // Camisetas sin cantidad todavía: "3 xl" son 3 camisetas talla XL, no XXXL
-  const cantTalla = s.producto?.piezas && !s.cantidad ? String(texto).trim().match(/^(\d{1,2})\s*(xxl|xl|l|m)$/i) : null;
+  const cantTalla = s.producto?.piezas && !s.cantidad ? String(texto).trim().match(/^(\d{1,2})\s*(xxl|xl|l|m|s)$/i) : null;
   if (cantTalla) texto = `${cantTalla[1]} camisetas talla ${cantTalla[2]}`;
   texto = normalizarTallas(reemplazarNumero(texto, cliente)); // "este WhatsApp" pasa a ser el número real; "3XL" pasa a XXXL
   const tn = corregirCiudadTypo(norm(texto).trim());
@@ -2855,7 +2855,7 @@ async function leerImagenCamisetas(bytes, mime, producto) {
       tipo: String(tipo || "otra"),
       colores: deCarta,
       otros: [...new Set(extras)],
-      talla: ["XXL", "XL", "L", "M"].includes(tallaLeida) ? tallaLeida : null,
+      talla: ["XXL", "XL", "L", "M", "S"].includes(tallaLeida) ? tallaLeida : null,
       texto: String(pedido || "").trim() || null,
       respuesta: String(respuesta || "").trim() || null,
     };
@@ -2873,7 +2873,7 @@ function fijarPiezasColores(s, producto, colores, talla) {
   if (error) return { texto: error };
   if (!talla) {
     s.piezasPendientes = colores;
-    return { texto: `Los colores que marcaste son ${enumerar(colores)}. ¿En qué talla las quieres? Tenemos M, L, XL y XXL 😊.` };
+    return { texto: `Los colores que marcaste son ${enumerar(colores)}. ¿En qué talla las quieres? Tenemos S, M, L, XL y XXL 😊.` };
   }
   s.cantidad = colores.length;
   s.piezas = `una de cada color (${enumerar(colores)}), todas en talla ${talla}`;
@@ -2891,7 +2891,7 @@ function respuestaFotoSinLectura(s, producto, pie) {
   let r = texto ? responderCamisetas(s, producto, texto) : null;
   if (!r && talla) r = aplicarTallaTodas(s, producto, talla);
   if (r) return { ...r, texto: `Recibí tu foto 😊. ${r.texto}` };
-  return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos M, L, XL y XXL." };
+  return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos S, M, L, XL y XXL." };
 }
 
 async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
@@ -3114,6 +3114,9 @@ async function procesar(body) {
         sesion.seguimientos = 0;
         sesion.ultimoSeguimiento = null;
         sesion.jornadaSeguimiento = null;
+        // Si hay una bienvenida en espera, sale ya: el cliente escribió antes de que se mandara
+        await soltarBienvenida(cliente);
+        const productoAntes = sesion.producto;
         // Pedido ya tomado: el equipo sigue la conversación y el bot no contesta nada (ni texto, ni fotos, ni audios)
         // Un cliente que ya compró no está en el formulario: si pregunta por su pedido, lo atiende el equipo
         if (mensaje.type === "text" && !["formulario", "confirmacion"].includes(sesion.estado) && esPostventa(mensaje.text?.body)) {
@@ -3159,6 +3162,12 @@ async function procesar(body) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
         }
+        // La bienvenida de la primera vez que elige el producto espera un minuto o dos (si escribe antes, sale con la respuesta)
+        if (!productoAntes && sesion.producto && respuesta?.esBienvenida && BIENVENIDA_ESPERA_MAX_MS > 0) {
+          programarBienvenida(cliente, sesion, respuesta, mensaje.type !== "reaction");
+          guardarSesiones();
+          continue;
+        }
         await enviarRespuesta(cliente, sesion, respuesta, mensaje.type !== "reaction");
       }
     }
@@ -3181,19 +3190,61 @@ function sinRepetirLoReciente(s, respuesta) {
   return { ...obj, texto: textos, cierre };
 }
 
+// Bienvenida con espera: al elegir el producto, el bot espera entre 1 y 2 minutos antes de mandarla (BIENVENIDA_ESPERA_*).
+// Si el cliente vuelve a escribir antes, la bienvenida sale ya, junto con la respuesta a ese mensaje; no se acumula para después.
+const BIENVENIDA_ESPERA_MIN_MS = process.env.BIENVENIDA_ESPERA_MIN_MS !== undefined ? Number(process.env.BIENVENIDA_ESPERA_MIN_MS) : 60 * 1000;
+const BIENVENIDA_ESPERA_MAX_MS = process.env.BIENVENIDA_ESPERA_MAX_MS !== undefined ? Number(process.env.BIENVENIDA_ESPERA_MAX_MS) : 120 * 1000;
+const bienvenidasEnEspera = new Map(); // cliente -> { respuesta, sesion, registrar, timer }
+
+function programarBienvenida(cliente, sesion, respuesta, registrar) {
+  const ms = BIENVENIDA_ESPERA_MIN_MS + Math.random() * Math.max(0, BIENVENIDA_ESPERA_MAX_MS - BIENVENIDA_ESPERA_MIN_MS);
+  const pendiente = { respuesta, sesion, registrar, timer: null };
+  pendiente.timer = setTimeout(() => {
+    if (bienvenidasEnEspera.get(cliente) !== pendiente) return;
+    bienvenidasEnEspera.delete(cliente);
+    enFila(cliente, () => enviarRespuesta(cliente, sesion, respuesta, registrar));
+  }, ms);
+  bienvenidasEnEspera.set(cliente, pendiente);
+}
+
+// El cliente volvió a escribir: la bienvenida pendiente sale ya, antes de la respuesta a su mensaje
+async function soltarBienvenida(cliente) {
+  const pendiente = bienvenidasEnEspera.get(cliente);
+  if (!pendiente) return;
+  clearTimeout(pendiente.timer);
+  bienvenidasEnEspera.delete(cliente);
+  // El cliente ya escribió y la respuesta a su mensaje sigue el hilo: la pregunta de cierre de la bienvenida no se manda
+  const r = pendiente.respuesta;
+  const sinPregunta = r && typeof r === "object" && r.cierreDespues ? { ...r, cierre: undefined, cierreDespues: false } : r;
+  await enFila(cliente, () => enviarRespuesta(cliente, pendiente.sesion, sinPregunta, pendiente.registrar));
+}
+
 async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
-  // Una sola pregunta por respuesta, también en lo que se guarda; y no se repite lo que ya se dijo
+  // Bienvenida: su pregunta de cierre sale después de las fotos, en su propio mensaje.
+  // Si el texto ya trae una pregunta, el cierre no la repite: la regla de una sola pregunta se aplica a la respuesta completa
+  let cierreTrasFotos = null;
+  if (typeof respuesta === "object" && respuesta !== null && respuesta.cierreDespues && respuesta.cierre) {
+    const textos = unaPreguntaPorRespuesta({ texto: respuesta.texto }).texto;
+    let cierre = unaPreguntaPorRespuesta({ texto: respuesta.cierre }).texto.join(" ");
+    if (textos.some((t) => /¿[^¿?]*\?/.test(t))) cierre = cierre.replace(/¿[^¿?]*\?/g, "").replace(/[ \t]{2,}/g, " ").trim();
+    respuesta = { ...respuesta, texto: textos, cierre: undefined };
+    cierreTrasFotos = cierre || null;
+  }
+  // Una sola pregunta por respuesta, también en lo que se guarda; y no se repite lo que ya se dijo (también el cierre)
   respuesta = sinRepetirLoReciente(sesion, unaPreguntaPorRespuesta(respuesta));
-  if (!respuesta) {
+  if (cierreTrasFotos) cierreTrasFotos = sinRepetirLoReciente(sesion, { texto: [], cierre: cierreTrasFotos })?.cierre || null;
+  if (!respuesta && !cierreTrasFotos) {
     guardarSesiones();
     return;
   }
-  if (registrar) registrarRespuesta(cliente, respuesta);
+  respuesta = respuesta || { texto: [] };
+  if (registrar) registrarRespuesta(cliente, cierreTrasFotos ? { ...respuesta, cierre: cierreTrasFotos } : respuesta);
   guardarSesiones();
   const pausa = pausaAleatoria();
   if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
   // Orden: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
-  const { texto, videos = [], fotos = [], cierre } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+  const { texto, videos = [], fotos = [], cierre: cierreFinal } = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+  const cierre = cierreTrasFotos || cierreFinal;
   // Las fotos y los videos se mandan seguidos; la pausa de PAUSA_MENSAJES_MS solo va entre textos
   const mensajes = [
     // Un texto que solo tiene emojis ("😊") no se manda: queda de una pregunta que ya se quitó
@@ -3566,16 +3617,17 @@ function cantidadCamisetas(tn) {
 // Una talla sola ("xxl", "talla L", "todas en XL"): vale para todas las piezas. Null si el mensaje trae otra cosa
 function tallaSola(tn) {
   const t = tn.trim();
+  if (/^(?:(?:talla|tallas|todas?|en)\s+)+s$/.test(t)) return "S";
   return /^(?:(?:talla|todas?|en|la|las|es|son|quiero|para)\s+)*(xxl|xl|l|m)$/.test(t) ? t.match(/(xxl|xl|l|m)$/)[1].toUpperCase() : null;
 }
 // Talla dicha junto con otras cosas: "5 xxl", "quiero 5 xl", "en la talla L"
 function tallaDeMensaje(tn) {
-  const m = tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m)\b/) || tn.match(/\b\d{1,2}\s+(xxl|xl|l|m)\b/) || tn.match(/\b(xxl|xl)\b/);
+  const m = tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m|s)\b/) || tn.match(/\b\d{1,2}\s+(xxl|xl|l|m|s)\b/) || tn.match(/\b(xxl|xl)\b/);
   return m ? m[1].toUpperCase() : null;
 }
 // Cantidad sin la palabra "camisetas": "quiero 5", "son 5", "5 xxl"
 function cantidadSinColores(tn) {
-  const m = tn.match(/\b(?:quiero|son|serian|seria|llevo|dame|pido|necesito|seran|tomo)\s+(\d{1,2})\b/) || tn.match(/\b(\d{1,2})\s+(?:xxl|xl|l|m)\b/);
+  const m = tn.match(/\b(?:quiero|son|serian|seria|llevo|dame|pido|necesito|seran|tomo)\s+(\d{1,2})\b/) || tn.match(/\b(\d{1,2})\s+(?:xxl|xl|l|m|s)\b/);
   return m ? Number(m[1]) : null;
 }
 // Un color va descartado si lo nombra después de "menos", "sin", "excepto", "salvo", "no" o "quita", y no hay un número entre medio
@@ -3670,7 +3722,10 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
     typo: corregidas.has(m[0]),
   })).filter((c) => !estaNegado(tn, c.pos)); // los colores descartados ("menos blanca") no son piezas del pedido
   if (!colores.length) return null;
-  const tallas = [...tn.matchAll(/\b(xxl|xl|l|m)\b/g)].map((m) => ({ pos: m.index, fin: m.index + m[0].length, tal: m[0].toUpperCase() }));
+  // La S solo cuenta con talla, número o color delante ("talla S", "2 S", "negras S"): una "s" suelta puede ser un "sí"
+  const tallasS = [...tn.matchAll(/(?:\b(?:talla|tallas)\s+|\b\d{1,2}\s+|\b(?:negras?|blancas?|grises?|caquis?|terracotas?|verdes?|azules?|pino|marino|habanos?|plomos?|beiges?)\s+)s\b/g)]
+    .map((m) => ({ pos: m.index + m[0].length - 1, fin: m.index + m[0].length, tal: "S" }));
+  const tallas = [...tn.matchAll(/\b(xxl|xl|l|m)\b/g)].map((m) => ({ pos: m.index, fin: m.index + m[0].length, tal: m[0].toUpperCase() })).concat(tallasS).sort((a, b) => a.pos - b.pos);
   const numeros = [...tn.matchAll(/\b(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/g)].map((m) => ({
     pos: m.index,
     fin: m.index + m[0].length,
@@ -3753,7 +3808,7 @@ function resolverPiezas(s, producto, piezasDichas) {
     s.piezasPendientesTexto = piezas;
     const sinTalla = piezas.filter((p) => !p.tal);
     const quien = sinTalla.length === piezas.length ? "las quieres" : `le pongo a ${enumerar(sinTalla.map(nombrePieza))}`;
-    return { texto: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos M, L, XL y XXL 😊.` };
+    return { texto: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos S, M, L, XL y XXL 😊.` };
   }
   return confirmarPiezasCamisetas(s, producto, piezas);
 }
@@ -3828,7 +3883,7 @@ function leerPiezasFormulario(s, producto, texto) {
     s.piezasPendientesTexto = piezas;
     const sinTalla = piezas.filter((p) => !p.tal);
     const quien = sinTalla.length === piezas.length ? "las quieres" : `le pongo a ${enumerar(sinTalla.map(nombrePieza))}`;
-    return { pregunta: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos M, L, XL y XXL 😊.` };
+    return { pregunta: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos S, M, L, XL y XXL 😊.` };
   }
   s.piezasPendientesTexto = null;
   s.piezasPedido = piezas;
@@ -3855,7 +3910,7 @@ function respuestaAjusteCamiseta(s, producto) {
   if (veces === 0 && guia.length) {
     // Si ya anotó colores y falta la talla, la pregunta es la talla (no los colores otra vez)
     const faltaTalla = Boolean(s.cantidad && (s.piezasPendientes?.length || s.piezasPendientesTexto?.length) && !s.tallaCamisetas);
-    const cierre = faltaTalla ? "¿En qué talla las quieres? Tenemos M, L, XL y XXL 😊." : cierreFaltante(s, producto);
+    const cierre = faltaTalla ? "¿En qué talla las quieres? Tenemos S, M, L, XL y XXL 😊." : cierreFaltante(s, producto);
     // La pregunta va dentro del mismo texto, para que la guía salga después de la explicación y no antes de la pregunta
     const explicacion = "Son de corte holgado 😊, así que quedan flojas al cuerpo. Estas son las medidas en cm por talla, para que elijas la que mejor te quede.";
     return { texto: cierre ? `${explicacion} ${cierre}` : explicacion, fotos: guia };
@@ -3973,9 +4028,10 @@ function respuestaSaludo(producto, s) {
   // Los zapatos: primero la pregunta de talla y modelo, y después las fotos para que las vea
   if (producto.consulta_antes_de_fotos) {
     const cierre = cierreFaltante(s, producto);
-    return { texto: cierre ? [saludo, cierre] : saludo, fotos };
+    return { texto: cierre ? [saludo, cierre] : saludo, fotos, esBienvenida: true };
   }
-  return conCierre({ texto: saludo, fotos }, s, producto, true);
+  // La pregunta de cierre (cantidad, talla, ciudad) va después de las fotos: primero el cliente ve el producto
+  return { ...conCierre({ texto: saludo, fotos }, s, producto, true), cierreDespues: true, esBienvenida: true };
 }
 
 // Pie de cada video: aclara que es una referencia de cómo llega el producto (kit y NB-530)

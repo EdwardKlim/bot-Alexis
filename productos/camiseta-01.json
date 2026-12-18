@@ -46,9 +46,9 @@
   "oferta_anuncios": {
     "anuncios": ["52629153461142", "52629153460542", "52629153461542", "52629153460942", "120253407548710203", "120253407548700203", "120253407548720203", "120253407548680203"],
     "mensajes": ["hola quiero comprar 5 camisetas por 49 90 en quito", "hola quiero comprar 3 camisetas por 34 99 en quito"],
-    "intro": "¡Hola! 😊 Tenemos la camiseta waffle de corte holgado. Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas.",
+    "intro": "¡Hola! Claro que sí 😊. Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚; si se demora un poco más, te avisamos (máximo 48 horas).",
     "respuestas": {
-      "saludo": "¡Hola! 😊 Tenemos la camiseta waffle de corte holgado, de 80% algodón y 20% poliéster.\n\nEntrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas.\n\nPromos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino.",
+      "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚; si se demora un poco más, te avisamos (máximo 48 horas). Envío gratis y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
       "envio": "Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas. El envío es gratis y pagas al recibir. Puedes revisar el paquete antes de pagar 😊.",
       "tiempo_entrega": "Entrega inmediata: preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas."
     }
@@ -87,7 +87,7 @@
     "oversight"
   ],
   "respuestas": {
-    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle de corte holgado, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino.",
+    "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
     "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3 y 5 😊",
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
@@ -109,8 +109,8 @@
       "texto": "Estas son las medidas en cm por talla 😊.",
       "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]
     },
-    "talla": "Tenemos talla M, L, XL y XXL 😊. Puedes pedir colores distintos en tallas distintas.",
-    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos M, L, XL y XXL. ¿Cuál te sirve?",
+    "talla": "Tenemos talla S, M, L, XL y XXL 😊. Puedes pedir colores distintos en tallas distintas.",
+    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos S, M, L, XL y XXL. ¿Cuál te sirve?",
     "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia",
     "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia de Servientrega donde lo retiras",
     "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",
