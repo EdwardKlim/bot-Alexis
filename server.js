@@ -862,6 +862,10 @@ function registrarPedido(s, cliente, producto) {
   // El pedido queda también en los logs, por si la hoja falla
   console.log("PEDIDO", JSON.stringify(pedido));
   guardarPedido(pedido, producto);
+  if (producto.piezas) {
+    pedidosCamisetas.push({ fecha: new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" }), texto: resumenCamisetas(s, false, false) });
+    guardarPedidosCamisetas();
+  }
 }
 
 // Aviso que recibe todo cliente al registrar su pedido (todos los productos): la entrega puede ser por una agencia
@@ -2984,6 +2988,12 @@ async function procesar(body) {
           console.log("ATENDIDO_A_MANO", cliente);
           continue;
         }
+        // Consultas de pedidos de camisetas: solo los números de CONSULTA_PEDIDOS_NUMEROS. No cambian la sesión de ventas de nadie
+        if (mensaje.type === "text" && NUMEROS_CONSULTA.includes(cliente) && esConsultaPedidos(mensaje.text?.body)) {
+          console.log("CONSULTA_PEDIDOS", cliente);
+          await responderConsultaPedidos(cliente);
+          continue;
+        }
         // Cualquier mensaje del cliente reinicia el plazo de seguimiento
         const sesion = sesionDe(cliente);
         sesion.telefono = numeroDeQuienEscribe(cliente); // el número del chat es el WhatsApp del cliente
@@ -3166,6 +3176,44 @@ async function guardarPedido(pedido, producto = null) {
   pedidosPendientes.push({ pedido, sufijo, intentos: 1, proximo: Date.now() + REINTENTO_PEDIDO_MS });
   guardarPedidosPendientes();
   console.error("PEDIDO_PENDIENTE", JSON.stringify(pedido));
+}
+
+// Pedidos de camisetas para las consultas por WhatsApp: guarda el resumen que se le confirmó al cliente
+const NUMEROS_CONSULTA = (process.env.CONSULTA_PEDIDOS_NUMEROS || "").split(",").map((n) => n.replace(/\D/g, "")).filter(Boolean);
+const ARCHIVO_PEDIDOS_CAMISETAS = path.join(DATOS_DIR, "pedidos_camisetas.json");
+let pedidosCamisetas = [];
+
+function cargarPedidosCamisetas() {
+  try {
+    pedidosCamisetas = JSON.parse(fs.readFileSync(ARCHIVO_PEDIDOS_CAMISETAS, "utf8"));
+  } catch (err) {
+    if (err.code !== "ENOENT") console.error("No se pudieron leer los pedidos de camisetas:", err.message);
+  }
+}
+
+function guardarPedidosCamisetas() {
+  try {
+    fs.mkdirSync(DATOS_DIR, { recursive: true });
+    const temporal = `${ARCHIVO_PEDIDOS_CAMISETAS}.tmp`;
+    fs.writeFileSync(temporal, JSON.stringify(pedidosCamisetas));
+    fs.renameSync(temporal, ARCHIVO_PEDIDOS_CAMISETAS);
+  } catch (err) {
+    console.error("No se pudieron guardar los pedidos de camisetas:", err.message);
+  }
+}
+
+// "resumen de pedidos", "pedidos" o "estatus": solo los números de CONSULTA_PEDIDOS_NUMEROS lo pueden pedir
+const esConsultaPedidos = (texto) => /\b(resumen|pedidos?|estatus)\b/.test(norm(texto || ""));
+
+async function responderConsultaPedidos(cliente) {
+  if (!pedidosCamisetas.length) {
+    await enviarTexto(cliente, "Todavía no hay pedidos de camisetas registrados.");
+    return;
+  }
+  await enviarTexto(cliente, `Pedidos de camisetas: ${pedidosCamisetas.length}`);
+  for (const [i, p] of pedidosCamisetas.entries()) {
+    await enviarTexto(cliente, `Pedido ${i + 1} de ${pedidosCamisetas.length} · ${p.fecha}\n\n${p.texto}`);
+  }
 }
 
 function cargarPedidosPendientes() {
@@ -4063,6 +4111,7 @@ async function recordatoriosFormulario(ahora = Date.now()) {
 
 cargarSesiones();
 cargarPedidosPendientes();
+cargarPedidosCamisetas();
 setInterval(() => {
   reintentarPedidosPendientes().catch((err) => console.error("Error al reintentar pedidos:", err));
   recordatoriosFormulario().catch((err) => console.error("Error en recordatorios:", err));
