@@ -1981,6 +1981,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     return "Listo 😊 Reinicié tu conversación de prueba. Escribe 'hola' para empezar otra vez.";
   }
   const s = sesionDe(cliente);
+  // Camisetas sin cantidad todavía: "3 xl" son 3 camisetas talla XL, no XXXL
+  const cantTalla = s.producto?.piezas && !s.cantidad ? String(texto).trim().match(/^(\d{1,2})\s*(xxl|xl|l|m)$/i) : null;
+  if (cantTalla) texto = `${cantTalla[1]} camisetas talla ${cantTalla[2]}`;
   texto = normalizarTallas(reemplazarNumero(texto, cliente)); // "este WhatsApp" pasa a ser el número real; "3XL" pasa a XXXL
   const tn = corregirCiudadTypo(norm(texto).trim());
 
