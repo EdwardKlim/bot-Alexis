@@ -1417,8 +1417,8 @@ const sinLineasDeNombre = (texto) => String(texto || "").split("\n").filter((l) 
 // Saludos o frases antes del nombre ("hola", "buenas tardes", "me llamo", "soy", "mi nombre es")
 const PREFIJO_NOMBRE = /^(?:hola[,!.\s]+|buenas?(?:\s+(?:tardes|noches|dias))?[,!.\s]+|buenos\s+dias[,!.\s]+)?(?:y\s+)?(?:me\s+llamo|mi\s+nombre\s+es|nombre(?:\s+completo)?(?:\s+es)?\s*:?|soy)?\s*/i;
 // El nombre dentro de un mensaje, sea con palabra clave ("me llamo Ana Demo") o como un pedazo que empieza con el nombre
-// y sigue con el teléfono o la dirección ("Ana Demo 0990000002, Quito"). Devuelve el nombre o null
-// Las 1 a 3 palabras justo antes de un teléfono ("... Juan Prueba Demo 0990000001")
+// y sigue con el teléfono o la dirección ("Nombre Apellido 09XXXXXXXX, ciudad"). Devuelve el nombre o null
+// Las 1 a 3 palabras justo antes de un teléfono ("... Nombre Apellido 09XXXXXXXX")
 const NOMBRE_ANTES_DE_TELEFONO = /((?:[a-záéíóúñ]+\s+){0,2}[a-záéíóúñ]+)\s+(?=(?:\+?593\s?|0)?9\d[\s-]?\d{3})/i;
 function nombreDeTexto(texto) {
   const limpio = String(texto || "").replace(/\bc\.?\s?i\b\.?|c[eé]dula/gi, " ");
