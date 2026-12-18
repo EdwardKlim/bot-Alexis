@@ -408,10 +408,11 @@ const NOMBRE_ANTES_DE_VIA = /^\s*((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+){1,3
 function nombreEnTexto(texto) {
   // La cédula (la sigla "C I" y el número que va después) no es parte del nombre
   const sinCedula = texto.replace(/\bc\.?\s?i\b\.?|c[eé]dula/gi, " ");
-  return [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO, NOMBRE_AL_INICIO, NOMBRE_ANTES_DE_VIA].some((re) => {
+  const porRegex = [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO, NOMBRE_AL_INICIO, NOMBRE_ANTES_DE_VIA].some((re) => {
     const m = sinCedula.match(re);
     return Boolean(m) && !NO_ES_NOMBRE.test(m[1]);
   });
+  return porRegex || Boolean(nombreDeTexto(texto));
 }
 
 // ---------- Abreviaciones y errores de escritura de la entrega y la dirección ----------
@@ -777,25 +778,49 @@ function telefonoDePedido(s) {
 // El nombre del comprador: lo saca la IA; si no lo sacó, la línea de los datos que parece un nombre ("Eduardo Chele")
 function nombreDelPedido(s) {
   if (s.nombreIA) return s.nombreIA;
-  const linea = (s.textoFormulario || "").split(/[\n,]/).map((x) => x.trim()).find((x) => pareceNombreSuelto(x));
-  return linea ? titulo(linea) : null;
+  const nombre = nombreDeTexto(s.textoFormulario || "");
+  return nombre ? titulo(nombre) : null;
+}
+
+// Piezas dichas en el texto ("2 negras M y 1 blanca L", "1 camiseta caqui XL"): no son dirección
+const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gris(?:es)?|caqui(?:s)?|terracota(?:s)?|verde(?:s)?(?:\s+pino)?|azul(?:es)?(?:\s+marino)?)\s*(?:(?:talla\s*)?(?:xxxl|xxl|xl|xs|m|l)\b)?\s*(?:y\s+)?)+|\btallas?\s+(?:xxxl|xxl|xl|xs|m|l)\b/gi;
+// Palabras de colores y tallas: un pedazo que solo las tiene no es dirección ("casa verde" sí lo es)
+const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blanco blancos gris grises caqui caquis terracota terracotas verde verdes pino azul azules marino talla tallas camiseta camisetas xxxl xxl xl xs m l s y".split(" "));
+// La dirección sin lo que no lo es: el nombre, el teléfono, la ciudad y la provincia, las piezas y las notas de entrega ("Prefiero el sábado...")
+function direccionLimpia(s) {
+  const nombre = nombreDelPedido(s);
+  let t = (s.textoFormulario || "").replace(/📷 Foto de la dirección:[^\n]*/g, "");
+  if (nombre) t = t.replace(new RegExp(`(?:me llamo|mi nombre es|nombre(?: completo)?(?: es)?\\s*:?|soy)?\\s*${escaparRegex(nombre)}`, "gi"), " ");
+  t = t
+    .replace(/\b(me llamo|mi nombre es|soy)\b/gi, " ")
+    .replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, " ")
+    .replace(PIEZAS_EN_TEXTO, " ")
+    .replace(/\bprefiero\b[^.;\n]*/gi, " ")
+    .replace(/\b(quiero|quisiera|me gustaria|por favor|porfa|hola|gracias)\b/gi, " ")
+    .replace(/\bprovincia\b[^,.;\n]*/gi, " ");
+  for (const u of [s.ciudad || ciudadEnTexto(s.textoFormulario || ""), provinciaDelPedido(s)].filter(Boolean)) {
+    t = t.replace(new RegExp(`(?<![a-záéíóúñ])${escaparRegex(u)}(?![a-záéíóúñ])`, "gi"), " ");
+  }
+  return t.replace(/[ \t]+/g, " ");
 }
 
 function direccionDeCamiseta(s) {
   const partes = (s.textoFormulario || "").split(/[\n,]/).map((x) => x.trim())
     .filter((p) => p && !/Foto de la dirección/.test(p));
-  const ubicacion = [...new Set([s.ciudad, provinciaDelPedido(s)].filter(Boolean))].join(", ");
+  const ubicacion = [...new Set([s.ciudad || ciudadEnTexto(s.textoFormulario || ""), provinciaDelPedido(s)].filter(Boolean))].join(", ");
   if (s.retiro) {
     const entrega = partes.map((p) => p.match(LINEA_ENTREGA)).find((m) => m && m[1].trim());
     const agencia = entrega ? entrega[1].trim() : "";
     return ["SERVIENTREGA" + (agencia ? `: ${agencia.toUpperCase()}` : ""), ubicacion].filter(Boolean).join(", ");
   }
-  const direccion = partes
+  const direccion = direccionLimpia(s).split(/[\n,;]/).map((x) => x.trim().replace(/[.\s]+$/, "").trim())
+    // Un pedazo sin letras ni números ("." de una frase) o solo con colores, tallas y cantidades ("3 camisetas") no es dirección
+    .filter((p) => /[a-záéíóúñ0-9]/i.test(p))
+    .filter((p) => !norm(p).split(/\s+/).every((w) => PALABRAS_DE_PIEZA.has(w) || /^\d+$/.test(w)))
     .filter((p) => !LINEA_ENTREGA.test(p))
     .filter((p) => !/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(p))
     .filter((p) => !(nombreDelPedido(s) && norm(p).includes(norm(nombreDelPedido(s)))))
     .filter((p) => ![s.ciudad, provinciaDelPedido(s)].filter(Boolean).some((u) => norm(p) === norm(u)))
-    .filter((p) => !/\b(talla|camisetas?|negr[oa]s?|blanc[oa]s?|gris|caqui|terracota|verde|azul|xxxl|xxl|xl|xs)\b/i.test(p))
     // Lo que dice la persona al dar sus datos sobre la entrega ("a mi domicilio") o la confirmación ("OK") no es dirección
     .filter((p) => !/^(ok|si|sí|listo|gracias)$/i.test(p) && !/^(a\s+)?(mi\s+)?(domicilio|casa|direccion|dirección)$/i.test(p))
     .join(", ");
@@ -1358,7 +1383,8 @@ function esListaDeColoresCamiseta(texto) {
 }
 const esDatoSuelto = (texto) => {
   if (/[?¿]/.test(texto)) return false;
-  if (esListaDeColoresCamiseta(texto)) return false;
+  // La lista de colores ("2 negras M y 1 blanca L") no cuenta como dato suelto, salvo que el mismo mensaje traiga teléfono o dirección
+  if (esListaDeColoresCamiseta(texto) && !/\d{7,}|\b(calle|avenida|av|avda|casa|referencia|barrio|sector|pasaje|frente|esquina|edificio|urb|urbanizacion)\b/i.test(texto)) return false;
   // "para trabajar en la calle" dice dónde se usa el producto: no es una dirección
   if (/\b(en|por|de) la calle\b/i.test(texto) && !/\d/.test(texto)) return false;
   return (
@@ -1376,7 +1402,7 @@ const pareceDatosDeEntrega = (texto) =>
 
 // Palabras que no son parte de un nombre: artículos, verbos y palabras de la venta ("Esa tela no pica" no es un nombre)
 const PALABRAS_QUE_NO_SON_NOMBRE = new Set(
-  "el la los las un una unos unas de del al en por para con sin que es son esa ese eso esta este esto esas esos no si pero y o a me mi mis tu tus su sus lo le les se ya ni hay tiene tienen tengo quiero quisiera puedo puede pueden podria podrian porque como cuando donde cuanto cuanta cuantos cual cuales pica tela telas solo pregunto pregunta preguntar duda consulta envio envia envien entrega pago pagas precio cuesta valor camiseta camisetas talla tallas color colores negro negra negros negras blanco blanca blancos blancas caqui abano verde azul rojo gris listo ok gracias hola buenas buenos noches tardes dias calle av avenida frente casa oficina agencia terminal retirar retirarla retiro servientrega gintracom laar courier sirve seria ayuda ayudar algo oversize oversight overzie muy bien bueno bonita bonito cambiar cambio domicilio"
+  "el la los las un una unos unas de del al en por para con sin que es son esa ese eso esta este esto esas esos no si pero y o a me mi mis tu tus su sus lo le les se ya ni hay tiene tienen tengo quiero quisiera puedo puede pueden podria podrian porque como cuando donde cuanto cuanta cuantos cual cuales pica tela telas solo pregunto pregunta preguntar duda consulta envio envia envien entrega pago pagas precio cuesta valor camiseta camisetas talla tallas color colores negro negra negros negras blanco blanca blancos blancas caqui abano verde azul rojo gris listo ok gracias hola buenas buenos noches tardes dias calle av avenida frente casa oficina agencia terminal retirar retirarla retiro servientrega gintracom laar courier sirve seria ayuda ayudar algo oversize oversight overzie muy bien bueno bonita bonito cambiar cambio domicilio urbanizacion urb privada villa etapa etp mz manzana edificio piso junto puente cruza barrio parroquia conjunto ciudadela cuadra via km pasaje esquina provincia ciudad canton prefiero sabado domingo lunes martes miercoles jueves viernes porque estare avda cll"
     .split(" ")
 );
 // Un nombre suelto: entre 2 y 4 palabras, sin números y sin palabras de la venta ("Ana María López Vera", "pedro gomez")
@@ -1388,6 +1414,26 @@ function pareceNombreSuelto(linea) {
 }
 // Para buscar la ciudad no se mira la línea del nombre: un apellido puede ser el nombre de un pueblo ("Vinces")
 const sinLineasDeNombre = (texto) => String(texto || "").split("\n").filter((l) => !pareceNombreSuelto(l)).join("\n");
+// Saludos o frases antes del nombre ("hola", "buenas tardes", "me llamo", "soy", "mi nombre es")
+const PREFIJO_NOMBRE = /^(?:hola[,!.\s]+|buenas?(?:\s+(?:tardes|noches|dias))?[,!.\s]+|buenos\s+dias[,!.\s]+)?(?:y\s+)?(?:me\s+llamo|mi\s+nombre\s+es|nombre(?:\s+completo)?(?:\s+es)?\s*:?|soy)?\s*/i;
+// El nombre dentro de un mensaje, sea con palabra clave ("me llamo Ana Demo") o como un pedazo que empieza con el nombre
+// y sigue con el teléfono o la dirección ("Ana Demo 0990000002, Quito"). Devuelve el nombre o null
+// Las 1 a 3 palabras justo antes de un teléfono ("... Juan Prueba Demo 0990000001")
+const NOMBRE_ANTES_DE_TELEFONO = /((?:[a-záéíóúñ]+\s+){0,2}[a-záéíóúñ]+)\s+(?=(?:\+?593\s?|0)?9\d[\s-]?\d{3})/i;
+function nombreDeTexto(texto) {
+  const limpio = String(texto || "").replace(/\bc\.?\s?i\b\.?|c[eé]dula/gi, " ");
+  // Una ciudad o una provincia nunca es el nombre ("Guayaquil Guayas")
+  const esNombre = (v) => v && pareceNombreSuelto(v) && !CIUDADES.test(norm(v)) && !PROVINCIAS.test(norm(v));
+  const clave = limpio.match(NOMBRE_CON_PALABRA);
+  if (clave && !NO_ES_NOMBRE.test(clave[1])) return clave[1].trim();
+  const junto = limpio.match(NOMBRE_ANTES_DE_TELEFONO);
+  if (junto && esNombre(junto[1].trim())) return junto[1].trim();
+  for (const pedazo of limpio.split(/[\n,;.]/)) {
+    const antesDelNumero = pedazo.replace(PREFIJO_NOMBRE, "").split(/\d/)[0].trim();
+    if (esNombre(antesDelNumero)) return antesDelNumero;
+  }
+  return null;
+}
 // ¿El mensaje trae un dato del pedido? Un número (teléfono, casa, cantidad), una calle, una referencia, una agencia o un domicilio,
 // una ciudad o un nombre. Sin ninguno, es una pregunta o un comentario sobre el producto
 function tieneDatoDelPedido(texto) {
@@ -2067,6 +2113,18 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       s.producto = producto;
       s.estado = "producto";
       if (producto.sin_talla) s.talla = "Única";
+      // Primer mensaje con el producto y los datos de entrega ("Quiero el kit. Ana ..., 099..., Quito"): se guarda como datos del formulario
+      // Los datos que mandó antes de elegir el producto se suman a este mensaje
+      if (s.datosSinProducto) {
+        texto = `${s.datosSinProducto}\n${texto}`;
+        s.datosSinProducto = null;
+      }
+      if (pareceDatosDeEntrega(texto)) {
+        // El color que nombra el primer mensaje ("quiero el kit negro") se anota aquí, como en el saludo
+        const modeloEnDatos = producto.modelos ? modeloEnTexto(norm(texto), producto) : null;
+        if (modeloEnDatos && !s.modelo) s.modelo = modeloEnDatos;
+        return responderBase(cliente, texto, referral, fotoCitada);
+      }
       // Camisetas: si el primer mensaje ya trae la cantidad o las piezas, se responde eso sin repetir la oferta
       if (producto.piezas) {
         const rc = responderCamisetas(s, producto, texto);
@@ -2093,6 +2151,12 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
         return { ...saludo, texto: [bienvenida, ...textoCobertura(s.ciudad), ...preguntas] };
       }
       return respuestaSaludo(producto, s);
+    }
+    // Datos de entrega antes de elegir el producto ("Ana ..., 0990..., Quito..."): se guardan y se suman cuando diga el producto
+    if (pareceDatosDeEntrega(texto)) {
+      s.datosSinProducto = [s.datosSinProducto, texto].filter(Boolean).join("\n");
+      guardarSesiones();
+      return "Gracias 😊. ¿Qué producto te interesa?";
     }
     if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
     const opcionFija = ["hola", "buenas"].includes(norm(texto).trim());
@@ -3685,6 +3749,11 @@ function leerPiezasFormulario(s, producto, texto) {
   const cant = cantidadCamisetas(tn);
   const soloTalla = s.piezasPendientesTexto ? tallaSola(tn) : null;
   const pc = soloTalla ? null : piezasDeTextoCamisetas(sinCasa, producto, s.tallaCamisetas || null);
+  // "3 camisetas caqui XL": un solo color sin número y con cantidad son todas de ese color (como en la respuesta normal)
+  if (pc && cant && cant > 1 && pc.piezas.length === 1 && !pc.piezas[0].explicito) {
+    pc.piezas[0] = { ...pc.piezas[0], n: cant, explicito: true };
+    pc.total = cant;
+  }
   // Más camisetas que la promo más grande no es un pedido: es otro número del mensaje
   if (pc && pc.total > 8 && !cant) return null;
   // Una lista de colores sin números ("Blanco\nAbano\nVerde pino") también son las piezas del pedido, igual que fuera del formulario
