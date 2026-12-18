@@ -2,7 +2,7 @@
   "codigo": "CAMI-01",
   "pedidos_sufijo": "CAMI01",
   "nombre": "Camiseta waffle slim fit",
-  "resumen": "Camiseta waffle slim fit de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 7 y 8 camisetas solo se dicen si el cliente las pregunta: 7 por $74.99 y 8 por $84.99.",
+  "resumen": "Camiseta waffle de corte holgado de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 7 y 8 camisetas solo se dicen si el cliente las pregunta: 7 por $74.99 y 8 por $84.99.",
   "precio": 34.99,
   "promos": [
     {
@@ -77,7 +77,7 @@
     "oversight"
   ],
   "respuestas": {
-    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle slim fit, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino.",
+    "saludo": "¡Hola! 😊 Tenemos la camiseta waffle de corte holgado, de 80% algodón y 20% poliéster.\n\nPromos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino.",
     "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3 y 5 😊",
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
@@ -88,9 +88,9 @@
     "garantia": "Tenemos garantía de 7 días 😊. Y puedes revisar el paquete antes de pagar.",
     "confianza": "Sí, somos una empresa confiable 😊. Puedes revisar el paquete antes de pagar.",
     "ubicacion": "Somos una tienda en línea 📍. Te lo enviamos a domicilio a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚.",
-    "material": "Son de 80% algodón y 20% poliéster, de buena calidad y tipo slim fit 😊.",
+    "material": "Son de 80% algodón y 20% poliéster, de buena calidad y de corte holgado 😊.",
     "colores": "Tenemos negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino 😊. Mira la foto de colores.",
-    "diferencia": "Son slim fit, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
+    "diferencia": "Son de corte holgado, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
     "medidas": {
       "texto": "Estas son las medidas en cm por talla 😊.",
       "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]

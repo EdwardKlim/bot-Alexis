@@ -181,7 +181,7 @@ const REGLAS_INTENCION = [
   ["pintura", /pintura|\braya|\brall?a|rayar|rasp|maltrat/],
   ["dimension", /dimension|tamano|tamanio|cuanto mide/],
   ["tallaje", /\b(talla|tallas|zapatos?|calzado|numero)\b.*\b(grand|chic|peque|comun|normal|ajust)|\b(vienen|quedan?|ajustan?)\b.*\b(grand|chic|peque)/],
-  ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa/],
+  ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa|\bfin(o|os|a|as)\b|delgad/],
   ["colores", /color|modelo|verde|negro|militar/],
   ["medidas", /medida|centimetro|\bcm\b|largo|ancho/],
   // "cuál es la diferencia entre M y L": va antes que "talla", para que las letras M y L no se tomen como talla
@@ -2769,7 +2769,7 @@ const confirmaPiezas = (texto) => CONFIRMA_PIEZAS.test(norm(texto).replace(/[^a-
 // pedido escrito en la imagen u otra cosa
 function promptImagenCamisetas(producto) {
   return [
-    "Eres Alexis, el asistente de ventas de Vivo Store (camisetas waffle slim fit, Ecuador). Lees una imagen que te manda un cliente por WhatsApp.",
+    "Eres Alexis, el asistente de ventas de Vivo Store (camisetas waffle de corte holgado, Ecuador). Lees una imagen que te manda un cliente por WhatsApp.",
     `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene beige ni café: el beige y el café, claros u oscuros, son caqui; el plomo es gris oscuro.`,
     "La imagen puede ser:",
     '- "carta": una carta de colores de las camisetas, con el nombre de cada color arriba. El cliente la marcó para elegir. Cuenta cualquier marca (punto, círculo, línea, palomita, X, flecha, número, subrayado o resaltado), de cualquier color, sobre la camiseta o sobre su nombre. Pon en "colores" los colores marcados, con los nombres de la carta.',
@@ -2888,7 +2888,7 @@ async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
     const r = fijarPiezasColores(s, producto, lectura.colores, talla);
     return aviso ? conAviso(r, aviso) : r;
   }
-  if (lectura.tipo === "anuncio") return { texto: lectura.respuesta || "Esa es nuestra camiseta waffle slim fit 😊. ¿Qué colores y talla quieres?" };
+  if (lectura.tipo === "anuncio") return { texto: lectura.respuesta || "Esa es nuestra camiseta waffle de corte holgado 😊. ¿Qué colores y talla quieres?" };
   if (aviso) return { texto: `${aviso} ¿Cuál color quieres en su lugar?` };
   return { texto: lectura.respuesta || "No alcanzo a ver marcados los colores en la foto 😊. ¿Me dices cuáles quieres y en qué talla?" };
 }
@@ -3148,8 +3148,28 @@ async function procesar(body) {
 }
 
 // Envía la respuesta: texto, fotos, videos y, al final, la pregunta de cierre en su propio mensaje
+// Lo que el bot ya dijo en sus dos últimas respuestas no se vuelve a mandar: el cliente no tiene que recibir la misma pregunta una y otra vez.
+// Una pregunta repetida se quita; si no queda nada que decir ni mandar, la respuesta no sale.
+function sinRepetirLoReciente(s, respuesta) {
+  const obj = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+  if (!obj) return null;
+  const recientes = (s.historial || []).filter((h) => h.rol === "assistant").slice(-2).map((h) => String(h.texto || ""));
+  // Solo se quitan las preguntas y los "Déjame confirmarlo" que ya salieron: una respuesta que el cliente pide otra vez sí se vuelve a mandar
+  const pregunta = (t) => /[?¿]|déjame confirmarlo/i.test(t);
+  const yaDicho = (t) => typeof t === "string" && pregunta(t) && t.trim().length >= 20 && recientes.some((h) => h.includes(t.trim()));
+  const textos = [...[obj.texto].flat()].filter((t) => !yaDicho(t));
+  const cierre = yaDicho(obj.cierre) ? undefined : obj.cierre;
+  if (!textos.length && !cierre && !(obj.fotos || []).length && !(obj.videos || []).length) return null;
+  return { ...obj, texto: textos, cierre };
+}
+
 async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
-  respuesta = unaPreguntaPorRespuesta(respuesta); // una sola pregunta por respuesta, también en lo que se guarda
+  // Una sola pregunta por respuesta, también en lo que se guarda; y no se repite lo que ya se dijo
+  respuesta = sinRepetirLoReciente(sesion, unaPreguntaPorRespuesta(respuesta));
+  if (!respuesta) {
+    guardarSesiones();
+    return;
+  }
   if (registrar) registrarRespuesta(cliente, respuesta);
   guardarSesiones();
   const pausa = pausaAleatoria();
@@ -3806,9 +3826,9 @@ const AJUSTE_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|al cuerpo|floj[oa]s?|holgad[
 // La primera vez se mandan las medidas por talla (la guía de tallas) y se pregunta la talla.
 // Después no se repite la foto ni la pregunta de colores: cada vez sale otra frase, para no sonar igual
 const RESPUESTAS_AJUSTE_REPETIDA = [
-  "Mira la guía de tallas que te mandé 😊. Ahí están las medidas en cm.",
-  "Las medidas exactas están en la guía de tallas que te mandé 😊. ¿Cuál talla te sirve?",
-  "Si quieres comparar, revisa la guía de tallas con las medidas en cm 😊. ¿Cuál talla te sirve? Tenemos M, L, XL y XXL.",
+  "Sí, es de corte holgado 😊. Queda flojo al cuerpo.",
+  "Como te digo, el corte es holgado 😊, así que queda flojo al cuerpo.",
+  "Es corte holgado 😊. Revisa la guía de tallas para elegir la medida que prefieras.",
 ];
 function respuestaAjusteCamiseta(s, producto) {
   const guia = fotosExistentes({ ...producto, fotos: producto.guia_tallas || [] });
@@ -3819,7 +3839,7 @@ function respuestaAjusteCamiseta(s, producto) {
     const faltaTalla = Boolean(s.cantidad && (s.piezasPendientes?.length || s.piezasPendientesTexto?.length) && !s.tallaCamisetas);
     const cierre = faltaTalla ? "¿En qué talla las quieres? Tenemos M, L, XL y XXL 😊." : cierreFaltante(s, producto);
     // La pregunta va dentro del mismo texto, para que la guía salga después de la explicación y no antes de la pregunta
-    const explicacion = "Entiendo 😊. Estas son las medidas en cm por talla, para que elijas la que mejor te quede.";
+    const explicacion = "Son de corte holgado 😊, así que quedan flojas al cuerpo. Estas son las medidas en cm por talla, para que elijas la que mejor te quede.";
     return { texto: cierre ? `${explicacion} ${cierre}` : explicacion, fotos: guia };
   }
   return { texto: RESPUESTAS_AJUSTE_REPETIDA[Math.max(0, Math.min(veces - 1, RESPUESTAS_AJUSTE_REPETIDA.length - 1))] };
