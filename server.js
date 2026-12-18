@@ -3117,6 +3117,7 @@ async function procesar(body) {
         // Si hay una bienvenida en espera, sale ya: el cliente escribió antes de que se mandara
         await soltarBienvenida(cliente);
         const productoAntes = sesion.producto;
+        const preguntaLocal = mensaje.type === "text" && preguntaDeLocal(mensaje.text?.body, sesion);
         // Pedido ya tomado: el equipo sigue la conversación y el bot no contesta nada (ni texto, ni fotos, ni audios)
         // Un cliente que ya compró no está en el formulario: si pregunta por su pedido, lo atiende el equipo
         if (mensaje.type === "text" && !["formulario", "confirmacion"].includes(sesion.estado) && esPostventa(mensaje.text?.body)) {
@@ -3161,6 +3162,15 @@ async function procesar(body) {
         if (respuesta === null) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
+        }
+        // Primero la aclaración de que no hay local (sale ya); el resto de la respuesta sigue después, sin el "lo confirmo con el equipo"
+        if (preguntaLocal) {
+          await enviarRespuesta(cliente, sesion, { texto: [APERTURA_SIN_LOCAL] }, true);
+          respuesta = sinDesconocida(respuesta, sesion.producto);
+          if (respuesta === null) {
+            guardarSesiones();
+            continue;
+          }
         }
         // La bienvenida de la primera vez que elige el producto espera un minuto o dos (si escribe antes, sale con la respuesta)
         if (!productoAntes && sesion.producto && respuesta?.esBienvenida && BIENVENIDA_ESPERA_MAX_MS > 0) {
@@ -3217,6 +3227,31 @@ async function soltarBienvenida(cliente) {
   const r = pendiente.respuesta;
   const sinPregunta = r && typeof r === "object" && r.cierreDespues ? { ...r, cierre: undefined, cierreDespues: false } : r;
   await enFila(cliente, () => enviarRespuesta(cliente, pendiente.sesion, sinPregunta, pendiente.registrar));
+}
+
+// Pregunta si hay local en un lugar ("dirección en Guayaquil", "¿tienen local en Quito?"): casi siempre el cliente quiere saber si hay tienda ahí
+const APERTURA_SIN_LOCAL = "No tenemos local en ese lugar 😊, pero los pedidos son únicamente a domicilio.";
+function preguntaDeLocal(texto, s) {
+  if (["formulario", "confirmacion"].includes(s?.estado)) return false;
+  const tn = norm(String(texto || "")).replace(/[¿?¡!.,;:]/g, " ").replace(/\s+/g, " ").trim();
+  if (!tn || tn.length > 80 || /\d/.test(tn)) return false;
+  // Una dirección de entrega (calle, casa, barrio) es un dato del pedido, no una pregunta por el local
+  if (/\b(av|avenida|calle|casa|barrio|sector|edificio|conjunto|manzana|villa|mz|lote)\b/.test(tn)) return false;
+  // Pelileo sí es nuestra ciudad (ahí está el negocio): su respuesta de ubicación no cambia
+  if (/\bpelileo\b/.test(tn)) return false;
+  return /^direccion(es)?\b/.test(tn)
+    || /\btienen?\s+(un\s+|algun\s+|alguna\s+)?(local|tienda|sucursal|agencia|oficina)\b/.test(tn)
+    || /\b(local|tienda|sucursal)s?\s+en\s+\S/.test(tn);
+}
+
+// La respuesta de "no sé" del producto ("Déjame confirmarlo con el equipo") no se manda cuando la aclaración de local ya contestó
+function sinDesconocida(respuesta, producto) {
+  const d = producto?.respuestas?.desconocida;
+  if (!d || respuesta === null || respuesta === undefined) return respuesta;
+  if (typeof respuesta === "string") return respuesta === d ? null : respuesta;
+  const textos = [...[respuesta.texto].flat()].filter((t) => t !== d);
+  if (!textos.length && !(respuesta.fotos || []).length && !(respuesta.videos || []).length && !respuesta.cierre) return null;
+  return { ...respuesta, texto: textos };
 }
 
 async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
