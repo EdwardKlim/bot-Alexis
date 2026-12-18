@@ -183,6 +183,9 @@ const REGLAS_INTENCION = [
   ["pintura", /pintura|\braya|\brall?a|rayar|rasp|maltrat/],
   ["dimension", /dimension|tamano|tamanio|cuanto mide/],
   ["tallaje", /\b(talla|tallas|zapatos?|calzado|numero)\b.*\b(grand|chic|peque|comun|normal|ajust)|\b(vienen|quedan?|ajustan?)\b.*\b(grand|chic|peque)/],
+  // "¿fotos de la parte interna?", "¿cómo se ve por dentro?", "¿es grueso?", "¿es de buena calidad?": solo lo contestan los productos con respuesta de interior.
+  // Va antes que "material", que también contesta "grueso"
+  ["interior", /parte interna|fotos? internas?|fotos? interiores?|\binterna\b|\binteriores?\b|por dentro|\bgrueso|calidad/],
   ["material", /forrad|grueso|grosor|material|impermeable|resistente|reforzad|tela|lluvia|felpa|\bfin(o|os|a|as)\b|delgad/],
   ["colores", /color|modelo|verde|negro|militar/],
   ["medidas", /medida|centimetro|\bcm\b|largo|ancho/],
@@ -194,7 +197,7 @@ const REGLAS_INTENCION = [
 // Si una intención aplica a este producto. "enfria" y "oversize" solo cuentan donde la ficha tiene su respuesta;
 // "comodidad" solo en los productos de tela (el aire también dice "calor", pero para enfriar)
 function aplicaIntencion(k, producto) {
-  if (["enfria", "oversize"].includes(k)) return Boolean(producto?.respuestas?.[k]);
+  if (["enfria", "oversize", "interior"].includes(k)) return Boolean(producto?.respuestas?.[k]);
   if (k === "comodidad") return Boolean(producto?.respuestas?.material);
   return true;
 }
@@ -226,7 +229,9 @@ function resumenOferta(producto) {
 }
 // Todas las intenciones del mensaje que tienen respuesta, en el orden de REGLAS_INTENCION
 function intencionesDelMensaje(tn, producto) {
-  const lista = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && aplicaIntencion(k, producto) && respuestaDe(producto, k)).map(([k]) => k);
+  const lista0 = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && aplicaIntencion(k, producto) && respuestaDe(producto, k)).map(([k]) => k);
+  // La respuesta de interior ya dice que es grueso e impermeable: no se repite la de material
+  const lista = lista0.includes("interior") ? lista0.filter((k) => k !== "material") : lista0;
   // "Las tallas vienen grandes" (tallaje) y "la diferencia entre M y L" no suman la respuesta de talla: la letra no es un dato
   const quitaTalla = lista.includes("tallaje") || lista.includes("diferencia");
   // "¿enfría de verdad?" pregunta por el producto: no suma la respuesta de confianza en la tienda
@@ -272,8 +277,17 @@ function conGuiaDeTallas(r, producto, intents) {
   for (const f of guia) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
   return { ...base, fotos };
 }
+// Una pregunta por el interior (fotos de la parte interna, si es grueso o de buena calidad) también manda la foto del interior, si la ficha la tiene en fotos_interior
+function conFotosInteriores(r, producto, intents) {
+  const interior = producto?.fotos_interior;
+  if (!r || !interior?.length || !intents.includes("interior")) return r;
+  const base = typeof r === "string" ? { texto: r } : r;
+  const fotos = [...(base.fotos || [])];
+  for (const f of interior) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
+  return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
+}
 function respuestaDeVarias(intents, producto, s) {
-  return conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s), producto, intents);
+  return conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s), producto, intents), producto, intents);
 }
 function respuestaDeVariasBase(intents, producto, s) {
   if (intents[0] === "video") return respuestaVideo(producto, s);
@@ -287,7 +301,7 @@ function respuestaDeVariasBase(intents, producto, s) {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 // "Ya lo mandé", "ya le di mis datos", "qué datos si ya lo mandé" (también con errores: "fatos", "mande")
@@ -1489,7 +1503,7 @@ function tieneDatoDelPedido(texto) {
 // Frases con las que el cliente dice que pregunta ("solo pregunto", "tengo una duda")
 const MARCAS_CONSULTA = /\b(pregunt\w*|duda|consult\w*|curiosidad|quisiera saber|quiero saber|saber si|saber que|me explica\w*|me puede decir|me puedes decir)\b/;
 // Lo que el cliente pregunta sobre el producto. Solo cuentan las que no pueden ser un dato del pedido ("cambiar", "seguro" o "ciudad" no lo son)
-const INTENCIONES_CONSULTA = ["precio", "envio", "pago", "material", "comodidad", "medidas", "dimension", "pintura", "video", "descripcion", "tallaje", "diferencia", "oversize", "enfria"];
+const INTENCIONES_CONSULTA = ["precio", "envio", "pago", "material", "interior", "comodidad", "medidas", "dimension", "pintura", "video", "descripcion", "tallaje", "diferencia", "oversize", "enfria"];
 // Una consulta: el cliente pregunta algo o comenta sobre el producto, tenga o no signo de interrogación ("Esa tela no pica / Solo pregunto").
 // Una consulta no es un dato del pedido: no se guarda en el formulario
 function esConsulta(texto, tn, producto = null) {
@@ -2218,7 +2232,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   const r = producto.respuestas;
 
   // Fotos a pedido: se mandan cuando el cliente las pide, no al empezar
-  if (/\bfotos?\b|\bimagenes?\b/.test(tn) && (producto.fotos || []).length) {
+  // (Una pregunta por el interior, "fotos de la parte interna", se contesta abajo con su propia foto)
+  if (/\bfotos?\b|\bimagenes?\b/.test(tn) && (producto.fotos || []).length && intencion(tn, producto) !== "interior") {
     const fotos = fotosExistentes(producto);
     return fotos.length ? { texto: "Claro 😊 Te envío las fotos.", fotos } : "Ahorita no tengo las fotos a la mano 😊. Déjame confirmarlo con el equipo.";
   }
