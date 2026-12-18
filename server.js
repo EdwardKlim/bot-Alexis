@@ -682,7 +682,8 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
     const sinCalles = NO_SABE_CALLE.test(t);
     const conDireccion = calles || lugar || conUbicacion || sinCalles;
     // Sin dirección y sin decir la entrega: primero se pregunta si es a domicilio o retiro en agencia (no se piden calles aún)
-    if (!conDireccion && !conocidos.entregaDecidida) faltan.push("entrega");
+    // En camisetas no se pregunta si es a domicilio o retiro: la persona lo dice al dar sus datos
+    if (!conDireccion && !conocidos.entregaDecidida && !producto?.piezas) faltan.push("entrega");
     else {
       if (!calles && !lugar && !conUbicacion && !sinCalles) faltan.push("calles");
       if (!referencia && !calles && !conUbicacion) faltan.push("referencia");
@@ -788,6 +789,8 @@ function direccionDeCamiseta(s) {
     .filter((p) => !(s.nombreIA && norm(p).includes(norm(s.nombreIA))))
     .filter((p) => ![s.ciudad, provinciaDelPedido(s)].filter(Boolean).some((u) => norm(p) === norm(u)))
     .filter((p) => !/\b(talla|camisetas?|negr[oa]s?|blanc[oa]s?|gris|caqui|terracota|verde|azul|xxxl|xxl|xl|xs)\b/i.test(p))
+    // Lo que dice la persona al dar sus datos sobre la entrega ("a mi domicilio") o la confirmación ("OK") no es dirección
+    .filter((p) => !/^(ok|si|sí|listo|gracias)$/i.test(p) && !/^(a\s+)?(mi\s+)?(domicilio|casa|direccion|dirección)$/i.test(p))
     .join(", ");
   return [direccion, ubicacion].filter(Boolean).join(", ") || "POR CONFIRMAR";
 }
@@ -1262,7 +1265,8 @@ function avanzarVenta(s, producto) {
     const falta = cierreFaltante(s, producto) || "¿Qué talla necesitas y a qué ciudad te lo enviamos? 😊";
     return { texto: "Perfecto 😊.", cierre: falta };
   }
-  if (!s.asesoria) {
+  // Camisetas no pasan por la pregunta de uso: pasan directo a los datos
+  if (!s.asesoria && !producto.piezas) {
     s.asesoria = "preguntada";
     return { texto: "Perfecto 😊.", cierre: PREGUNTA_USO };
   }
@@ -1282,8 +1286,8 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const apertura = `Perfecto${partes ? `, ${partes}` : ""} 😊.`;
 
   if (datosCompletos(s, producto)) {
-    // Asesoría: se confirma la cobertura y el envío gratis, y se pregunta para qué lo necesita antes de pedir los datos
-    if (!s.asesoria) {
+    // Asesoría: se confirma la cobertura y el envío gratis, y se pregunta para qué lo necesita antes de pedir los datos (no en camisetas)
+    if (!s.asesoria && !producto.piezas) {
       s.asesoria = "preguntada";
       const tiempo = cobertura && producto.respuestas?.tiempo_entrega ? producto.respuestas.tiempo_entrega : null;
       const confirma = cobertura
