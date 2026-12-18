@@ -774,6 +774,13 @@ function telefonoDePedido(s) {
 
 // Los datos vienen separados por comas o saltos de línea: se revisa cada pedazo por separado,
 // así un nombre, un teléfono o una talla dentro de la misma línea no borran la dirección
+// El nombre del comprador: lo saca la IA; si no lo sacó, la línea de los datos que parece un nombre ("Eduardo Chele")
+function nombreDelPedido(s) {
+  if (s.nombreIA) return s.nombreIA;
+  const linea = (s.textoFormulario || "").split(/[\n,]/).map((x) => x.trim()).find((x) => pareceNombreSuelto(x));
+  return linea ? titulo(linea) : null;
+}
+
 function direccionDeCamiseta(s) {
   const partes = (s.textoFormulario || "").split(/[\n,]/).map((x) => x.trim())
     .filter((p) => p && !/Foto de la dirección/.test(p));
@@ -786,7 +793,7 @@ function direccionDeCamiseta(s) {
   const direccion = partes
     .filter((p) => !LINEA_ENTREGA.test(p))
     .filter((p) => !/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(p))
-    .filter((p) => !(s.nombreIA && norm(p).includes(norm(s.nombreIA))))
+    .filter((p) => !(nombreDelPedido(s) && norm(p).includes(norm(nombreDelPedido(s)))))
     .filter((p) => ![s.ciudad, provinciaDelPedido(s)].filter(Boolean).some((u) => norm(p) === norm(u)))
     .filter((p) => !/\b(talla|camisetas?|negr[oa]s?|blanc[oa]s?|gris|caqui|terracota|verde|azul|xxxl|xxl|xl|xs)\b/i.test(p))
     // Lo que dice la persona al dar sus datos sobre la entrega ("a mi domicilio") o la confirmación ("OK") no es dirección
@@ -809,7 +816,7 @@ function listaCamisetas(s) {
 
 function resumenCamisetas(s, registrado, conPregunta) {
   return [
-    `*NOMBRE:* ${s.nombreIA ? s.nombreIA.toUpperCase() : "POR CONFIRMAR"}`,
+    `*NOMBRE:* ${nombreDelPedido(s) ? nombreDelPedido(s).toUpperCase() : "POR CONFIRMAR"}`,
     `*TELEFONO:* ${telefonoDePedido(s)}`,
     `*DIRECCIÓN:* ${direccionDeCamiseta(s)}`,
     "*GUÍA:* por asignar al despachar",
@@ -864,7 +871,7 @@ function registrarPedido(s, cliente, producto) {
   // Camisetas: la hoja de camisetas tiene columnas propias (nombre, teléfono, dirección, camisas, guía y estatus)
   if (producto.piezas) Object.assign(pedido, {
     fecha: new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" }),
-    nombre: s.nombreIA ? s.nombreIA.toUpperCase() : "POR CONFIRMAR",
+    nombre: nombreDelPedido(s) ? nombreDelPedido(s).toUpperCase() : "POR CONFIRMAR",
     telefono: telefonoDePedido(s),
     direccion: direccionDeCamiseta(s),
     camisas: listaCamisetas(s).join("\n"),
@@ -877,7 +884,7 @@ function registrarPedido(s, cliente, producto) {
   console.log("PEDIDO", JSON.stringify(pedido));
   guardarPedido(pedido, producto);
   if (producto.piezas) {
-    pedidosCamisetas.push({ fecha: new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" }), texto: resumenCamisetas(s, false, false) });
+    pedidosCamisetas.push({ id: pedido.id, fecha: new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" }), texto: resumenCamisetas(s, false, false) });
     guardarPedidosCamisetas();
   }
 }
@@ -3244,6 +3251,7 @@ function bloqueDePedidoFila(f) {
     `*TELEFONO:* ${f.TELEFONO || "POR CONFIRMAR"}`,
     `*DIRECCIÓN:* ${f.DIRECCION || "POR CONFIRMAR"}`,
     `*GUÍA:* ${f.GUIA || "por asignar al despachar"}`,
+    `*HUELLA:* ${f.HUELLA || "por calcular"}`,
     "",
     "*CAMISAS:*",
     "",
@@ -3268,31 +3276,61 @@ async function marcarPedidoEnviado(id) {
   }
 }
 
-// Cada pedido pendiente va en su propio mensaje y luego se marca como Enviado
+// Cada número de CONSULTA_PEDIDOS_NUMEROS recibe todos los pedidos, uno por mensaje, y cada pedido una sola vez por número
+const ARCHIVO_ENVIOS_CAMISETAS = path.join(DATOS_DIR, "envios_camisetas.json");
+let enviosCamisetas = {}; // { numero: [id de pedido, ...] }
+
+function cargarEnviosCamisetas() {
+  try {
+    enviosCamisetas = JSON.parse(fs.readFileSync(ARCHIVO_ENVIOS_CAMISETAS, "utf8"));
+  } catch (err) {
+    if (err.code !== "ENOENT") console.error("No se pudieron leer los envíos de camisetas:", err.message);
+  }
+}
+
+function guardarEnviosCamisetas() {
+  try {
+    fs.mkdirSync(DATOS_DIR, { recursive: true });
+    const temporal = `${ARCHIVO_ENVIOS_CAMISETAS}.tmp`;
+    fs.writeFileSync(temporal, JSON.stringify(enviosCamisetas));
+    fs.renameSync(temporal, ARCHIVO_ENVIOS_CAMISETAS);
+  } catch (err) {
+    console.error("No se pudieron guardar los envíos de camisetas:", err.message);
+  }
+}
+
+const yaEnviadoA = (numero, id) => (enviosCamisetas[numero] || []).includes(id);
+function anotarEnvioA(numero, id) {
+  enviosCamisetas[numero] = [...(enviosCamisetas[numero] || []), id];
+  guardarEnviosCamisetas();
+}
+
 async function responderConsultaPedidos(cliente) {
   const filas = await leerPedidosCamisetasHoja();
   if (filas) {
-    const pendientes = filas.filter((f) => String(f.ESTATUS || "").trim() === "Pendiente" && f.ID);
+    const pendientes = filas.filter((f) => f.ID && !yaEnviadoA(cliente, f.ID));
     if (!pendientes.length) {
       await enviarTexto(cliente, "No hay pedidos nuevos por enviar.");
       return;
     }
     for (const f of pendientes) {
       await enviarTexto(cliente, bloqueDePedidoFila(f));
-      if (!(await marcarPedidoEnviado(f.ID))) console.error("PEDIDO_SIN_MARCAR", f.ID);
+      anotarEnvioA(cliente, f.ID);
+      // En la hoja pasa a Enviado cuando ya lo recibió cada número de la consulta
+      if (NUMEROS_CONSULTA.every((n) => yaEnviadoA(n, f.ID))) await marcarPedidoEnviado(f.ID);
     }
     return;
   }
   // Si la hoja no responde, se usa el registro que guarda el bot
-  const pendientes = pedidosCamisetas.filter((p) => !p.enviado);
+  const idLocal = (p) => p.id || p.fecha;
+  const pendientes = pedidosCamisetas.filter((p) => !yaEnviadoA(cliente, idLocal(p)));
   if (!pendientes.length) {
     await enviarTexto(cliente, "No hay pedidos nuevos por enviar.");
     return;
   }
   for (const p of pendientes) {
     await enviarTexto(cliente, p.texto);
-    p.enviado = true;
-    guardarPedidosCamisetas();
+    anotarEnvioA(cliente, idLocal(p));
   }
 }
 
@@ -4192,6 +4230,7 @@ async function recordatoriosFormulario(ahora = Date.now()) {
 cargarSesiones();
 cargarPedidosPendientes();
 cargarPedidosCamisetas();
+cargarEnviosCamisetas();
 setInterval(() => {
   reintentarPedidosPendientes().catch((err) => console.error("Error al reintentar pedidos:", err));
   recordatoriosFormulario().catch((err) => console.error("Error en recordatorios:", err));
