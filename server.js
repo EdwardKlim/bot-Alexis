@@ -52,7 +52,7 @@ const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
 
 // Cómo se nombra cada producto en el chat, y las palabras que lo identifican (sin tildes, en minúsculas)
-const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530", "AIRE-01": "el aire acondicionado portátil", "FORRO-01": "el forro cobertor para carro", "CAMI-01": "las camisetas waffle" };
+const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530", "AIRE-01": "el aire acondicionado portátil", "FORRO-01": "el forro cobertor para carro", "CUERINA-01": "el forro de cuerina", "CAMI-01": "las camisetas waffle" };
 // Precio que se muestra. Un producto por tramos (camisetas) muestra desde cuánto y qué promos hay
 const precioTexto = (p) =>
   p.promos ? `desde $${Math.min(...p.promos.map((x) => x.precio)).toFixed(2)} (promos de ${p.promos.slice(0, 2).map((x) => x.cantidad).join(", ")} piezas)` : `$${p.precio.toFixed(2)}`;
@@ -61,7 +61,9 @@ const MENCIONES_PRODUCTO = {
   "NB-530": /zapatill|new balance|nb[- ]?530|tenis|zapatos?\b/,
   "AIRE-01": /aire acondicionado|airflow|aire portatil|refresca tus espacios/,
   "CAMI-01": /camisas?|camiseta|waffle|slim fit/,
-  "FORRO-01": /forro|cobertor|felpa|\bsuv\b/,
+  // El forro de felpa no se nombra en un texto que habla del forro de cuerina ("cobertor de cuerina")
+  "FORRO-01": /^(?![\s\S]*cuerina)[\s\S]*(forro|cobertor|felpa|\bsuv\b)/,
+  "CUERINA-01": /cuerina|cuero/,
 };
 // Qué productos nombra un texto (el del cliente o el de la IA)
 function productosMencionados(texto) {
@@ -871,7 +873,7 @@ function resumen(s, producto, registrado = false, conPregunta = true) {
       ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)} (promo), envío gratis, pagas al recibir`
       : s.totalShopify
         ? `Total pagado en la tienda: ${s.totalShopify}, envío gratis, pagas al recibir`
-        : `Precio: $${producto.precio.toFixed(2)}${producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
+        : `Precio: $${producto.precio.toFixed(2)}${producto.precio_unidad ? " " + producto.precio_unidad : producto.modelos ? " el par" : ""}, envío gratis, pagas al recibir`,
     `Entrega: ${entrega}`,
     provinciaDelPedido(s) && `Provincia: ${provinciaDelPedido(s)}`,
     `Datos: ${datosDelPedido(s, false).slice(0, 400)}`,
