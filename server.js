@@ -271,7 +271,7 @@ function conGuiaDeTallas(r, producto, intents) {
   return { ...base, fotos };
 }
 function respuestaDeVarias(intents, producto, s) {
-  return conGuiaDeTallas(respuestaDeVariasBase(intents, producto, s), producto, intents);
+  return conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s), producto, intents);
 }
 function respuestaDeVariasBase(intents, producto, s) {
   if (intents[0] === "video") return respuestaVideo(producto, s);
@@ -1277,6 +1277,20 @@ const textoCobertura = (ciudad) => [
   ENVIO_SEGURO,
 ];
 
+// Oferta de anuncios (por ejemplo, entrega inmediata): aplica si el cliente llegó desde uno de sus anuncios
+// o si su primer mensaje es el texto exacto que trae el anuncio (sin emojis ni signos). El ID del anuncio manda
+const soloPalabras = (t) => norm(t).replace(/[^a-z0-9]+/g, " ").trim();
+function ofertaDeAnuncio(producto, referral, texto) {
+  const o = producto?.oferta_anuncios;
+  if (!o) return false;
+  return Boolean((referral?.source_id && o.anuncios.includes(String(referral.source_id))) || o.mensajes.includes(soloPalabras(texto)));
+}
+// Con la oferta activa en la conversación, sus textos reemplazan los del producto (bienvenida, envío y tiempo de entrega)
+function conOferta(producto, s) {
+  if (!s?.oferta || !producto?.oferta_anuncios) return producto;
+  return { ...producto, respuestas: { ...producto.respuestas, ...producto.oferta_anuncios.respuestas } };
+}
+
 // Reacciona a lo que el cliente acaba de decir (talla y/o ciudad) antes de seguir con la siguiente pregunta
 // La pregunta de cierre no se repite: si la última respuesta del bot ya la hizo, solo se confirma lo que dijo el cliente
 function cierreNuevo(s, producto) {
@@ -1315,13 +1329,15 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const partes = [s.talla && !producto.sin_talla && `talla ${s.talla}`, s.modelo && producto.modelos && `modelo ${s.modelo}`].filter(Boolean).join(" y ");
   // Si el cliente acaba de dar la ciudad, primero se le confirma la cobertura y la forma de pago; la talla se pide después
   const cobertura = ciudad ? textoCobertura(s.ciudad) : null;
+  // Con la oferta de anuncio, la cobertura también dice cuándo sale el pedido (en menos de 24 horas)
+  const entregaOferta = cobertura && s.oferta && producto.oferta_anuncios ? [producto.oferta_anuncios.respuestas.tiempo_entrega] : [];
   const apertura = `Perfecto${partes ? `, ${partes}` : ""} 😊.`;
 
   if (datosCompletos(s, producto)) {
     // Asesoría: se confirma la cobertura y el envío gratis, y se pregunta para qué lo necesita antes de pedir los datos (no en camisetas)
     if (!s.asesoria && !producto.piezas) {
       s.asesoria = "preguntada";
-      const tiempo = cobertura && producto.respuestas?.tiempo_entrega ? producto.respuestas.tiempo_entrega : null;
+      const tiempo = cobertura && conOferta(producto, s).respuestas?.tiempo_entrega ? conOferta(producto, s).respuestas.tiempo_entrega : null;
       const confirma = cobertura
         ? [`${apertura} ${cobertura[0]}`, [cobertura[1], tiempo].filter(Boolean).join(" ")]
         : [partes ? `Perfecto, ${partes} para ${s.ciudad} 😊` : `Perfecto, te lo enviamos a ${s.ciudad} 😊`];
@@ -1331,10 +1347,10 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
     s.intentos = 0;
     const f = formularioConVideo(s, producto);
     const confirma = partes ? `Perfecto, ${partes} para ${s.ciudad} 😊` : `Perfecto, te lo enviamos a ${s.ciudad} 😊`;
-    return { texto: [...(cobertura ? [`${apertura} ${cobertura[0]}`, cobertura[1]] : [confirma]), f.texto], ...(f.videos ? { videos: f.videos } : {}) };
+    return { texto: [...(cobertura ? [`${apertura} ${cobertura[0]}`, cobertura[1], ...entregaOferta] : [confirma]), f.texto], ...(f.videos ? { videos: f.videos } : {}) };
   }
   const cierre = cierreNuevo(s, producto);
-  if (cobertura) return { texto: [`${apertura} ${cobertura[0]}`, cobertura[1]], cierre };
+  if (cobertura) return { texto: [`${apertura} ${cobertura[0]}`, cobertura[1], ...entregaOferta], cierre };
   if (s.ciudad && partes) return { texto: `Perfecto, ${partes} para ${s.ciudad} 😊`, cierre };
   if (partes) return { texto: `Anotado, ${partes}.`, cierre };
   return { texto: `Perfecto, lo enviamos a ${s.ciudad}.`, cierre };
@@ -2112,6 +2128,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
+      if (ofertaDeAnuncio(producto, referral, texto)) s.oferta = true;
       if (producto.sin_talla) s.talla = "Única";
       // Primer mensaje con el producto y los datos de entrega ("Quiero el kit. Ana ..., 099..., Quito"): se guarda como datos del formulario
       // Los datos que mandó antes de elegir el producto se suman a este mensaje
@@ -2129,7 +2146,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       if (producto.piezas) {
         const rc = responderCamisetas(s, producto, texto);
         // Las fotos van en esta primera respuesta, como en la bienvenida
-        if (rc) return { ...rc, fotos: fotosExistentes(producto) };
+        // Con la oferta de anuncio, la primera respuesta empieza con la bienvenida de la oferta (entrega inmediata)
+        if (rc) return { ...rc, ...(s.oferta ? { texto: [producto.oferta_anuncios.intro, ...[rc.texto].flat().filter(Boolean)] } : {}), fotos: fotosExistentes(producto) };
       }
       // Si el primer mensaje ya trae la talla o el modelo ("dos kit en talla L"), se guarda: no se vuelve a preguntar
       const tallaEnMensaje = (tn.match(/\b(xxxl|xxl|xl)\b/g) || []).pop() || (tn.match(/\b(l|m)\b/) || [])[1];
@@ -3951,12 +3969,13 @@ function respuestaSaludo(producto, s) {
     if (!existe) console.error("FOTO_NO_ENCONTRADA", f.archivo);
     return existe;
   });
+  const saludo = conOferta(producto, s).respuestas.saludo;
   // Los zapatos: primero la pregunta de talla y modelo, y después las fotos para que las vea
   if (producto.consulta_antes_de_fotos) {
     const cierre = cierreFaltante(s, producto);
-    return { texto: cierre ? [producto.respuestas.saludo, cierre] : producto.respuestas.saludo, fotos };
+    return { texto: cierre ? [saludo, cierre] : saludo, fotos };
   }
-  return conCierre({ texto: producto.respuestas.saludo, fotos }, s, producto, true);
+  return conCierre({ texto: saludo, fotos }, s, producto, true);
 }
 
 // Pie de cada video: aclara que es una referencia de cómo llega el producto (kit y NB-530)

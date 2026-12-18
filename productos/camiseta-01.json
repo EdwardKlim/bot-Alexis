@@ -42,7 +42,17 @@
     "verde pino",
     "azul marino"
   ],
-  "anuncios": [],
+  "anuncios": ["52629153461142", "52629153460542", "52629153461542", "52629153460942", "120253407548710203", "120253407548700203", "120253407548720203", "120253407548680203"],
+  "oferta_anuncios": {
+    "anuncios": ["52629153461142", "52629153460542", "52629153461542", "52629153460942", "120253407548710203", "120253407548700203", "120253407548720203", "120253407548680203"],
+    "mensajes": ["hola quiero comprar 5 camisetas por 49 90 en quito", "hola quiero comprar 3 camisetas por 34 99 en quito"],
+    "intro": "¡Hola! 😊 Tenemos la camiseta waffle de corte holgado. Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas.",
+    "respuestas": {
+      "saludo": "¡Hola! 😊 Tenemos la camiseta waffle de corte holgado, de 80% algodón y 20% poliéster.\n\nEntrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas.\n\nPromos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: M, L, XL y XXL. Colores: negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino.",
+      "envio": "Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas. El envío es gratis y pagas al recibir. Puedes revisar el paquete antes de pagar 😊.",
+      "tiempo_entrega": "Entrega inmediata: preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas."
+    }
+  },
   "fotos": [
     {
       "archivo": "camiseta-01-foto-1.jpg"
