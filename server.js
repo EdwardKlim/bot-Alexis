@@ -82,7 +82,7 @@ function productoFueraDeLugar(s, respuesta) {
 function menuDelProducto(s) {
   const p = s.producto;
   if (p.modelos?.length) {
-    const nombres = p.modelos.map((m) => m.nombre).join(", ");
+    const nombres = p.modelos.filter((m) => !m.solo_si_pregunta).map((m) => m.nombre).join(", ");
     return `Tenemos estos modelos de ${p.seguimiento || NOMBRE_CORTO[p.codigo]}: ${nombres}. ¿Cuál te gusta? 😊`;
   }
   return respuestaSaludo(p, s);
@@ -548,7 +548,7 @@ const CAMPOS_IA = ["nombre", "ciudad", "provincia", "talla", "modelo", "calles",
 
 async function leerDatosIA(texto, producto) {
   if (!ANTHROPIC_API_KEY) return null;
-  const modelos = (producto?.modelos || []).map((m) => (typeof m === "string" ? m : m.nombre)).join(", ") || "ninguno";
+  const modelos = (producto?.modelos || []).filter((m) => !m.solo_si_pregunta).map((m) => (typeof m === "string" ? m : m.nombre)).join(", ") || "ninguno";
   const tallas = producto?.sin_talla ? "ninguna" : producto?.tallas?.numericas ? producto.tallas.numericas.join(", ") : "M, L, XL, XXL, XXXL";
   const controlador = new AbortController();
   const tiempo = setTimeout(() => controlador.abort(), 15000);
@@ -716,11 +716,11 @@ const PEDIR = {
   piezas: "los colores y tallas de cada camiseta (por ejemplo: 2 negras M y 3 blancas L)",
 };
 
-// Con pocos modelos (el traje: negro o verde militar) se nombran en la pregunta; con más, se remite a las fotos
-const pedirDe = (f, producto) =>
-  f === "modelo" && producto?.modelos?.length && producto.modelos.length <= 3
-    ? `el modelo (${producto.modelos.map((m) => m.nombre).join(" o ")})`
-    : PEDIR[f];
+// Con pocos modelos se nombran en la pregunta; con más, se remite a las fotos. Los modelos que solo se ofrecen si los piden no se nombran
+const pedirDe = (f, producto) => {
+  const visibles = (producto?.modelos || []).filter((m) => !m.solo_si_pregunta);
+  return f === "modelo" && visibles.length && visibles.length <= 3 ? `el modelo (${visibles.map((m) => m.nombre).join(" o ")})` : PEDIR[f];
+};
 
 function mensajeFaltan(faltan, producto) {
   const lista = faltan.map((f) => pedirDe(f, producto)).join("; ");
@@ -1135,8 +1135,29 @@ function modeloEnTexto(texto, producto, estricto = false) {
 
 // En el formulario el modelo se toma del mensaje que lo nombre con claridad (ver quitarModelo)
 function capturarModelo(s, texto) {
-  if (!s.producto?.modelos || s.modelo) return;
-  s.modelo = modeloEnTexto(texto, s.producto, true) || modeloDeLineas(texto, s.producto);
+  if (!s.producto?.modelos || (s.modelo && !s.modeloDefecto)) return;
+  // Con el modelo por defecto puesto, una pregunta ("¿tienen negro?") no lo cambia; el cliente lo cambia al pedir otro
+  if (s.modeloDefecto && /[?¿]/.test(texto)) return;
+  const modelo = modeloEnTexto(texto, s.producto, true) || modeloDeLineas(texto, s.producto);
+  if (modelo) {
+    s.modelo = modelo;
+    s.modeloDefecto = false;
+  }
+}
+
+// Modelo por defecto (el que va primero en la ficha, el verde militar en el kit): se usa si el cliente no nombra otro
+function fijarModeloDefecto(s, producto) {
+  const defecto = producto?.modelos?.find((m) => m.por_defecto);
+  if (defecto && !s.modelo && !s.modeloConsultado) {
+    s.modelo = defecto.nombre;
+    s.modeloDefecto = true;
+  }
+}
+
+// Modelo que solo se ofrece si lo piden ("¿tienen negro?"): devuelve ese modelo cuando el cliente lo pregunta
+function consultaModeloOculto(texto, tn, producto) {
+  if (!producto?.modelos || !(/[?¿]/.test(texto) || /\b(tienen|tienes|hay|existe|venden|manejan|tendran)\b/.test(tn))) return null;
+  return producto.modelos.find((m) => m.solo_si_pregunta && m.alias.some((a) => new RegExp(`(?<![a-z])${escaparRegex(a)}(?![a-z])`).test(tn))) || null;
 }
 
 // Palabras que acompañan a un color o a una talla ("lo quiero en negro, talla L") sin ser otra cosa
@@ -1623,6 +1644,9 @@ function reglaColores(producto) {
   if (producto?.piezas) return "- Las camisetas vienen en los colores de la lista del producto. Si preguntan por otro color, dile que el equipo confirma si lo tenemos.";
   if (producto?.sin_talla && !producto?.modelos && producto.colores) return `- Este producto no tiene tallas. Solo viene en ${producto.colores.join(", ")}: si preguntan por otro color, diles que solo tenemos ese.`;
   if (producto?.sin_talla && !producto?.modelos) return "- Este producto no tiene tallas ni modelos para elegir. Si preguntan por colores, dile que el equipo confirma los colores disponibles.";
+  if (producto?.modelos?.some((m) => m.solo_si_pregunta)) {
+    return "- Ofrece las tallas y el modelo por defecto del producto. No menciones otros modelos salvo que el cliente pregunte por ellos.";
+  }
   if (producto?.modelos) {
     return "- Ofrece las tallas y los modelos que tenemos aunque haya poco disponible. Si preguntan por los colores, menciona los modelos. Si el cliente nombra un color que no es de ningún modelo, pídele que elija uno de los que tenemos.";
   }
@@ -1699,7 +1723,7 @@ function promptIA(s, modo = "venta") {
     dato("Tallas", r.talla),
     dato("Medidas", r.medidas),
     dato("Colores", r.colores),
-    dato("Modelos", (p.modelos || []).map((m) => m.nombre).join(", ")),
+    dato("Modelos", (p.modelos || []).filter((m) => !m.solo_si_pregunta).map((m) => m.nombre).join(", ")),
     dato("Ficha técnica", p.ficha),
     dato("Originalidad", p.originalidad),
     "",
@@ -2132,6 +2156,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
+      fijarModeloDefecto(s, producto);
       if (ofertaDeAnuncio(producto, referral, texto)) s.oferta = true;
       if (producto.sin_talla) s.talla = "Única";
       // Primer mensaje con el producto y los datos de entrega ("Quiero el kit. Ana ..., 099..., Quito"): se guarda como datos del formulario
@@ -2482,6 +2507,22 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   if (s.estado === "producto" && !/[?¿]/.test(texto)) {
     const cierre = leerCierre(tn, producto);
     if (cierre) return responderCierre(cierre, s, producto);
+  }
+  // Pregunta por un modelo que solo se ofrece si lo piden ("¿tienen negro?"): se confirma, se manda su foto y se pregunta cuál quiere
+  const modeloPedido = s.estado === "producto" ? consultaModeloOculto(texto, tn, producto) : null;
+  if (modeloPedido) {
+    const yaElegido = s.modelo === modeloPedido.nombre && !s.modeloDefecto;
+    if (!yaElegido) {
+      s.modelo = null;
+      s.modeloDefecto = false;
+    }
+    s.modeloConsultado = true;
+    return {
+      texto: modeloPedido.respuesta_disponible,
+      fotos: fotosExistentes({ ...producto, fotos: modeloPedido.fotos || [] }),
+      cierre: yaElegido ? cierreNuevo(s, producto) : modeloPedido.pregunta_disponible,
+      cierreDespues: true,
+    };
   }
   // Una talla, un modelo o una ciudad dichos dentro de una frase ("Perdón son dos kit porfavor en talla L") se registran,
   // en vez de contestar la lista de tallas como si fuera una pregunta. Solo cuando la frase es un dato o una elección
@@ -2928,6 +2969,7 @@ function hayDatosDelPedido(s) {
 function cambiarProductoPorFoto(s, producto) {
   s.producto = producto;
   s.estado = "producto";
+  fijarModeloDefecto(s, producto);
   s.talla = producto.sin_talla ? "Única" : null;
   s.modelo = null;
   s.cantidad = null;
@@ -4174,6 +4216,7 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
   if (!s.producto) {
     s.producto = producto;
     s.estado = "producto";
+    fijarModeloDefecto(s, producto);
     if (producto.sin_talla) s.talla = "Única";
   }
   const foto = (producto.fotos || []).find((f) => f.archivo === archivo);

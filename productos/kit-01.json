@@ -5,12 +5,41 @@
   "resumen": "Este es el kit de lluvia: un traje impermeable de 2 piezas con franja reflectiva 🌧️.",
   "precio": 26.5,
   "colores": [
-    "negro",
     "verde militar"
   ],
   "modelos": [
-    {"nombre": "negro", "alias": ["negro", "negra", "negros", "todo negro", "black"]},
-    {"nombre": "verde militar", "alias": ["verde militar", "militar", "verde", "verde oscuro", "verde botella"]}
+    {
+      "nombre": "verde militar",
+      "alias": [
+        "verde militar",
+        "militar",
+        "verde",
+        "verde oscuro",
+        "verde botella"
+      ],
+      "por_defecto": true
+    },
+    {
+      "nombre": "negro",
+      "alias": [
+        "negro",
+        "negra",
+        "negros",
+        "todo negro",
+        "black"
+      ],
+      "solo_si_pregunta": true,
+      "fotos": [
+        {
+          "archivo": "kit-01-foto-1.jpg"
+        },
+        {
+          "archivo": "kit-01-foto-2.jpg"
+        }
+      ],
+      "respuesta_disponible": "Sí, tenemos negro 😊. Te mando las fotos.",
+      "pregunta_disponible": "¿Lo quieres en negro o en verde militar? 😊"
+    }
   ],
   "anuncios": [
     "52628085172742",
@@ -46,19 +75,13 @@
   ],
   "fotos": [
     {
-      "archivo": "kit-01-foto-1.jpg"
+      "archivo": "kit-01-verde-foto-1.jpg"
     },
     {
-      "archivo": "kit-01-foto-2.jpg"
+      "archivo": "kit-01-verde-foto-2.jpg"
     }
   ],
   "videos": [
-    {
-      "archivo": "kit-01-video-1.mp4"
-    },
-    {
-      "archivo": "kit-01-video-2.mp4"
-    },
     {
       "archivo": "kit-01-video-3.mp4"
     }
@@ -70,17 +93,21 @@
     "kit impermeable",
     "impermeable",
     "lluvia",
-    "kit para", "chompa", "pantalon", "franja reflectiva", "traje"
+    "kit para",
+    "chompa",
+    "pantalon",
+    "franja reflectiva",
+    "traje"
   ],
   "respuestas": {
     "diferencia": "Cada talla es un poco más grande que la anterior 😊. Las medidas exactas por talla te las confirma el equipo.",
-    "saludo": "¡Hola! 😊 Este es un traje impermeable de 2 piezas para protegerte de la lluvia. Es de material grueso y reforzado, y es 100% impermeable. Cuesta $26.50 con envío gratis y pagas en efectivo al recibir.",
+    "saludo": "¡Hola! 😊 Este es un traje impermeable de 2 piezas para protegerte de la lluvia. Es de material grueso y reforzado, y es 100% impermeable. Cuesta $26.50 con envío gratis y pagas en efectivo al recibir. Lo tenemos en verde militar 💚.",
     "cierre_talla_ciudad": "¿Qué talla necesitas y a qué ciudad te gustaría que te lo enviemos?",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
     "cierre_talla": "¿Qué talla necesitas? 😊",
-    "cierre_modelo": "¿De qué color lo quieres: negro o verde militar? 😊",
+    "cierre_modelo": "¿De qué color lo quieres? 😊",
     "cierre_modelo_ciudad": "¿De qué color lo quieres y a qué ciudad te lo enviamos? 😊",
-    "cierre_talla_modelo": "¿Qué talla necesitas y de qué color: negro o verde militar? 😊",
+    "cierre_talla_modelo": "¿Qué talla necesitas y de qué color lo quieres? 😊",
     "cierre_talla_modelo_ciudad": "¿Qué talla necesitas, de qué color y a qué ciudad te lo enviamos? 😊",
     "precio": "El traje cuesta $26.50 con envío gratis 💵. Pagas en efectivo al recibir.",
     "envio": "Llega en 2 a 3 días hábiles 🚚. Con las lluvias puede tardar un poco más.",
@@ -90,7 +117,7 @@
     "confianza": "Sí, somos una empresa confiable 😊. Si no te queda o llega dañado, te lo cambiamos.",
     "ubicacion": "Estamos en Pelileo 📍. Te lo enviamos a domicilio con Servientrega, Gintracom o Laar Courier, o puedes retirarlo en una agencia de Servientrega.",
     "material": "Es de material grueso y reforzado, y es 100% impermeable 🌧️. Está pensado para la lluvia.",
-    "colores": "Ahorita tenemos negro 🖤 y también verde militar 💚.",
+    "colores": "Lo tenemos en verde militar 💚.",
     "medidas": "Las medidas exactas por talla te las confirma el equipo en breve 😊.",
     "talla": "Tenemos talla L, XL, XXL y XXXL. Te recomiendo una talla más para que te quede cómodo. Si usas M, te recomiendo XL.",
     "talla_fuera": "Esa talla no la tenemos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?",
