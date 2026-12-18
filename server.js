@@ -961,7 +961,9 @@ function cierreFaltante(s, producto) {
     if (descartados.length) return `¿De qué colores las quieres? Puedes elegir entre ${enumerar(producto.colores.filter((c) => !descartados.includes(c)))} 😊`;
     return r.cierre_piezas;
   }
-  if (!s.ciudad && r.cierre_ciudad) return r.cierre_ciudad;
+  // Ya dio la talla y falta el color: la pregunta pide color y ciudad juntos. Si no, la ciudad se repite y el color nunca se pide
+  const faltaColorConTalla = producto.modelos && !s.modelo && s.talla && r.cierre_modelo_ciudad;
+  if (!s.ciudad && r.cierre_ciudad && !faltaColorConTalla) return r.cierre_ciudad;
   const falta = [!s.talla && "talla", producto.modelos && !s.modelo && "modelo", !s.ciudad && "ciudad"].filter(Boolean);
   return falta.length ? r[`cierre_${falta.join("_")}`] || null : null;
 }
@@ -2484,7 +2486,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   // Una talla, un modelo o una ciudad dichos dentro de una frase ("Perdón son dos kit porfavor en talla L") se registran,
   // en vez de contestar la lista de tallas como si fuera una pregunta. Solo cuando la frase es un dato o una elección
   if (s.estado === "producto" && !/[?¿]/.test(texto) && ["talla", "colores", null].includes(intencion(tn, producto))) {
-    const tallaFrase = producto.sin_talla || producto.tallas?.numericas ? null : (tn.match(/\btalla\s+(xxxl|xxl|xl|l|m)\b/) || [])[1];
+    // "talla L", "tata l" (talla), "yo uso L", "uso XL" o solo "L": la talla que dice el cliente, no una pregunta de talla
+    const tallaFrase = producto.sin_talla || producto.tallas?.numericas ? null : ((tn.match(/\b(?:talla|tala|tata|tallas|uso|usas|soy)\s+(xxxl|xxl|xl|l|m)\b/) || tn.match(/^\s*(xxxl|xxl|xl|l|m)\s*$/) || [])[1]);
     const modeloFrase = producto.modelos ? modeloEnTexto(tn, producto, true) : null;
     const mc = tn.match(CIUDADES);
     const ciudadFrase = mc && titulo(mc[0]) !== s.ciudad ? mc[0] : null;
