@@ -3400,7 +3400,10 @@ function respuestaVideo(producto, s) {
   const videos = videosExistentes(producto);
   if (!videos.length) return producto.respuestas.video_no_disponible;
   marcarVideos(s, producto);
-  return { texto: producto.respuestas.video, videos };
+  // Camisetas: con el video van las fotos de referencia (cómo les quedan las camisetas a las personas), con su explicación
+  const fotos = (producto.fotos_referencia || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
+  if (!fotos.length || !producto.respuestas.video_referencia) return { texto: producto.respuestas.video, videos };
+  return { texto: [producto.respuestas.video, producto.respuestas.video_referencia], fotos, videos };
 }
 
 // Al pasar al formulario (cierre), los productos con "video_al_cierre" mandan el video aparte, en su propio mensaje.
