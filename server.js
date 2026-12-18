@@ -2178,8 +2178,10 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   if (producto.piezas) {
     if (s.confirmarPiezas) {
       s.confirmarPiezas = false;
-      if (esAfirmativo(texto)) return { texto: "Perfecto 😊.", cierre: cierreFaltante(s, producto) };
+      if (esAfirmativo(texto) || confirmaPiezas(texto)) return { texto: "Perfecto 😊.", cierre: cierreFaltante(s, producto) };
     }
+    // Un "sí" suelto ("ai", "aja") mientras se espera la ciudad no es una ciudad: se repite la pregunta, sin frases de ciudad no entendida
+    if (s.estado === "producto" && s.piezas && !s.ciudad && confirmaPiezas(texto)) return { texto: cierreFaltante(s, producto) };
     if (s.piezasPendientes) {
       const talla = tallaDeCamiseta(texto);
       if (talla) return fijarPiezasColores(s, producto, s.piezasPendientes, talla);
@@ -2187,7 +2189,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
   // Con cantidad y una pregunta de precio o promo ("la de 8 cuanto es?"), la contesta con esa promo
-  const preguntaCamisetaConCantidad = (tn) => (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|cuanto (cuesta|vale|es|sale|salen|cobran)/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn));
+  const preguntaCamisetaConCantidad = (tn) => (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|cuanto (cuesta|vale|es|sale|salen|cobran)/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn) || AJUSTE_CAMISETAS.test(tn));
   if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || preguntaCamisetaConCantidad(tn))) {
     const rc = responderCamisetas(s, producto, texto);
     if (rc) return rc;
@@ -2758,6 +2760,10 @@ const esAfirmativo = (texto) =>
   /^(si|ok|okey|okay|correcto|exacto|perfecto|listo|dale|claro|de acuerdo|esta bien|asi esta bien|asi)( gracias| bien| perfecto| listo| ya)?$/.test(
     norm(texto).replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim()
   );
+
+// Con las piezas ya anotadas ("¿Están bien así?"), el cliente confirma también con "una de cada una" o con "ai" (sí mal escrito)
+const CONFIRMA_PIEZAS = /^(si|ok|okey|okay|correcto|exacto|perfecto|listo|dale|claro|de acuerdo|esta bien|asi esta bien|asi|ai|aja|aha|sip|sii+|una de cada (una|uno|color)|uno de cada (uno|una)|1 de cada (uno|una))( gracias| bien| perfecto| listo| ya)?$/;
+const confirmaPiezas = (texto) => CONFIRMA_PIEZAS.test(norm(texto).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim());
 
 // La IA de Claude lee la imagen de una camiseta: carta de colores marcada (con cualquier marca), captura del anuncio,
 // pedido escrito en la imagen u otra cosa
@@ -3795,6 +3801,29 @@ function leerPiezasFormulario(s, producto, texto) {
 // Responde a la cantidad, a los colores y a las tallas del mensaje. Null si el mensaje no trae nada de eso
 // El gris claro no está en la carta: si el cliente lo pide, la respuesta de las piezas lo dice antes de contar
 const GRIS_CLARO_SIN_CARTA = /\bgrisclaro\b/;
+// Preguntas de ajuste ("pero son ajustadas", "al cuerpo", "o son flojas"): no hablan de colores ni de cantidad
+const AJUSTE_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|al cuerpo|floj[oa]s?|holgad[oa]s?|apretad[oa]s?|apretan?|entallad[oa]s?|pegad[oa]s?|grand[ea]s?|chic[oa]s?)\b/;
+// La primera vez se mandan las medidas por talla (la guía de tallas) y se pregunta la talla.
+// Después no se repite la foto ni la pregunta de colores: cada vez sale otra frase, para no sonar igual
+const RESPUESTAS_AJUSTE_REPETIDA = [
+  "Mira la guía de tallas que te mandé 😊. Ahí están las medidas en cm.",
+  "Las medidas exactas están en la guía de tallas que te mandé 😊. ¿Cuál talla te sirve?",
+  "Si quieres comparar, revisa la guía de tallas con las medidas en cm 😊. ¿Cuál talla te sirve? Tenemos M, L, XL y XXL.",
+];
+function respuestaAjusteCamiseta(s, producto) {
+  const guia = fotosExistentes({ ...producto, fotos: producto.guia_tallas || [] });
+  const veces = s.ajustesCamiseta || 0;
+  s.ajustesCamiseta = veces + 1;
+  if (veces === 0 && guia.length) {
+    // Si ya anotó colores y falta la talla, la pregunta es la talla (no los colores otra vez)
+    const faltaTalla = Boolean(s.cantidad && (s.piezasPendientes?.length || s.piezasPendientesTexto?.length) && !s.tallaCamisetas);
+    const cierre = faltaTalla ? "¿En qué talla las quieres? Tenemos M, L, XL y XXL 😊." : cierreFaltante(s, producto);
+    // La pregunta va dentro del mismo texto, para que la guía salga después de la explicación y no antes de la pregunta
+    const explicacion = "Entiendo 😊. Estas son las medidas en cm por talla, para que elijas la que mejor te quede.";
+    return { texto: cierre ? `${explicacion} ${cierre}` : explicacion, fotos: guia };
+  }
+  return { texto: RESPUESTAS_AJUSTE_REPETIDA[Math.max(0, Math.min(veces - 1, RESPUESTAS_AJUSTE_REPETIDA.length - 1))] };
+}
 function responderCamisetas(s, producto, texto) {
   const r = responderCamisetasBase(s, producto, texto);
   if (!r || !GRIS_CLARO_SIN_CARTA.test(normalizarTonosCamiseta(norm(texto)))) return r;
@@ -3831,6 +3860,8 @@ function responderCamisetasBase(s, producto, texto) {
   const conTalla = Boolean(delMensaje && delMensaje.piezas.some((p) => p.tal));
   const disponibilidad = DISPONIBILIDAD_CAMISETAS.test(tn);
   const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr/.test(tn);
+  // Ajuste de la camiseta, sin cantidad, colores ni talla en el mensaje: se contesta con las medidas, sin volver a pedir colores
+  if (!cant && !conColores && !conTalla && AJUSTE_CAMISETAS.test(tn)) return respuestaAjusteCamiseta(s, producto);
   if (!cant && (disponibilidad || /[?¿]/.test(texto) || preguntaPrecio)) {
     // "¿tienen en vino?": se responde con el color de la carta. Las demás preguntas las responden las reglas de siempre
     if (disponibilidad && delMensaje && !conTalla && !preguntaPrecio) {
