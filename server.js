@@ -3230,14 +3230,13 @@ async function leerPedidosCamisetasHoja() {
   }
 }
 
-// El bloque de cada pedido sale de su fila: el equipo cambia GUIA y ESTATUS en la hoja
+// El bloque de cada pedido sale de su fila (GUIA lo cambia el equipo en la hoja)
 function bloqueDePedidoFila(f) {
   return [
     `*NOMBRE:* ${f.NOMBRE || "POR CONFIRMAR"}`,
     `*TELEFONO:* ${f.TELEFONO || "POR CONFIRMAR"}`,
     `*DIRECCIÓN:* ${f.DIRECCION || "POR CONFIRMAR"}`,
     `*GUÍA:* ${f.GUIA || "por asignar al despachar"}`,
-    `*ESTATUS:* ${f.ESTATUS || "Pendiente"}`,
     "",
     "*CAMISAS:*",
     "",
@@ -3245,27 +3244,48 @@ function bloqueDePedidoFila(f) {
   ].join("\n");
 }
 
+// Marca en la hoja los pedidos ya enviados (ESTATUS = Enviado), para no repetirlos en la siguiente consulta
+async function marcarPedidoEnviado(id) {
+  const { url, token } = hojaDe("CAMI01");
+  if (!url) return false;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, accion: "marcar", ids: [id] }),
+    });
+    return (await res.text()).trim() === "ok";
+  } catch (err) {
+    console.error("MARCAR_HOJA_FALLO", err.message);
+    return false;
+  }
+}
+
+// Cada pedido pendiente va en su propio mensaje y luego se marca como Enviado
 async function responderConsultaPedidos(cliente) {
   const filas = await leerPedidosCamisetasHoja();
   if (filas) {
-    if (!filas.length) {
-      await enviarTexto(cliente, "Todavía no hay pedidos de camisetas registrados.");
+    const pendientes = filas.filter((f) => String(f.ESTATUS || "").trim() === "Pendiente" && f.ID);
+    if (!pendientes.length) {
+      await enviarTexto(cliente, "No hay pedidos nuevos por enviar.");
       return;
     }
-    await enviarTexto(cliente, `Pedidos de camisetas: ${filas.length}`);
-    for (const [i, f] of filas.entries()) {
-      await enviarTexto(cliente, `Pedido ${i + 1} de ${filas.length} · ${f.FECHA || ""}\n\n${bloqueDePedidoFila(f)}`);
+    for (const f of pendientes) {
+      await enviarTexto(cliente, bloqueDePedidoFila(f));
+      if (!(await marcarPedidoEnviado(f.ID))) console.error("PEDIDO_SIN_MARCAR", f.ID);
     }
     return;
   }
   // Si la hoja no responde, se usa el registro que guarda el bot
-  if (!pedidosCamisetas.length) {
-    await enviarTexto(cliente, "Todavía no hay pedidos de camisetas registrados.");
+  const pendientes = pedidosCamisetas.filter((p) => !p.enviado);
+  if (!pendientes.length) {
+    await enviarTexto(cliente, "No hay pedidos nuevos por enviar.");
     return;
   }
-  await enviarTexto(cliente, `Pedidos de camisetas: ${pedidosCamisetas.length}`);
-  for (const [i, p] of pedidosCamisetas.entries()) {
-    await enviarTexto(cliente, `Pedido ${i + 1} de ${pedidosCamisetas.length} · ${p.fecha}\n\n${p.texto}`);
+  for (const p of pendientes) {
+    await enviarTexto(cliente, p.texto);
+    p.enviado = true;
+    guardarPedidosCamisetas();
   }
 }
 
