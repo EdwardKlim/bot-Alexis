@@ -764,7 +764,62 @@ function datosDelPedido(s, conEntrega = true) {
   return lineas.join("\n");
 }
 
+// Resumen de camisetas con el formato del equipo: NOMBRE, TELEFONO, DIRECCIÓN, GUÍA y CAMISAS en negrita.
+// La guía la pone el equipo al despachar, así que al confirmar sale "por asignar".
+function telefonoDePedido(s) {
+  const m = (s.textoFormulario || "").match(/(?:\+?593\s?|0)?(9\d)[\s-]?(\d{3})[\s-]?(\d{4})/);
+  return m ? `0${m[1]}${m[2]}${m[3]}` : s.telefono || "POR CONFIRMAR";
+}
+
+// Los datos vienen separados por comas o saltos de línea: se revisa cada pedazo por separado,
+// así un nombre, un teléfono o una talla dentro de la misma línea no borran la dirección
+function direccionDeCamiseta(s) {
+  const partes = (s.textoFormulario || "").split(/[\n,]/).map((x) => x.trim())
+    .filter((p) => p && !/Foto de la dirección/.test(p));
+  const ubicacion = [...new Set([s.ciudad, provinciaDelPedido(s)].filter(Boolean))].join(", ");
+  if (s.retiro) {
+    const entrega = partes.map((p) => p.match(LINEA_ENTREGA)).find((m) => m && m[1].trim());
+    const agencia = entrega ? entrega[1].trim() : "";
+    return ["SERVIENTREGA" + (agencia ? `: ${agencia.toUpperCase()}` : ""), ubicacion].filter(Boolean).join(", ");
+  }
+  const direccion = partes
+    .filter((p) => !LINEA_ENTREGA.test(p))
+    .filter((p) => !/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(p))
+    .filter((p) => !(s.nombreIA && norm(p).includes(norm(s.nombreIA))))
+    .filter((p) => ![s.ciudad, provinciaDelPedido(s)].filter(Boolean).some((u) => norm(p) === norm(u)))
+    .filter((p) => !/\b(talla|camisetas?|negr[oa]s?|blanc[oa]s?|gris|caqui|terracota|verde|azul|xxxl|xxl|xl|xs)\b/i.test(p))
+    .join(", ");
+  return [direccion, ubicacion].filter(Boolean).join(", ") || "POR CONFIRMAR";
+}
+
+// Una línea por talla: los colores separados por guion, con la cantidad si son varias piezas del mismo color
+function listaCamisetas(s) {
+  if (!s.piezasPedido?.length) return [`* ${(s.piezas || "POR CONFIRMAR").toUpperCase()}`];
+  const grupos = new Map();
+  for (const p of s.piezasPedido) {
+    const talla = p.tal ? p.tal.toUpperCase() : "POR CONFIRMAR";
+    if (!grupos.has(talla)) grupos.set(talla, []);
+    grupos.get(talla).push(p.n > 1 ? `${p.n} ${p.color}` : p.color);
+  }
+  return [...grupos].map(([talla, colores]) => `* ${colores.join(" - ").toUpperCase()} / TALLA ${talla}`);
+}
+
+function resumenCamisetas(s, registrado, conPregunta) {
+  return [
+    `*NOMBRE:* ${s.nombreIA ? s.nombreIA.toUpperCase() : "POR CONFIRMAR"}`,
+    `*TELEFONO:* ${telefonoDePedido(s)}`,
+    `*DIRECCIÓN:* ${direccionDeCamiseta(s)}`,
+    "*GUÍA:* por asignar al despachar",
+    "",
+    "*CAMISAS:*",
+    "",
+    ...listaCamisetas(s),
+    registrado ? "Si algo no está bien, escríbeme antes del despacho 😊" : conPregunta ? "¿Está todo bien? Para confirmar, responde OK o reacciona con 👍 😊" : null,
+  ].filter((l) => l !== null).join("\n");
+}
+
 function resumen(s, producto, registrado = false, conPregunta = true) {
+  if (producto.piezas) return resumenCamisetas(s, registrado, conPregunta);
   const entrega = s.retiro ? "Retiro en agencia (máximo 3 días)" : "A domicilio";
   const promo = s.cantidad === 2 && producto.precio_dos_pares;
   // Camisetas: el tramo de la promo que corresponde a la cantidad
