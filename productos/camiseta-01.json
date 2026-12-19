@@ -4,7 +4,7 @@
   "nombre": "Camiseta waffle slim fit",
   "seguimiento": "las camisetas",
   "resumen": "Camiseta waffle de corte holgado de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 7 y 8 camisetas solo se dicen si el cliente las pregunta: 7 por $74.99 y 8 por $84.99.",
-  "precio": 34.99,
+  "precio": 24.99,
   "promos": [
     {
       "cantidad": 3,
@@ -93,6 +93,7 @@
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
     "precio": "Las promos son: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵.",
+    "precio_unitario": "Una camiseta cuesta $24.99 con envío gratis y pagas al recibir 💵. Te recomiendo el pack: 3 por $34.99 o 5 por $49.90, así cada una te sale más barata 😊.",
     "envio": "El envío es gratis y demora 3 a 4 días 🚚. Pagas al recibir, y puedes revisar el paquete antes de pagar 😊.",
     "tiempo_entrega": "Demora 3 a 4 días 🚚.",
     "retiro": "Sí, puedes retirarlo en una agencia de Servientrega 😊.",

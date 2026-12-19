@@ -178,6 +178,9 @@ const REGLAS_INTENCION = [
   // Va después de "enfria" (el aire también dice "calor") y solo cuenta en los productos de tela (ver aplicaIntencion)
   ["comodidad", /comod|\bpic(a|an|ar)\b|\bcalor\b|\bcalurosa?s?\b|\bsudor|\bsofoc|\bcalient/],
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
+  // Precio de una sola pieza ("cuánto cuesta una camiseta"). Solo con cantidad de una: sin números mayores, promos, pack,
+  // envío ni pago (esos tienen su respuesta). Solo aplica donde la ficha tiene respuestas.precio_unitario (ver aplicaIntencion)
+  ["precio_unitario", /^(?![\s\S]*\b(?:envio|entrega|llega|pag\w*|cobr\w*|efectivo|demora|tarda|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|docena|docenas|pack|promos?|varias|varios|unas|unos|juntas|juntos)\b)(?![\s\S]*(?:[2-9]|\d\d))(?=[\s\S]*\b(?:una|un|uno|sola|solo|cada|1)\b)(?=[\s\S]*(?:precio|valor|costo|cuanto (?:cuesta|vale|es|sale)|a cuanto (?:sale|cuesta|vale)))/],
   ["precio", /precio|cuanto (cuesta|vale|es)|\bvalor\b|\bcosto\b/],
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
   ["pago", /\bpag|efectivo|cobr|contra ?entrega/],
@@ -204,6 +207,7 @@ const REGLAS_INTENCION = [
 function aplicaIntencion(k, producto) {
   if (["enfria", "oversize", "interior"].includes(k)) return Boolean(producto?.respuestas?.[k]);
   if (k === "comodidad") return Boolean(producto?.respuestas?.material);
+  if (k === "precio_unitario") return Boolean(producto?.respuestas?.[k]);
   return true;
 }
 function intencion(tn, producto = null) {
@@ -239,8 +243,10 @@ function intencionesDelMensaje(tn, producto) {
   const lista = lista0.includes("interior") ? lista0.filter((k) => k !== "material") : lista0;
   // "Las tallas vienen grandes" (tallaje) y "la diferencia entre M y L" no suman la respuesta de talla: la letra no es un dato
   const quitaTalla = lista.includes("tallaje") || lista.includes("diferencia");
+  // "¿cuánto cuesta una camiseta?": la respuesta de una sola ya da el precio; no se suma el de las promos
+  const sinPrecio = lista.includes("precio_unitario") ? lista.filter((k) => k !== "precio") : lista;
   // "¿enfría de verdad?" pregunta por el producto: no suma la respuesta de confianza en la tienda
-  const sinConfianza = lista.includes("enfria") ? lista.filter((k) => k !== "confianza") : lista;
+  const sinConfianza = sinPrecio.includes("enfria") ? sinPrecio.filter((k) => k !== "confianza") : sinPrecio;
   return quitaTalla ? sinConfianza.filter((k) => k !== "talla") : sinConfianza;
 }
 // Tallas de EE. UU. (zapatos): cada talla de EE. UU. tiene su equivalente en Ecuador, en la tabla tallas_eeuu de la ficha
@@ -306,7 +312,7 @@ function respuestaDeVariasBase(intents, producto, s, texto = "") {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "envio", "garantia", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "precio_unitario", "envio", "garantia", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 // "Ya lo mandé", "ya le di mis datos", "qué datos si ya lo mandé" (también con errores: "fatos", "mande")
@@ -1530,7 +1536,7 @@ function tieneDatoDelPedido(texto) {
 // Frases con las que el cliente dice que pregunta ("solo pregunto", "tengo una duda")
 const MARCAS_CONSULTA = /\b(pregunt\w*|duda|consult\w*|curiosidad|quisiera saber|quiero saber|saber si|saber que|me explica\w*|me puede decir|me puedes decir)\b/;
 // Lo que el cliente pregunta sobre el producto. Solo cuentan las que no pueden ser un dato del pedido ("cambiar", "seguro" o "ciudad" no lo son)
-const INTENCIONES_CONSULTA = ["precio", "envio", "pago", "material", "interior", "comodidad", "medidas", "dimension", "pintura", "video", "descripcion", "tallaje", "diferencia", "oversize", "enfria"];
+const INTENCIONES_CONSULTA = ["precio", "precio_unitario", "envio", "pago", "material", "interior", "comodidad", "medidas", "dimension", "pintura", "video", "descripcion", "tallaje", "diferencia", "oversize", "enfria"];
 // Una consulta: el cliente pregunta algo o comenta sobre el producto, tenga o no signo de interrogación ("Esa tela no pica / Solo pregunto").
 // Una consulta no es un dato del pedido: no se guarda en el formulario
 function esConsulta(texto, tn, producto = null) {
@@ -2240,7 +2246,10 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
         const [bienvenida, ...preguntas] = [saludo.texto].flat();
         return { ...saludo, texto: [bienvenida, ...textoCobertura(s.ciudad), ...preguntas] };
       }
-      return respuestaSaludo(producto, s);
+      const bienvenida = respuestaSaludo(producto, s);
+      // Si el primer mensaje pregunta el precio de una sola pieza, la bienvenida también lo contesta
+      if (intencion(tn, producto) === "precio_unitario") return { ...bienvenida, texto: [...[bienvenida.texto].flat(), respuestaDe(producto, "precio_unitario")] };
+      return bienvenida;
     }
     // Datos de entrega antes de elegir el producto ("Ana ..., 0990..., Quito..."): se guardan y se suman cuando diga el producto
     if (pareceDatosDeEntrega(texto)) {
@@ -2588,7 +2597,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   // Asesoría: el bot ya preguntó para qué lo necesita. Lo que conteste lo asesora la IA. El precio, el envío, el pago,
   // la garantía, el retiro, la ubicación y el video siguen con las reglas
   // Si lo que escribe son datos de entrega (nombre, teléfono, provincia, agencia), no es una respuesta sobre el uso: entran al formulario
-  if (s.estado === "producto" && s.asesoria === "preguntada" && !esDatoSuelto(texto) && !["precio", "envio", "pago", "garantia", "retiro", "ubicacion", "video", "comprar"].includes(intencion(tn, producto))) {
+  if (s.estado === "producto" && s.asesoria === "preguntada" && !esDatoSuelto(texto) && !["precio", "precio_unitario", "envio", "pago", "garantia", "retiro", "ubicacion", "video", "comprar"].includes(intencion(tn, producto))) {
     const ia = await respuestaIA(s);
     if (ia) {
       s.asesoria = "lista";
@@ -2597,7 +2606,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   // Un saludo repetido en la misma conversación vuelve a mandar la bienvenida completa, con las fotos
   // Un saludo con una pregunta ("Buenas noches... tiene talla 13 EEUU y qué modelos tiene?") no reinicia la conversación: se contesta la pregunta
-  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn) && !/[?¿]/.test(texto) && !equivalenciaEEUU(texto, producto)) {
+  // "Hola, cuánto cuesta una camiseta" (sin ?) lleva una pregunta de precio: no es solo un saludo y se contesta el precio
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches)/.test(tn) && !/[?¿]/.test(texto) && !equivalenciaEEUU(texto, producto) && !["precio", "precio_unitario"].includes(intencion(tn, producto))) {
     // Si el bot ya le habló, el saludo no vuelve a mandar la ficha del producto: se saluda y se sigue con la pregunta pendiente
     if ((s.historial || []).some((h) => h.rol === "assistant")) {
       const saludo = /^buenas (dias|tardes|noches)/.exec(tn)?.[0] ?? "hola";
@@ -2615,7 +2625,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   const eeuu = respuestaEEUU(texto, tn, producto);
   if (eeuu) return conCierre(eeuu, s, producto);
   const intents = intencionesDelMensaje(tn, producto);
-  if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s, texto), s, producto, intent === "precio");
+  if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s, texto), s, producto, intent === "precio" || intent === "precio_unitario");
 
   const ia = await respuestaIA(s);
   if (ia) return ia;
