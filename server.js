@@ -97,7 +97,7 @@ function respuestaMenuFija() {
   const lista = Object.values(PRODUCTOS)
     .map((p) => `• ${p.nombre}: ${precioTexto(p)} con envío gratis, pagas al recibir`)
     .join("\n");
-  return `${PRESENTACION}\n\nAhorita tenemos estos modelos:\n${lista}\n\n¿Para qué lo necesitas? 😊`;
+  return `${PRESENTACION}\n\nAhorita tenemos estos modelos:\n${lista}\n\n¿Por cuál de estos productos preguntas? 😊`;
 }
 
 // Lista de productos que tenemos, para preguntar cuál busca el cliente
@@ -120,7 +120,12 @@ function productoDeTexto(texto) {
 function respuestaPara(texto) {
   const t = norm(texto).trim();
   if (["hola", "buenas"].includes(t)) return respuestaMenuFija();
-  return `Con gusto 😊. ¿Cuál producto te interesa? Tenemos ${listaDeProductos()}.`;
+  return `Con gusto 😊. ¿Por cuál producto preguntas? Tenemos ${listaDeProductos()}.`;
+}
+// Saludo o agradecimiento sin producto ("hola", "gracias"): se presenta y pregunta por cuál producto pregunta
+function saludoSinProducto(texto) {
+  const saludo = /hola|buen/.test(norm(texto)) ? `¡Hola! ${PRESENTACION}` : "¡Con gusto! 😊";
+  return `${saludo} ¿Por cuál producto preguntas? Tenemos ${listaDeProductos()}.`;
 }
 
 // ----- CONVERSACIÓN POR PRODUCTO -----
@@ -2228,12 +2233,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       guardarSesiones();
       return "Gracias 😊. ¿Qué producto te interesa?";
     }
-    if (esCortesia(texto)) return RESPUESTA_CORTESIA(texto);
-    const opcionFija = ["hola", "buenas"].includes(norm(texto).trim());
-    if (!opcionFija) {
-      const ia = await respuestaIA(s);
-      if (ia) return ia;
-    }
+    if (esCortesia(texto)) return saludoSinProducto(texto);
+    // Chat genérico (ningún producto identificado por el anuncio, el texto ni las palabras): se pregunta por cuál pregunta.
+    // En cuanto el cliente nombra un producto, el chat sigue con ese producto (rama de arriba)
     return respuestaPara(texto);
   }
 
@@ -3342,7 +3344,9 @@ async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
     cierreTrasFotos = cierre || null;
   }
   // Una sola pregunta por respuesta, también en lo que se guarda; y no se repite lo que ya se dijo (también el cierre)
-  respuesta = sinRepetirLoReciente(sesion, unaPreguntaPorRespuesta(respuesta));
+  // Sin producto elegido, la pregunta por el producto se vuelve a mandar si el cliente vuelve a escribir (no se queda sin respuesta)
+  const unaPregunta = unaPreguntaPorRespuesta(respuesta);
+  respuesta = sesion.producto ? sinRepetirLoReciente(sesion, unaPregunta) : unaPregunta;
   if (cierreTrasFotos) cierreTrasFotos = sinRepetirLoReciente(sesion, { texto: [], cierre: cierreTrasFotos })?.cierre || null;
   if (!respuesta && !cierreTrasFotos) {
     guardarSesiones();
