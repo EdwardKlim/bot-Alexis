@@ -3098,6 +3098,24 @@ async function responderFoto(cliente, mensaje) {
 // van en la variable de entorno ATENDIDOS_A_MANO, separados por coma, con formato 593 + número sin el 0 (ej.: 593XXXXXXXXX).
 const ATENDIDOS_A_MANO = new Set((process.env.ATENDIDOS_A_MANO || "").split(/[,\s]+/).map((n) => n.replace(/\D/g, "")).filter(Boolean));
 const esAtendidoAMano = (cliente) => ATENDIDOS_A_MANO.has(String(cliente).replace(/\D/g, ""));
+// Un cliente que vuelve a consultar por un producto (lo nombra o llega desde un anuncio) vuelve a ser atendido por el bot,
+// aunque su número esté en ATENDIDOS_A_MANO. Lo que solo agradece o confirma ("gracias, el kit llegó bien") no cuenta
+const esConsultaDeProducto = (mensaje) => {
+  if (mensaje.referral) return true;
+  if (mensaje.type !== "text") return false;
+  const t = norm(mensaje.text?.body || "");
+  return productosMencionados(t).length > 0 && /[?¿]|quier|compr|pedir|pido|info|cuant|precio|cuesta|tienen|tiene|interes|hola|buen(as|os)/.test(t);
+};
+// Con la conversación cerrada (pedido tomado, la atendió el equipo, postventa) o después de este tiempo sin escribir,
+// la consulta empieza de cero, también si el cliente ya había comprado
+const PAUSA_NUEVA_CONSULTA_MS = Number(process.env.PAUSA_NUEVA_CONSULTA_MS) || 2 * 60 * 60 * 1000;
+const esConsultaDeRegreso = (sesion, ahora = Date.now()) =>
+  ["pedido_recibido", "humano"].includes(sesion.estado) || sesion.postventa || Boolean(sesion.ultimoMensaje && ahora - sesion.ultimoMensaje >= PAUSA_NUEVA_CONSULTA_MS);
+// Vuelve a empezar la conversación del cliente con el mismo número
+function reiniciarConversacion(cliente) {
+  sesiones.delete(cliente);
+  return sesionDe(cliente);
+}
 
 // ---------- Cuando atiende una persona ----------
 // Si alguien de la tienda escribe al cliente desde la app de WhatsApp Business (y Meta lo envía como eco),
@@ -3204,7 +3222,9 @@ async function procesar(body) {
           console.log("GRUPO_MENSAJE_IGNORADO", mensaje.group_id);
           continue;
         }
-        if (esAtendidoAMano(cliente)) {
+        // Un número de ATENDIDOS_A_MANO solo se contesta si vuelve a consultar por un producto (ver esConsultaDeProducto)
+        const consultaNueva = esConsultaDeProducto(mensaje);
+        if (esAtendidoAMano(cliente) && !consultaNueva) {
           console.log("ATENDIDO_A_MANO", cliente);
           continue;
         }
@@ -3215,7 +3235,12 @@ async function procesar(body) {
           continue;
         }
         // Cualquier mensaje del cliente reinicia el plazo de seguimiento
-        const sesion = sesionDe(cliente);
+        // Consulta de un producto con la conversación cerrada o después de un rato: el cliente vuelve a empezar
+        let sesion = sesionDe(cliente);
+        if (consultaNueva && esConsultaDeRegreso(sesion)) {
+          console.log("CONSULTA_DE_REGRESO", cliente);
+          sesion = reiniciarConversacion(cliente);
+        }
         sesion.telefono = numeroDeQuienEscribe(cliente); // el número del chat es el WhatsApp del cliente
         sesion.ultimoMensaje = Date.now();
         sesion.seguimientos = 0;
