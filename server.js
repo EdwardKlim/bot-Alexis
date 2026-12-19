@@ -181,7 +181,8 @@ const REGLAS_INTENCION = [
   // Precio de una sola pieza ("cuánto cuesta una camiseta"). Solo con cantidad de una: sin números mayores, promos, pack,
   // envío ni pago (esos tienen su respuesta). Solo aplica donde la ficha tiene respuestas.precio_unitario (ver aplicaIntencion)
   ["precio_unitario", /^(?![\s\S]*\b(?:envio|entrega|llega|pag\w*|cobr\w*|efectivo|demora|tarda|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|docena|docenas|pack|promos?|varias|varios|unas|unos|juntas|juntos)\b)(?![\s\S]*(?:[2-9]|\d\d))(?=[\s\S]*\b(?:una|un|uno|sola|solo|cada|1)\b)(?=[\s\S]*(?:precio|valor|costo|cuanto (?:cuesta|vale|es|sale)|a cuanto (?:sale|cuesta|vale)))/],
-  ["precio", /precio|cuanto (cuesta|vale|es)|\bvalor\b|\bcosto\b/],
+  // "cuánto sale" también pregunta el precio, salvo cuando habla del envío o del pago ("cuánto sale el envío")
+  ["precio", /precio|cuanto (cuesta|vale|es|sale(?![\s\S]*(?:envio|entrega|llega|pag)))|\bvalor\b|\bcosto\b/],
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
   ["pago", /\bpag|efectivo|cobr|contra ?entrega/],
   ["retiro", /retir|agencia/],
@@ -3789,7 +3790,8 @@ const DISPONIBILIDAD_CAMISETAS = /\b(tienen|tiene|tienes|hay|existe|existen|disp
 // Cuántas camisetas pide el cliente ("5 camisetas")
 function cantidadCamisetas(tn) {
   // "la de 8" y "promo de 8" también cuentan: el cliente pregunta por esa promo
-  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/) || tn.match(/\b(?:promo|promos|la|combo)\s+de\s+(\d{1,2})\b/);
+  // "7 quiero por cuánto sale": el número antes de "quiero", "por" o la pregunta de precio también es la cantidad
+  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/) || tn.match(/\b(?:promo|promos|la|combo)\s+de\s+(\d{1,2})\b/) || tn.match(/\b(\d{1,2})\s+(?=(?:quiero|quisiera|por|cuanto|cuesta|sale|vale)\b)/);
   return m ? Number(m[1]) : null;
 }
 // Una talla sola ("xxl", "talla L", "todas en XL"): vale para todas las piezas. Null si el mensaje trae otra cosa
@@ -3800,7 +3802,7 @@ function tallaSola(tn) {
 }
 // Talla dicha junto con otras cosas: "5 xxl", "quiero 5 xl", "en la talla L"
 function tallaDeMensaje(tn) {
-  const m = tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m|s)\b/) || tn.match(/\b\d{1,2}\s+(xxl|xl|l|m|s)\b/) || tn.match(/\b(xxl|xl)\b/);
+  const m = tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m|s)\b/) || tn.match(/\b\d{1,2}\s+(xxl|xl|l|m|s)\b/) || tn.match(/\bquiero\s+(xxl|xl|l|m|s)\b/) || tn.match(/\b(xxl|xl)\b/);
   return m ? m[1].toUpperCase() : null;
 }
 // Cantidad sin la palabra "camisetas": "quiero 5", "son 5", "5 xxl"
@@ -4248,7 +4250,10 @@ function responderCamisetasBase(s, producto, texto) {
   // Si ya dio talla, no se vuelve a preguntar: solo faltan los colores
   const cierre = s.tallaCamisetas ? `¿De qué colores las quieres? Todas en ${s.tallaCamisetas} 😊.` : cierreFaltante(s, producto);
   const prefijoDescarte = descartes.length ? `Anoté que no quieres ${enumerar(descartes)} 😊. ` : "";
-  return { texto: `${prefijoDescarte}Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)} 😊.`, cierre };
+  // Pregunta el precio de la promo y no trae colores ("7 quiero por cuánto sale"): se contesta el precio, no un pedido anotado
+  const precioPromo = tramo(s.cantidad).precio.toFixed(2);
+  if (preguntaPrecio && !conColores && !/envio|entrega|llega|pag|contraentrega/.test(tn)) return { texto: `${prefijoDescarte}Las ${s.cantidad} camisetas salen $${precioPromo} con envío gratis y pagas al recibir 💵.`, cierre };
+  return { texto: `${prefijoDescarte}Anotado: ${s.cantidad} camisetas por $${precioPromo} 😊.`, cierre };
 }
 
 // Bienvenida: el texto del producto y las fotos que existan en la carpeta productos/fotos
