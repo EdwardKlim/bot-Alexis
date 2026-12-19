@@ -2256,7 +2256,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
   // Con cantidad y una pregunta de precio o promo ("la de 8 cuanto es?"), la contesta con esa promo
-  const preguntaCamisetaConCantidad = (tn) => (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|cuanto (cuesta|vale|es|sale|salen|cobran)/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn) || AJUSTE_CAMISETAS.test(tn));
+  const preguntaCamisetaConCantidad = (tn) => coloresFueraDeCarta(normalizarTonosCamiseta(tn)).length > 0 || (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|cuanto (cuesta|vale|es|sale|salen|cobran)/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn) || AJUSTE_CAMISETAS.test(tn));
   if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || preguntaCamisetaConCantidad(tn))) {
     const rc = responderCamisetas(s, producto, texto);
     if (rc) return rc;
@@ -3993,9 +3993,6 @@ function leerPiezasFormulario(s, producto, texto) {
   return { anota: `Anotado: ${cantidad} camisetas por $${tramo(cantidad).precio.toFixed(2)} (${s.piezas}) 😊.` };
 }
 
-// Responde a la cantidad, a los colores y a las tallas del mensaje. Null si el mensaje no trae nada de eso
-// El gris claro no está en la carta: si el cliente lo pide, la respuesta de las piezas lo dice antes de contar
-const GRIS_CLARO_SIN_CARTA = /\bgrisclaro\b/;
 // Preguntas de ajuste ("pero son ajustadas", "al cuerpo", "o son flojas"): no hablan de colores ni de cantidad
 const AJUSTE_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|al cuerpo|floj[oa]s?|holgad[oa]s?|apretad[oa]s?|apretan?|entallad[oa]s?|pegad[oa]s?|grand[ea]s?|chic[oa]s?)\b/;
 // La primera vez se mandan las medidas por talla (la guía de tallas) y se pregunta la talla.
@@ -4019,10 +4016,55 @@ function respuestaAjusteCamiseta(s, producto) {
   }
   return { texto: RESPUESTAS_AJUSTE_REPETIDA[Math.max(0, Math.min(veces - 1, RESPUESTAS_AJUSTE_REPETIDA.length - 1))] };
 }
+// Colores que no están en la carta de camisetas, con las formas en que los escribe el cliente.
+// "Santa Rosa" (el lugar) no es el color rosado
+const COLORES_FUERA_DE_CARTA = [
+  ["petróleo", /\bpetroleos?\b/],
+  ["rosado", /(?<!santa )\b(rosa|rosas|rosad[oa]s?)\b/],
+  ["azul claro", /\bazul\s+(?:claro|cielo|bebes?)\b/],
+  ["celeste", /\b(?:azul\s+)?celeste(?:s)?\b/],
+  ["gris claro", /\bgris(?:es)?\s+claros?\b|\bgrisclaro\b/],
+  ["amarillo", /\bamarill[oa]s?\b/],
+  ["naranja", /\bnaranjas?\b/],
+  ["morado", /\bmorad[oa]s?\b|\blilas?\b|\bvioleta?s?\b/],
+  ["turquesa", /\bturquesas?\b|\baguamarinas?\b/],
+  ["mostaza", /\bmostazas?\b/],
+  ["dorado", /\bdorad[oa]s?\b/],
+  ["plateado", /\bplatead[oa]s?\b/],
+  ["verde militar", /\bverde\s+militar(?:es)?\b/],
+];
+// Colores fuera de la carta que nombra el texto (ya normalizado)
+const coloresFueraDeCarta = (tn) => COLORES_FUERA_DE_CARTA.filter(([, re]) => re.test(tn)).map(([nombre]) => nombre);
+// Se quitan del texto antes de contar las piezas: "verde militar" no debe contar como verde pino
+const quitarColoresFueraDeCarta = (tn) =>
+  COLORES_FUERA_DE_CARTA.reduce((t, [, re]) => t.replace(new RegExp(re.source, "g"), " "), tn).replace(/\s+/g, " ").trim();
+// Responde a la cantidad, a los colores y a las tallas del mensaje. Null si el mensaje no trae nada de eso
+// Un color que no hay ("petróleo", "rosado", "celeste"): se dice cuáles no hay y cuáles sí, y se manda la carta de colores
+// una sola vez en la conversación. Si el cliente vuelve a pedir uno que ya se le dijo que no hay, no se repite la lista ni la foto
 function responderCamisetas(s, producto, texto) {
-  const r = responderCamisetasBase(s, producto, texto);
-  if (!r || !GRIS_CLARO_SIN_CARTA.test(normalizarTonosCamiseta(norm(texto)))) return r;
-  return conAviso(r, "Gris claro no lo tenemos 😊.");
+  const tn = normalizarTonosCamiseta(norm(texto));
+  const fuera = coloresFueraDeCarta(tn);
+  if (!fuera.length) return responderCamisetasBase(s, producto, texto);
+  const yaAvisados = s.coloresFueraAvisados || [];
+  const nuevos = fuera.filter((c) => !yaAvisados.includes(c));
+  s.coloresFueraAvisados = [...new Set([...yaAvisados, ...fuera])];
+  const sinColor = quitarColoresFueraDeCarta(tn);
+  const r = responderCamisetasBase(s, producto, sinColor);
+  // Una pregunta de precio ("cuánto cuesta la celeste") la contesta el flujo normal: el aviso no la reemplaza
+  if (!r && /cuest|precio|cuanto|valen|\bvale\b|cobr/.test(sinColor)) return null;
+  // La lista de colores que sí hay se dice una vez: después, solo se avisa el color nuevo
+  const listaDicha = Boolean(s.coloresListaDicha);
+  const aviso = nuevos.length
+    ? (listaDicha ? `No tenemos ${enumerar(nuevos)} 😊.` : `No tenemos ${enumerar(nuevos)} 😊. Los colores que sí tenemos son ${enumerar(producto.colores)}.`)
+    : "Ese tampoco lo tenemos 😊.";
+  if (nuevos.length) s.coloresListaDicha = true;
+  // La carta de colores (primera foto del producto) sale una sola vez: si ya la mandó la bienvenida u otra respuesta, no se repite
+  const archivoCarta = (producto.fotos || [])[0]?.archivo;
+  const cartaSalio = Object.values(s.fotosEnviadas || {}).some((f) => f.archivo === archivoCarta);
+  const carta = nuevos.length && !cartaSalio ? fotosExistentes({ ...producto, fotos: (producto.fotos || []).slice(0, 1) }) : [];
+  if (!r) return carta.length ? { texto: aviso, fotos: carta } : { texto: aviso };
+  const conAvisoTexto = conAviso(r, aviso);
+  return carta.length ? { ...conAvisoTexto, fotos: [...(r.fotos || []), ...carta] } : conAvisoTexto;
 }
 function responderCamisetasBase(s, producto, texto) {
   const r = producto.respuestas;
