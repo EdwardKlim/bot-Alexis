@@ -1,6 +1,8 @@
 {
   "codigo": "KIT-01",
   "video_en_interes": false,
+  "talla_unica": true,
+  "sin_pregunta_uso": true,
   "nombre": "Traje impermeable de 2 piezas con franja reflectiva (kit para lluvia)",
   "resumen": "Este es el kit de lluvia: un traje impermeable de 2 piezas con franja reflectiva 🌧️.",
   "precio": 26.5,
@@ -143,7 +145,8 @@
     "traje"
   ],
   "respuestas": {
-    "diferencia": "Cada talla es un poco más grande que la anterior 😊. Las medidas exactas por talla te las confirma el equipo.",
+    "tallaje": "Es talla única y cubre desde la S hasta la XL 😊. Te recomiendo que te quede grande para que te cubra bien.",
+    "diferencia": "Es talla única y cubre desde la S hasta la XL 😊. Te recomiendo que te quede grande para que te cubra bien.",
     "saludo": "¡Hola! 😊 Este es un traje impermeable de 2 piezas para protegerte de la lluvia. Es de material grueso y reforzado, y es 100% impermeable. Cuesta $26.50 con envío gratis y pagas en efectivo al recibir. Lo tenemos en negro 🖤 y en verde militar 💚.",
     "cierre_talla_ciudad": "¿Qué talla necesitas y a qué ciudad te gustaría que te lo enviemos?",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
@@ -161,9 +164,9 @@
     "ubicacion": "Estamos en Pelileo 📍. Te lo enviamos a domicilio con Servientrega, Gintracom o Laar Courier, o puedes retirarlo en una agencia de Servientrega.",
     "material": "Es de material grueso y reforzado, y es 100% impermeable 🌧️. Está pensado para la lluvia.",
     "colores": "Lo tenemos en negro 🖤 y en verde militar 💚.",
-    "medidas": "Las medidas exactas por talla te las confirma el equipo en breve 😊.",
-    "talla": "Tenemos talla L, XL, XXL y XXXL. Te recomiendo una talla más para que te quede cómodo. Si usas M, te recomiendo XL.",
-    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos L, XL, XXL y XXXL. ¿Cuál te sirve?",
+    "medidas": "Es talla única y cubre desde la S hasta la XL 😊. Las medidas exactas te las confirma el equipo en breve.",
+    "talla": "Es talla única y cubre desde la S hasta la XL 😊. Te recomiendo que te quede grande para que te cubra bien.",
+    "talla_fuera": "Esa talla no la tenemos 😊. El kit es talla única y cubre desde la S hasta la XL. Te recomiendo que te quede grande para que te cubra bien.",
     "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia\n👕 Talla",
     "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia de Servientrega donde lo retiras\n👕 Talla",
     "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",

@@ -1364,8 +1364,8 @@ function avanzarVenta(s, producto) {
     const falta = cierreFaltante(s, producto) || "¿Qué talla necesitas y a qué ciudad te lo enviamos? 😊";
     return { texto: "Perfecto 😊.", cierre: falta };
   }
-  // Camisetas no pasan por la pregunta de uso: pasan directo a los datos
-  if (!s.asesoria && !producto.piezas) {
+  // Camisetas no pasan por la pregunta de uso: pasan directo a los datos (tampoco el kit, con sin_pregunta_uso)
+  if (!s.asesoria && !producto.piezas && !producto.sin_pregunta_uso) {
     s.asesoria = "preguntada";
     return { texto: "Perfecto 😊.", cierre: PREGUNTA_USO };
   }
@@ -1387,8 +1387,8 @@ function responderCierre({ talla, ciudad, modelo }, s, producto) {
   const apertura = `Perfecto${partes ? `, ${partes}` : ""} 😊.`;
 
   if (datosCompletos(s, producto)) {
-    // Asesoría: se confirma la cobertura y el envío gratis, y se pregunta para qué lo necesita antes de pedir los datos (no en camisetas)
-    if (!s.asesoria && !producto.piezas) {
+    // Asesoría: se confirma la cobertura y el envío gratis, y se pregunta para qué lo necesita antes de pedir los datos (no en camisetas ni en el kit)
+    if (!s.asesoria && !producto.piezas && !producto.sin_pregunta_uso) {
       s.asesoria = "preguntada";
       const tiempo = cobertura && conOferta(producto, s).respuestas?.tiempo_entrega ? conOferta(producto, s).respuestas.tiempo_entrega : null;
       const confirma = cobertura
@@ -1655,6 +1655,7 @@ function promptMenu() {
 function reglasTalla(producto) {
   if (producto?.piezas) return ["- Cada camiseta lleva su talla: S, M, L, XL o XXL. Si el cliente pide camisetas sin decir la talla de cada una, pregúntale la talla de esas. No digas que el producto no maneja tallas."];
   if (producto?.sin_talla) return ["- Este producto no tiene tallas: no preguntes ni ofrezcas talla."];
+  if (producto?.talla_unica) return ["- Este producto es talla única: cubre desde la S hasta la XL. Si preguntan por la talla o por las medidas, dile eso y recomiéndale que le quede grande para que lo cubra bien. No ofrezcas otras tallas ni digas que una talla es más pequeña o más grande."];
   if (producto?.tallas?.numericas) {
     const t = producto.tallas.numericas;
     const lista = t.length > 1 ? `${t.slice(0, -1).join(", ")} y ${t[t.length - 1]}` : String(t[0]);
