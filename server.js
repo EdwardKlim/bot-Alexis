@@ -1245,7 +1245,9 @@ function normalizarTallas(texto) {
     // Si el número es una cantidad ("quiero 3 xl", "son 2 XL", "3 camisetas xl") no se convierte en talla
     .replace(/(?<!(?:quiero|son|llevo|dame|pido|necesito|tomo|camisetas?|piezas?|unidades?)\s)(?<![a-zA-Z0-9])([23])\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`)
     // "5en S", "5 en M": la cantidad pegada a "en" y la talla. Se separan para que "5 S" cuente 5 camisetas en esa talla
-    .replace(/(?<![a-zA-Z0-9])(\d{1,2})\s*en\s+(xxl|xl|s|m|l)(?![a-zA-Z0-9])/gi, (_, n, t) => `${n} ${t}`);
+    .replace(/(?<![a-zA-Z0-9])(\d{1,2})\s*en\s+(xxl|xl|s|m|l)(?![a-zA-Z0-9])/gi, (_, n, t) => `${n} ${t}`)
+    // Tallas escritas en inglés: "Talla small" es S, "medium" es M, "large" es L
+    .replace(/(?<![a-zA-Z0-9])(small|medium|large)(?![a-zA-Z0-9])/gi, (t) => ({ small: "S", medium: "M", large: "L" })[t.toLowerCase()]);
 }
 // La última talla con X que dice el cliente ("ya no quiero 3X, ahora quiero 3XL" → XXXL). Devuelve en minúsculas: xl, xxl, xxxl, xxxxl
 function ultimaTallaX(tn) {
@@ -3849,7 +3851,7 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
     // Número pegado al color ("2 negras", "dos negras"); en "5 camisetas negras" no cuenta
     // También va después del color, con su talla: "vino 2 xxl" son 2 camisetas vino en XXL
     const numero =
-      numeros.find((x) => x.fin <= c.pos && /^\s*(de\s+|x\s*)?$/.test(tn.slice(x.fin, c.pos))) ||
+      numeros.find((x) => x.fin <= c.pos && /^\s*(?:(?:de\s+)?colou?r(?:es)?\s+|de\s+|x\s*)?$/.test(tn.slice(x.fin, c.pos))) ||
       numeros.find((x) => x.pos >= c.fin && x.pos < siguiente && /^\s*$/.test(tn.slice(c.fin, x.pos)) && /^\s*(xxl|xl|l|m)\b/.test(tn.slice(x.fin)));
     // La talla va después del color ("negra M"). Antes del primero también ("XXL negra"), pero no si el color anterior ya tenía la suya
     const despues = tallas.find((t) => t.pos >= c.fin && t.pos < siguiente);
@@ -3991,7 +3993,7 @@ function leerPiezasFormulario(s, producto, texto) {
     s.cantidad = cantidad;
     s.piezasPendientesTexto = piezas;
     const faltan = cantidad - total;
-    return { pregunta: `Me confirmas: pediste ${cantidad} camisetas y me indicas ${total}. ${faltan > 0 ? `¿Me dices los colores de las ${faltan} que faltan?` : `¿Cuál quitamos para que queden ${cantidad}?`}` };
+    return { pregunta: `Me confirmas: pediste ${cantidad} camisetas y me indicas ${total}. ${faltan === 1 ? "¿Me dices el color de la que falta?" : faltan > 0 ? `¿Me dices los colores de las ${faltan} que faltan?` : `¿Cuál quitamos para que queden ${cantidad}?`}` };
   }
   s.cantidad = cantidad;
   if (piezas.some((p) => !p.tal)) {
@@ -4132,8 +4134,8 @@ function responderCamisetasBase(s, producto, texto) {
   const talla = !cant && !delMensaje ? tallaSola(tn) : null;
   if (talla) return aplicarTallaTodas(s, producto, talla);
   let pc = conColores ? piezasDeTextoCamisetas(texto, producto, s.tallaCamisetas || null) : null;
-  // Un solo color sin talla ni cantidad ("quiero negro") todavía no es un pedido
-  if (pc && !cant && !conTalla && pc.total === 1 && !s.piezasPendientesTexto) pc = null;
+  // Un solo color sin talla ni cantidad ("quiero negro") todavía no es un pedido. Con la cantidad ya anotada ("5 camisetas" y luego "1 beige claro"), sí es una pieza del pedido
+  if (pc && !cant && !conTalla && pc.total === 1 && !s.piezasPendientesTexto && !s.cantidad) pc = null;
   if (!cant && !pc) {
     // Solo un descarte ("menos blanca y negra"): se anota y se pregunta lo que falta
     if (descartes.length) return { texto: `Anoté que no quieres ${enumerar(descartes)} 😊.`, cierre: cierreFaltante(s, producto) };
