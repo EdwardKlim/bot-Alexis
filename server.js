@@ -291,11 +291,11 @@ function conFotosInteriores(r, producto, intents) {
   for (const f of interior) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
   return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
 }
-function respuestaDeVarias(intents, producto, s) {
-  return conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s), producto, intents), producto, intents);
+function respuestaDeVarias(intents, producto, s, texto = "") {
+  return conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s, texto), producto, intents), producto, intents);
 }
-function respuestaDeVariasBase(intents, producto, s) {
-  if (intents[0] === "video") return respuestaVideo(producto, s);
+function respuestaDeVariasBase(intents, producto, s, texto = "") {
+  if (intents[0] === "video") return respuestaVideo(producto, s, texto);
   if (intents.length >= 2 && intents.every((k) => typeof respuestaDe(producto, k) === "string")) {
     const textos = intents.map((k) => respuestaDe(producto, k));
     if (intents.includes("ubicacion")) textos.splice(intents.indexOf("ubicacion") + 1, 0, ENVIO_SEGURO);
@@ -1982,10 +1982,11 @@ function responderCompraShopify(s, cliente, compra) {
   s.estado = "confirmacion";
   const texto = [acuse, resumen(s, producto, false, false)];
   if (faltan.length) texto.push(`Para confirmar tu envío me falta: ${faltan.map((f) => PEDIR[f]).join("; ")} 😊.`);
-  const videos = videosExistentes(producto);
+  const medios = conMediosDelColor(producto, s);
+  const videos = videosExistentes(medios);
   if (videos.length) marcarVideos(s, producto); // ya los vio: la primera consulta de interés no los repite
   const cierre = faltan.length ? "¿Me lo compartes? Cuando esté todo, responde OK 😊." : "¿Está todo bien? Para confirmar, responde OK 👍 😊";
-  return { texto, fotos: fotosExistentes(producto), videos, cierre };
+  return { texto, fotos: fotosExistentes(medios), videos, cierre };
 }
 
 // Videos con la primera consulta de interés (ver conVideoDeInteres). El saludo, el menú, la cortesía y la compra de Shopify no cuentan
@@ -2246,8 +2247,12 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   // Fotos a pedido: se mandan cuando el cliente las pide, no al empezar
   // (Una pregunta por el interior, "fotos de la parte interna", se contesta abajo con su propia foto)
   if (/\bfotos?\b|\bimagenes?\b/.test(tn) && (producto.fotos || []).length && intencion(tn, producto) !== "interior") {
-    const fotos = fotosExistentes(producto);
-    return fotos.length ? { texto: "Claro 😊 Te envío las fotos.", fotos } : "Ahorita no tengo las fotos a la mano 😊. Déjame confirmarlo con el equipo.";
+    const medios = conMediosDelColor(producto, s, texto);
+    const fotos = fotosExistentes(medios);
+    // "fotos y videos": si también pide videos, van los del mismo color
+    const videos = /\bvideos?\b/.test(tn) ? videosExistentes(medios) : [];
+    if (videos.length) marcarVideos(s, producto);
+    return fotos.length ? { texto: videos.length ? "Claro 😊 Te envío las fotos y los videos." : "Claro 😊 Te envío las fotos.", fotos, ...(videos.length ? { videos } : {}) } : "Ahorita no tengo las fotos a la mano 😊. Déjame confirmarlo con el equipo.";
   }
   if (producto.piezas) {
     if (s.confirmarPiezas) {
@@ -2593,11 +2598,11 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   const intent = intencion(tn, producto);
   if (intent === "comprar") return avanzarVenta(s, producto);
   s.retiro = detectaRetiro(tn, s.retiro);
-  if (intent === "video") return conCierre(respuestaVideo(producto, s), s, producto);
+  if (intent === "video") return conCierre(respuestaVideo(producto, s, texto), s, producto);
   const eeuu = respuestaEEUU(texto, tn, producto);
   if (eeuu) return conCierre(eeuu, s, producto);
   const intents = intencionesDelMensaje(tn, producto);
-  if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s), s, producto, intent === "precio");
+  if (intent && intents[0] === intent) return conCierre(respuestaDeVarias(intents.slice(0, 3), producto, s, texto), s, producto, intent === "precio");
 
   const ia = await respuestaIA(s);
   if (ia) return ia;
@@ -3650,10 +3655,19 @@ async function reintentarPedidosPendientes() {
   }
 }
 
-// Videos del producto que existen en la carpeta productos/videos
+// Fotos y videos del color que pide el cliente: el que nombra en el mensaje o el que ya eligió (s.modelo).
+// Sin color, o con negro, van los de la ficha (negros). Solo cambia la lista de un modelo que tenga fotos o videos propios
+function conMediosDelColor(producto, s, texto = "") {
+  if (!producto?.modelos) return producto;
+  const nombrado = texto ? modeloEnTexto(texto, producto) : null;
+  const modelo = producto.modelos.find((m) => m.nombre === (nombrado || s?.modelo));
+  if (!modelo || (!modelo.fotos && !modelo.videos)) return producto;
+  return { ...producto, fotos: modelo.fotos || producto.fotos, videos: modelo.videos || producto.videos };
+}
 function fotosExistentes(producto) {
   return (producto.fotos || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
 }
+// Videos del producto que existen en la carpeta productos/videos
 function videosExistentes(producto) {
   return (producto.videos || []).filter((v) => {
     const existe = fs.existsSync(path.join(__dirname, "productos", "videos", v.archivo));
@@ -3671,8 +3685,8 @@ function marcarVideos(s, producto) {
 }
 
 // Respuesta a "quiero ver el video": el texto, y los videos que existan en la carpeta del producto
-function respuestaVideo(producto, s) {
-  const videos = videosExistentes(producto);
+function respuestaVideo(producto, s, texto = "") {
+  const videos = videosExistentes(conMediosDelColor(producto, s, texto));
   if (!videos.length) return producto.respuestas.video_no_disponible;
   marcarVideos(s, producto);
   // Camisetas: con el video van las fotos de referencia (cómo les quedan las camisetas a las personas), con su explicación
@@ -3686,7 +3700,7 @@ function respuestaVideo(producto, s) {
 function formularioConVideo(s, producto) {
   const texto = pedirFormulario(s, producto.respuestas);
   if (!producto.video_al_cierre || videosYaEnviados(s, producto)) return { texto };
-  const videos = videosExistentes(producto);
+  const videos = videosExistentes(conMediosDelColor(producto, s));
   if (!videos.length) return { texto };
   marcarVideos(s, producto);
   return { texto, videos };
@@ -3695,7 +3709,7 @@ function formularioConVideo(s, producto) {
 function conVideoDeInteres(resp, s, producto) {
   // Solo los productos con "video_en_interes" mandan videos sin que el cliente los pida
   if (!producto.video_en_interes || videosYaEnviados(s, producto)) return resp;
-  const videos = videosExistentes(producto);
+  const videos = videosExistentes(conMediosDelColor(producto, s));
   if (!videos.length) return resp;
   marcarVideos(s, producto);
   const base = typeof resp === "string" ? { texto: resp } : resp;

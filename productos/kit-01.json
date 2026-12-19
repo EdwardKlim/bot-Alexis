@@ -19,6 +19,19 @@
         "verde",
         "verde oscuro",
         "verde botella"
+      ],
+      "fotos": [
+        {
+          "archivo": "kit-01-verde-foto-1.jpg"
+        },
+        {
+          "archivo": "kit-01-verde-foto-2.jpg"
+        }
+      ],
+      "videos": [
+        {
+          "archivo": "kit-01-video-3.mp4"
+        }
       ]
     },
     {
@@ -36,6 +49,11 @@
         },
         {
           "archivo": "kit-01-foto-2.jpg"
+        }
+      ],
+      "videos": [
+        {
+          "archivo": "kit-01-video-4.mp4"
         }
       ]
     }
@@ -128,7 +146,7 @@
   ],
   "videos": [
     {
-      "archivo": "kit-01-video-3.mp4"
+      "archivo": "kit-01-video-4.mp4"
     }
   ],
   "palabras": [
