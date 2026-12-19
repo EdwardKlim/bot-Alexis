@@ -1243,7 +1243,9 @@ function normalizarTallas(texto) {
     .replace(/(?<![a-zA-Z0-9])(\d)x+(?:\s?l)?(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`)
     // "2 XL" y "3 XL" con espacio son XXL y XXXL. Con 4 o más es una cantidad ("5 xl 3 negras"): no se toca. Sin la L no se toca: "5 x 4" es una medida
     // Si el número es una cantidad ("quiero 3 xl", "son 2 XL", "3 camisetas xl") no se convierte en talla
-    .replace(/(?<!(?:quiero|son|llevo|dame|pido|necesito|tomo|camisetas?|piezas?|unidades?)\s)(?<![a-zA-Z0-9])([23])\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`);
+    .replace(/(?<!(?:quiero|son|llevo|dame|pido|necesito|tomo|camisetas?|piezas?|unidades?)\s)(?<![a-zA-Z0-9])([23])\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`)
+    // "5en S", "5 en M": la cantidad pegada a "en" y la talla. Se separan para que "5 S" cuente 5 camisetas en esa talla
+    .replace(/(?<![a-zA-Z0-9])(\d{1,2})\s*en\s+(xxl|xl|s|m|l)(?![a-zA-Z0-9])/gi, (_, n, t) => `${n} ${t}`);
 }
 // La última talla con X que dice el cliente ("ya no quiero 3X, ahora quiero 3XL" → XXXL). Devuelve en minúsculas: xl, xxl, xxxl, xxxxl
 function ultimaTallaX(tn) {
@@ -2433,6 +2435,11 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     // Una talla que la tienda no tiene ("talla s") no se anota en el pedido: se dice cuáles hay
     if (/\btalla\s+(xxs|xs|s|4xl|5xl)\b/.test(tn) && producto.respuestas?.talla_fuera && !producto.tallas?.numericas) {
       return { texto: producto.respuestas.talla_fuera };
+    }
+    // Camisetas: "5 S" o "okey sería 5en S" (solo cantidad y talla, sin datos) se contestan con la lógica de camisetas, no en silencio
+    if (producto.piezas && /^(?:(?:okey|ok|si|bueno|vale|es|seria|son|quiero|serian|para|creo|que)\s+)*\d{1,2}\s+(?:xxl|xl|l|m|s)$/.test(tn.trim())) {
+      const rc = responderCamisetas(s, producto, texto);
+      if (rc) return rc;
     }
     // Un "sí" ("sí por favor", "si") a lo que el bot preguntó: no es una consulta ni un dato. Se pide lo que falta, o se pasa al resumen
     if (esAfirmacion(tn)) {
@@ -3920,7 +3927,10 @@ function resolverPiezas(s, producto, piezasDichas) {
 // El cliente dice solo una talla: vale para todas las camisetas. Si ya hay colores anotados, se aplica a esos
 function aplicarTallaTodas(s, producto, talla) {
   if (s.piezasPendientesTexto) {
-    return resolverPiezas(s, producto, s.piezasPendientesTexto.map((p) => ({ ...p, tal: p.tal || talla })));
+    // Si ninguna pieza tenía talla, se dice que la talla quedó para todas: así la respuesta no es igual a la anterior (y no se calla)
+    const sinTallaAntes = s.piezasPendientesTexto.every((p) => !p.tal);
+    const r = resolverPiezas(s, producto, s.piezasPendientesTexto.map((p) => ({ ...p, tal: p.tal || talla })));
+    return sinTallaAntes && r && typeof r.texto === "string" ? { ...r, texto: `Perfecto, todas en ${talla} 😊. ${r.texto}` } : r;
   }
   if (s.piezasPedido) {
     // Ya tiene esa talla en todas: no se vuelve a preguntar, se sigue con la ciudad
