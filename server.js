@@ -3840,7 +3840,10 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
     const anterior = i > 0 ? colores[i - 1].fin : 0;
     const siguiente = i + 1 < colores.length ? colores[i + 1].pos : Infinity;
     // Número pegado al color ("2 negras", "dos negras"); en "5 camisetas negras" no cuenta
-    const numero = numeros.find((x) => x.fin <= c.pos && /^\s*(de\s+|x\s*)?$/.test(tn.slice(x.fin, c.pos)));
+    // También va después del color, con su talla: "vino 2 xxl" son 2 camisetas vino en XXL
+    const numero =
+      numeros.find((x) => x.fin <= c.pos && /^\s*(de\s+|x\s*)?$/.test(tn.slice(x.fin, c.pos))) ||
+      numeros.find((x) => x.pos >= c.fin && x.pos < siguiente && /^\s*$/.test(tn.slice(c.fin, x.pos)) && /^\s*(xxl|xl|l|m)\b/.test(tn.slice(x.fin)));
     // La talla va después del color ("negra M"). Antes del primero también ("XXL negra"), pero no si el color anterior ya tenía la suya
     const despues = tallas.find((t) => t.pos >= c.fin && t.pos < siguiente);
     const antes = i === 0 || !piezas[i - 1].propia ? tallas.filter((t) => t.fin <= c.pos && t.pos >= anterior).pop() : undefined;
@@ -4092,8 +4095,16 @@ function responderCamisetasBase(s, producto, texto) {
   // "quita el azul" o "sin azul" con un pedido ya armado: se quita y se vuelve a revisar lo que hay
   if (descartes.length && !conColores && s.piezasPendientesTexto) return resolverPiezas(s, producto, s.piezasPendientesTexto);
   // La cantidad: "5 camisetas"; un número solo (cuando ya preguntamos cuántas); "quiero 5" o "5 xxl"; o las piezas con su número, aunque pregunte el precio
-  const piezasContadas = !/[?¿]/.test(texto) && delMensaje && delMensaje.piezas.some((p) => p.explicito) ? delMensaje.total : null;
-  const cant = cantidadCamisetas(tn) ?? (/^\d{1,2}$/.test(tn.trim()) ? Number(tn.trim()) : null) ?? (conColores ? null : cantidadSinColores(tn)) ?? piezasContadas;
+  // Con una cantidad ya anotada, 1 o 2 piezas nombradas son parte del pedido, no una cantidad nueva
+  const piezasContadas = !/[?¿]/.test(texto) && delMensaje && delMensaje.piezas.some((p) => p.explicito) && !(s.cantidad && delMensaje.total < 3) ? delMensaje.total : null;
+  // "2 xxl" con una cantidad ya anotada: 1 o 2 no son una cantidad nueva (no hay venta), así que el número es de piezas y la talla vale para todas
+  const piezasDeTalla = Boolean(s.cantidad && !conColores && /\b\d{1,2}\s+(?:xxl|xl|l|m|s)\b/.test(tn) && (cantidadSinColores(tn) ?? 99) < 3);
+  const cant = cantidadCamisetas(tn) ?? (/^\d{1,2}$/.test(tn.trim()) ? Number(tn.trim()) : null) ?? (conColores || piezasDeTalla ? null : cantidadSinColores(tn)) ?? piezasContadas;
+  if (piezasDeTalla && !cant && !/[?¿]/.test(texto)) {
+    // Si las piezas ya tienen su talla, "2 xl" no cambia todas: se pregunta cuáles cambian
+    if (s.piezasPedido?.length) return { texto: `Ya tienes las tallas anotadas 😊. ¿Qué camisetas quieres cambiar a ${tallaDeMensaje(tn)}?` };
+    return aplicarTallaTodas(s, producto, tallaDeMensaje(tn));
+  }
   const conTalla = Boolean(delMensaje && delMensaje.piezas.some((p) => p.tal));
   const disponibilidad = DISPONIBILIDAD_CAMISETAS.test(tn);
   const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr/.test(tn);
