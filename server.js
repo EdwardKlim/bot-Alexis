@@ -531,14 +531,19 @@ function detectaRetiro(tnCrudo, actual) {
 }
 
 // Forma de entrega en el formulario. "A domicilio" la deja decidida como domicilio. Un "Servientrega" a secas (sin lugar, sin dirección,
-// con pocas palabras) es retiro en agencia: el bot pregunta "a domicilio o retiro en agencia de Servientrega" y esa es la respuesta
+// sin dirección en el mensaje) es retiro en agencia: el bot pregunta "a domicilio o retiro en agencia de Servientrega" y esa es la respuesta
 const DOMICILIO_DICHO = /\b(domicilio|a casa|mi casa|a la casa|mi direccion|a mi direccion)\b/;
-function leerEntrega(s, tn) {
+// Palabras de dirección: si el mensaje trae una, el "servientrega" es el transporte y no una agencia para retirar
+const DIRECCION_EN_MENSAJE = /\b(calle|avenida|av|pasaje|barrio|sector|casa|urbanizacion|conjunto|edificio|depto|departamento|frente|al lado|junto|cerca|esquina|referencia|km)\b/;
+function leerEntrega(s, tnCrudo) {
+  // "servi entrega", "serbi entrega", "servientrg": se leen como Servientrega antes de buscar la agencia
+  const tn = corregirEntrega(tnCrudo);
+  const sinTelefono = tn.replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, "");
   if (s.retiro) {
     s.entregaDecidida = true;
   } else if (DOMICILIO_DICHO.test(tn)) {
     s.entregaDecidida = true;
-  } else if (!s.entregaDecidida && /\b(servientrega|agencia|oficina|sucursal|terminal)\b/.test(tn) && !/\d/.test(tn) && tn.trim().split(/\s+/).length <= 4) {
+  } else if (!s.entregaDecidida && /\b(servientrega|agencia|oficina|sucursal|terminal)\b/.test(tn) && !/\d/.test(sinTelefono) && !DIRECCION_EN_MENSAJE.test(tn) && !/[?¿]/.test(tnCrudo)) {
     s.retiro = true;
     s.entregaDecidida = true;
   }
@@ -558,7 +563,7 @@ const DATOS_SYSTEM = `Extraes los datos de un pedido de una tienda de Ecuador. E
 - Si no estás seguro, pon null o false. Nunca inventes un dato que no está en el mensaje.`;
 
 // Campos que el formulario necesita y que la extracción puede completar
-const CAMPOS_IA = ["nombre", "ciudad", "provincia", "talla", "modelo", "calles", "referencia", "agencia"];
+const CAMPOS_IA = ["nombre", "ciudad", "provincia", "talla", "modelo", "calles", "referencia", "agencia", "entrega"];
 
 async function leerDatosIA(texto, producto) {
   if (!ANTHROPIC_API_KEY) return null;
@@ -2362,9 +2367,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const esOK = /^(si|confirmo|ok|okay|dale|listo|correcto|asi es|perfecto|todo bien|de acuerdo|exacto|claro)\b/.test(tn) || esPositivo(texto);
     const cierreOK = "¿Está todo bien? Para confirmar, responde OK 👍 😊";
     // Un dato nuevo (una calle, un número, lo que faltaba) se anota. Si ya están todos, el resumen vuelve a pedir el OK
-    if (!esPregunta && (/\d/.test(texto) || PISTA_DATO.test(tn) || (pendientes && !esOK && !esSocial(tn)))) {
+    if (!esPregunta && (/\d/.test(texto) || PISTA_DATO.test(corregirEntrega(tn)) || (pendientes && !esOK && !esSocial(tn)))) {
       // Una frase de entrega sola ("Al Servientrega de Quito") después del resumen: se anota y no se repite todo el resumen
-      const soloEntrega = LINEA_ENTREGA.test(texto.trim()) && !/\d/.test(texto);
+      const soloEntrega = LINEA_ENTREGA.test(corregirEntrega(norm(texto.trim()))) && !/\d/.test(texto);
       s.textoFormulario += `\n${texto}`;
       // La entrega que diga después del resumen se anota como en el formulario
       s.retiro = detectaRetiro(tn, s.retiro);
