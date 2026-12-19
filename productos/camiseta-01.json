@@ -2,6 +2,7 @@
   "codigo": "CAMI-01",
   "pedidos_sufijo": "CAMI01",
   "nombre": "Camiseta waffle slim fit",
+  "seguimiento": "las camisetas",
   "resumen": "Camiseta waffle de corte holgado de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 7 y 8 camisetas solo se dicen si el cliente las pregunta: 7 por $74.99 y 8 por $84.99.",
   "precio": 34.99,
   "promos": [
@@ -28,7 +29,7 @@
     "negro": ["negra", "negros", "negras", "black"],
     "blanco": ["blanca", "blancos", "blancas", "white"],
     "gris oscuro": ["gris", "grises", "grafito", "carbon", "plomo"],
-    "caqui": ["caquis", "khaki", "habano", "habanos", "abano", "abanos", "cafe", "cafes", "camel", "tabaco", "marron", "beige", "beich", "beish", "beis"],
+    "caqui": ["caquis", "khaki", "kaki", "caki", "caky", "kaqui", "habano", "habanos", "abano", "abanos", "cafe", "cafes", "camel", "tabaco", "marron", "beige", "beich", "beish", "beis"],
     "terracota": ["terracotas", "vino", "vinos", "rojo", "roja", "rojos", "rojas", "ladrillo", "teja"],
     "verde pino": ["verde", "verdes", "verde oscuro", "verde botella"],
     "azul marino": ["azul", "azules", "azul oscuro", "marino", "navy"]

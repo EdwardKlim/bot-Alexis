@@ -426,12 +426,24 @@ const NO_ES_NOMBRE = /calle|avenida|\bav\b|talla|provincia|ciudad|canton|parroqu
 const NOMBRE_AL_INICIO = /^\s*((?:[a-záéíóúñ]+\s+){1,4}[a-záéíóúñ]+)\s+(?=\d)/i;
 // Nombre con mayúsculas seguido de la calle: "Galo Ortega calle 10 de agosto" (sin mayúsculas no cuenta: "vivo en la calle" no es un nombre)
 const NOMBRE_ANTES_DE_VIA = /^\s*((?:[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+){1,3}[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+)\s+(?=(?:calle|av|avenida|pasaje|barrio|sector|km|urb|ciudadela)\b)/i;
+// Palabras que empiezan otro dato del formulario ("Juan Pérez parroquia Chobo"): el nombre termina antes de ellas
+const PALABRA_QUE_TERMINA_NOMBRE = /^(parroquia|calle|calles|av|avenida|pasaje|barrio|sector|ciudad|canton|provincia|referencia|ref|telefono|whatsapp|wpp|numero|celular|cedula|casa|frente|junto|cerca|domicilio|agencia|talla|color|colores|km|urb|ciudadela|direccion)$/;
+// Nombre recortado en la primera palabra de otro dato. Si quedan menos de dos palabras, no es un nombre
+function recortarNombre(nombre) {
+  const util = [];
+  for (const p of String(nombre || "").trim().split(/\s+/)) {
+    if (PALABRA_QUE_TERMINA_NOMBRE.test(norm(p))) break;
+    util.push(p);
+  }
+  return util.length >= 2 ? util.join(" ") : null;
+}
 function nombreEnTexto(texto) {
   // La cédula (la sigla "C I" y el número que va después) no es parte del nombre
   const sinCedula = texto.replace(/\bc\.?\s?i\b\.?|c[eé]dula/gi, " ");
   const porRegex = [NOMBRE_CON_PALABRA, NOMBRE_ANTES_DE_DATO, NOMBRE_AL_INICIO, NOMBRE_ANTES_DE_VIA].some((re) => {
     const m = sinCedula.match(re);
-    return Boolean(m) && !NO_ES_NOMBRE.test(m[1]);
+    const nombre = m && recortarNombre(m[1]);
+    return Boolean(nombre) && !NO_ES_NOMBRE.test(nombre);
   });
   return porRegex || Boolean(nombreDeTexto(texto));
 }
@@ -1494,7 +1506,8 @@ function nombreDeTexto(texto) {
   // Una ciudad o una provincia nunca es el nombre ("Guayaquil Guayas")
   const esNombre = (v) => v && pareceNombreSuelto(v) && !CIUDADES.test(norm(v)) && !PROVINCIAS.test(norm(v));
   const clave = limpio.match(NOMBRE_CON_PALABRA);
-  if (clave && !NO_ES_NOMBRE.test(clave[1])) return clave[1].trim();
+  const nombreClave = clave && recortarNombre(clave[1]);
+  if (nombreClave && !NO_ES_NOMBRE.test(nombreClave)) return nombreClave;
   const junto = limpio.match(NOMBRE_ANTES_DE_TELEFONO);
   if (junto && esNombre(junto[1].trim())) return junto[1].trim();
   for (const pedazo of limpio.split(/[\n,;.]/)) {
@@ -4492,7 +4505,7 @@ function jornadaActual(ahora) {
 function textoSeguimiento(s) {
   if (s.confirmacionAire) return "Hola 😊 ¿Sigues interesado en el aire acondicionado? Si quieres que te confirme tu pedido, responde sí.";
   if (s.pospuestoDesde) return "Hola 😊 ¿Ya tienes un momento para seguir con tu pedido? Cuando te quede bien me escribes y lo dejamos listo.";
-  const producto = s.producto?.seguimiento || "el kit para la lluvia";
+  const producto = s.producto?.seguimiento || "lo que pediste";
   if (s.estado === "confirmacion") return "Hola 😊 ¿Me confirmas tu pedido? Solo responde OK y lo dejo listo para el envío.";
   if (s.estado === "formulario") {
     // Solo se dice lo que de verdad falta: un dato que el cliente ya dio no se le vuelve a pedir
