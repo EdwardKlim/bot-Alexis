@@ -31,8 +31,8 @@
     "gris oscuro": ["gris", "grises", "grafito", "carbon", "plomo"],
     "caqui": ["caquis", "khaki", "kaki", "caki", "caky", "kaqui", "habano", "habanos", "abano", "abanos", "cafe", "cafes", "camel", "tabaco", "marron", "beige", "beich", "beish", "beis"],
     "terracota": ["terracotas", "vino", "vinos", "rojo", "roja", "rojos", "rojas", "ladrillo", "teja"],
-    "verde pino": ["verde", "verdes", "verde oscuro", "verde botella"],
-    "azul marino": ["azul", "azules", "azul oscuro", "marino", "navy"]
+    "verde pino": ["verde", "verdes", "verde oscuro", "verde botella", "verde p"],
+    "azul marino": ["azul", "azules", "azul oscuro", "marino", "navy", "azul m"]
   },
   "colores": [
     "negro",

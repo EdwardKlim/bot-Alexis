@@ -414,7 +414,7 @@ const CIUDAD_CON_PROVINCIA = new RegExp(`(?<![a-z])(?:${alternativas(NOMBRES_DE_
 // Provincia de la ciudad dicha ("Cuenca" → Azuay), o null si no es una ciudad de la lista
 const provinciaDeCiudad = (ciudad) => (ciudad ? PROVINCIA_DE_CIUDAD[norm(ciudad)] || null : null);
 // Provincia del pedido: la de la ciudad que dijo el cliente, en el chat o en el formulario. Sin ciudad de la lista, null
-const provinciaDelPedido = (s) => provinciaDeCiudad(s.ciudad || ciudadEnTexto(sinLineasDeNombre(s.textoFormulario || "")));
+const provinciaDelPedido = (s) => provinciaDeCiudad(s.ciudad || ciudadEtiquetada(s.textoFormulario) || ciudadEnTexto(sinLineasDeNombre(s.textoFormulario || "")));
 const TODOS_LOS_NOMBRES = [...new Set([...LUGARES.nombres, ...CIUDADES_BASE.source.split("|"), ...NOMBRES_DE_CIUDAD])];
 // Nombres seguros: el bot los reconoce directo
 const CIUDADES = new RegExp(`(?<![a-z])(?:${alternativas(TODOS_LOS_NOMBRES.filter((n) => !AMBIGUOS.has(n)))})(?![a-z])`);
@@ -834,8 +834,12 @@ const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blan
 // La dirección sin lo que no lo es: el nombre, el teléfono, la ciudad y la provincia, las piezas y las notas de entrega ("Prefiero el sábado...")
 // Si el texto trae una línea "Ciudad:", esa ciudad va antes que la provincia (Guayas también es un nombre de ciudad)
 function ciudadDeTexto(texto) {
-  const etiqueta = (texto || "").match(/ciudad\s*:\s*([^\n,;]+)/i);
-  return (etiqueta && ciudadEnTexto(etiqueta[1])) || ciudadEnTexto(texto || "");
+  return ciudadEtiquetada(texto) || ciudadEnTexto(texto || "");
+}
+// La ciudad que viene con su etiqueta ("Ciudad: Quito", "Cuidad. Guayaquil"); null si no hay
+function ciudadEtiquetada(texto) {
+  const etiqueta = (texto || "").match(/(?:ciudad|cuidad)\s*[:.]*\s*([^\n,;]+)/i);
+  return etiqueta ? ciudadEnTexto(etiqueta[1]) : null;
 }
 
 function direccionLimpia(s) {
@@ -848,9 +852,11 @@ function direccionLimpia(s) {
     .replace(PIEZAS_EN_TEXTO, " ")
     .replace(/\bprefiero\b[^.;\n]*/gi, " ")
     .replace(/\b(quiero|quisiera|me gustaria|por favor|porfa|hola|gracias)\b/gi, " ")
-    .replace(/\bprovincia\b[^,.;\n]*/gi, " ")
+    .replace(/\bprovincia\b\s*[:.]+[^,;\n]*|\bprovincia\b[^,.;\n]*/gi, " ")
     // Las etiquetas de una guía ("Calles:", "Referencia:", "Teléfono:") no van en la dirección; su valor sí
-    .replace(/\b(calles?|referencias?|tel[eé]fono|nombre|ciudad|agencia)\s*:/gi, " ");
+    .replace(/\b(calles?|referencias?|tel[eé]fono|celular|nombre|ciudad|cuidad|direcci[oó]n|agencia)\s*[:.]+/gi, " ")
+    // La línea de cuántas camisetas ("Total 5") no es parte de la dirección
+    .replace(/\btotal\s*:?\s*\d{1,2}\b/gi, " ");
   for (const u of [s.ciudad || ciudadDeTexto(s.textoFormulario), provinciaDelPedido(s)].filter(Boolean)) {
     t = t.replace(new RegExp(`(?<![a-záéíóúñ])${escaparRegex(u)}(?![a-záéíóúñ])`, "gi"), " ");
   }
@@ -1278,6 +1284,8 @@ function normalizarTallas(texto) {
     .replace(/(?<!(?:quiero|son|llevo|dame|pido|necesito|tomo|camisetas?|piezas?|unidades?)\s)(?<![a-zA-Z0-9])([23])\s+xl(?![a-zA-Z0-9])/gi, (_, n) => `${"X".repeat(Number(n))}L`)
     // "5en S", "5 en M": la cantidad pegada a "en" y la talla. Se separan para que "5 S" cuente 5 camisetas en esa talla
     .replace(/(?<![a-zA-Z0-9])(\d{1,2})\s*en\s+(xxl|xl|s|m|l)(?![a-zA-Z0-9])/gi, (_, n, t) => `${n} ${t}`)
+    // "tallaL" o "tallaM" pegadas: la letra de atrás es la talla. "tallas" no cuenta
+    .replace(/\btalla(xxl|xl|l|m)\b/gi, "talla $1")
     // Tallas escritas en inglés: "Talla small" es S, "medium" es M, "large" es L
     .replace(/(?<![a-zA-Z0-9])(small|medium|large)(?![a-zA-Z0-9])/gi, (t) => ({ small: "S", medium: "M", large: "L" })[t.toLowerCase()]);
 }
@@ -1467,12 +1475,21 @@ function esListaDeColoresCamiseta(texto) {
   if (!producto?.piezas) return false;
   const mapa = formasDeColor(producto);
   const formas = [...mapa.keys()];
+  // Las formas más largas primero ("verde pino" antes que "verde"); cada una como palabra completa
+  const colorRe = new RegExp(`(?<![a-z])(?:${[...formas].sort((a, b) => b.length - a.length).map(escaparRegex).join("|")})(?![a-z])`, "g");
+  const ruido = /\b(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|xxl|xl|l|m|s|de|camisetas?|piezas?|unidades?|talla|tallas|en|todas?|todos|las|los)\b/g;
   const segmentos = String(texto).split(/\n|,|;|\by\b/).map((x) => x.trim()).filter(Boolean);
   let hayColor = false;
   for (const seg of segmentos) {
-    const limpio = normalizarTonosCamiseta(norm(normalizarTallas(seg))).replace(/\b(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|xxl|xl|l|m|de|camisetas?|piezas?|unidades?|talla|tallas|en|todas?|todos|las|los)\b/g, " ").replace(/\s+/g, " ").trim();
+    // Puntos, dos puntos y guiones separan: "Blanca.1..talla M" es "blanca 1 talla m"
+    const limpio = normalizarTonosCamiseta(norm(normalizarTallas(seg))).replace(/[.:_-]+/g, " ").replace(/\s+/g, " ").trim();
     if (!limpio) continue;
-    if (!mapa.has(corregirTypos(limpio, formas).texto)) return false;
+    // El color se quita antes que las tallas, para que la letra de "azul m" no cuente como talla
+    const colores = limpio.match(colorRe) || [];
+    const resto = (colores.length === 1 ? limpio.replace(colorRe, " ") : limpio).replace(ruido, " ").replace(/\s+/g, " ").trim();
+    if (!resto && colores.length === 0) continue; // solo números o palabras de talla
+    if (colores.length === 1 && !resto) { hayColor = true; continue; }
+    if (!mapa.has(corregirTypos(resto, formas).texto)) return false;
     hayColor = true;
   }
   return hayColor;
@@ -3947,7 +3964,7 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
     // También va después del color, con su talla: "vino 2 xxl" son 2 camisetas vino en XXL
     const numero =
       numeros.find((x) => x.fin <= c.pos && /^\s*(?:(?:de\s+)?colou?r(?:es)?\s+|de\s+|x\s*)?$/.test(tn.slice(x.fin, c.pos))) ||
-      numeros.find((x) => x.pos >= c.fin && x.pos < siguiente && /^\s*$/.test(tn.slice(c.fin, x.pos)) && /^\s*(xxl|xl|l|m)\b/.test(tn.slice(x.fin)));
+      numeros.find((x) => x.pos >= c.fin && x.pos < siguiente && /^\s*$/.test(tn.slice(c.fin, x.pos)) && /^\s*(?:(?:talla|tallas)\s+(?:xxl|xl|l|m|s)|xxl|xl|l|m)\b/.test(tn.slice(x.fin)));
     // La talla va después del color ("negra M"). Antes del primero también ("XXL negra"), pero no si el color anterior ya tenía la suya
     const despues = tallas.find((t) => t.pos >= c.fin && t.pos < siguiente);
     const antes = i === 0 || !piezas[i - 1].propia ? tallas.filter((t) => t.fin <= c.pos && t.pos >= anterior).pop() : undefined;
