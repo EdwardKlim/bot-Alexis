@@ -4522,6 +4522,8 @@ async function enviarFoto(para, foto) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
   const mediaId = await subirFoto(foto);
   const imagen = mediaId ? { id: mediaId } : { link: `${PUBLIC_BASE_URL}/fotos/${encodeURIComponent(foto.archivo)}` };
+  // "pie": texto que sale debajo de la foto (ej. la carta de colores lleva "Estos son los colores que puedes escoger")
+  if (foto.pie) imagen.caption = foto.pie;
   const res = await fetch(url, {
     method: "POST",
     headers: {

@@ -60,11 +60,16 @@
   },
   "fotos": [
     {
-      "archivo": "camiseta-01-foto-1.jpg"
+      "archivo": "camiseta-01-foto-1.jpg",
+      "pie": "Estos son los colores que puedes escoger 😊"
     },
-    {
-      "archivo": "camiseta-01-foto-2.jpg"
-    }
+    { "archivo": "camiseta-01-color-negro.jpg" },
+    { "archivo": "camiseta-01-color-blanco.jpg" },
+    { "archivo": "camiseta-01-color-gris-oscuro.jpg" },
+    { "archivo": "camiseta-01-color-caqui.jpg" },
+    { "archivo": "camiseta-01-color-terracota.jpg" },
+    { "archivo": "camiseta-01-color-verde-pino.jpg" },
+    { "archivo": "camiseta-01-color-azul-marino.jpg" }
   ],
   "videos": [{ "archivo": "camiseta-01-video-1.mp4" }],
   "fotos_ubicacion": [
