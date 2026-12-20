@@ -83,6 +83,13 @@
     { "archivo": "camiseta-01-referencia-4.jpg" }
   ],
   "guia_tallas": [{ "archivo": "camiseta-01-guia-tallas.jpg" }],
+  "fotos_sin_variante": [
+    { "archivo": "camiseta-01-referencia-1.jpg" },
+    { "archivo": "camiseta-01-referencia-2.jpg" },
+    { "archivo": "camiseta-01-referencia-3.jpg" },
+    { "archivo": "camiseta-01-referencia-4.jpg" },
+    { "archivo": "camiseta-01-foto-1.jpg", "pie": "Estos son los colores que puedes escoger 😊" }
+  ],
   "video_en_interes": false,
   "palabras": [
     "camiseta",
@@ -134,6 +141,7 @@
     "video_referencia": "Estas fotos son cómo les quedan las camisetas a las personas 😊.",
     "video_no_disponible": "Por ahora no tengo videos de las camisetas 😊. Déjame confirmarlo con el equipo.",
     "oversize": "Sí, son oversize 😊. Promos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵. Los colores son los mismos de la foto.",
-    "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊"
+    "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊",
+    "sin_variante": "No tenemos camisetas de manga larga ni de cuello en V 😊. Te mando los modelos y los colores que sí tenemos. Son de 80% algodón y 20% poliéster, cuestan $24.99, y las promos son 3 por $34.99 o 5 por $49.90. Envío gratis y pagas al recibir 💵. Tallas S, M, L, XL y XXL."
   }
 }

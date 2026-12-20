@@ -166,6 +166,8 @@ function sesionDe(cliente) {
 // Qué pregunta hace el cliente (texto ya normalizado: sin tildes y en minúsculas)
 const REGLAS_INTENCION = [
   ["video", /video/],
+  // Manga larga o cuello en V: la tienda no tiene esos modelos. Solo la contesta la ficha que tiene respuestas.sin_variante (la camiseta)
+  ["sin_variante", /\bmangas? ?largas?\b|\bcuello (de |tipo |en )?v\b|\bescote (de |tipo |en )?v\b/],
   // "oversize" (también "overseas") es la línea de camisetas oversize: solo los productos con esa respuesta la contestan.
   // Incluye la mala escritura frecuente: oversise, overzise, overzie, oversaiz, oversight, overside, over size...
   ["oversize", /overs[ie]z|overseas|\bover ?(size|sise|sze|zise|zize|siz|zie|zi|saiz|saize|saise|sais|zaiz|zaize|side|sight|sigth|site|seis|seize|siez|sice)\b|\bo?vesize\b|\bovresize\b/],
@@ -206,7 +208,7 @@ const REGLAS_INTENCION = [
 // Si una intención aplica a este producto. "enfria" y "oversize" solo cuentan donde la ficha tiene su respuesta;
 // "comodidad" solo en los productos de tela (el aire también dice "calor", pero para enfriar)
 function aplicaIntencion(k, producto) {
-  if (["enfria", "oversize", "interior"].includes(k)) return Boolean(producto?.respuestas?.[k]);
+  if (["enfria", "oversize", "interior", "sin_variante"].includes(k)) return Boolean(producto?.respuestas?.[k]);
   if (k === "comodidad") return Boolean(producto?.respuestas?.material);
   if (k === "precio_unitario") return Boolean(producto?.respuestas?.[k]);
   return true;
@@ -307,8 +309,17 @@ function conFotosUbicacion(r, producto, intents) {
   for (const f of ubicacion) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
   return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
 }
+// Manga larga o cuello en V: se manda la foto de los modelos y la carta de colores (fotos_sin_variante de la ficha)
+function conFotosSinVariante(r, producto, intents) {
+  const fotosVariante = producto?.fotos_sin_variante;
+  if (!r || !fotosVariante?.length || !intents.includes("sin_variante")) return r;
+  const base = typeof r === "string" ? { texto: r } : r;
+  const fotos = [...(base.fotos || [])];
+  for (const f of fotosVariante) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
+  return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
+}
 function respuestaDeVarias(intents, producto, s, texto = "") {
-  return conFotosUbicacion(conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s, texto), producto, intents), producto, intents), producto, intents);
+  return conFotosSinVariante(conFotosUbicacion(conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s, texto), producto, intents), producto, intents), producto, intents), producto, intents);
 }
 function respuestaDeVariasBase(intents, producto, s, texto = "") {
   if (intents[0] === "video") return respuestaVideo(producto, s, texto);
@@ -322,7 +333,7 @@ function respuestaDeVariasBase(intents, producto, s, texto = "") {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "precio_unitario", "envio", "garantia", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "precio_unitario", "envio", "garantia", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro", "sin_variante"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 // "Ya lo mandé", "ya le di mis datos", "qué datos si ya lo mandé" (también con errores: "fatos", "mande")
@@ -1571,7 +1582,7 @@ function tieneDatoDelPedido(texto) {
 // Frases con las que el cliente dice que pregunta ("solo pregunto", "tengo una duda")
 const MARCAS_CONSULTA = /\b(pregunt\w*|duda|consult\w*|curiosidad|quisiera saber|quiero saber|saber si|saber que|me explica\w*|me puede decir|me puedes decir)\b/;
 // Lo que el cliente pregunta sobre el producto. Solo cuentan las que no pueden ser un dato del pedido ("cambiar", "seguro" o "ciudad" no lo son)
-const INTENCIONES_CONSULTA = ["precio", "precio_unitario", "envio", "pago", "material", "interior", "comodidad", "medidas", "dimension", "pintura", "video", "descripcion", "tallaje", "diferencia", "oversize", "enfria"];
+const INTENCIONES_CONSULTA = ["precio", "precio_unitario", "envio", "pago", "material", "interior", "comodidad", "medidas", "dimension", "pintura", "video", "descripcion", "tallaje", "diferencia", "oversize", "enfria", "sin_variante"];
 // Una consulta: el cliente pregunta algo o comenta sobre el producto, tenga o no signo de interrogación ("Esa tela no pica / Solo pregunto").
 // Una consulta no es un dato del pedido: no se guarda en el formulario
 function esConsulta(texto, tn, producto = null) {
@@ -2236,7 +2247,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     }
     const textoLimpio = quitarArticulos(tn);
     const porPalabra = Object.values(PRODUCTOS).find((p) => p.palabras.some((w) => textoLimpio.includes(w)));
-    const producto = porAnuncio || porTextoAnuncio || (codigo ? PRODUCTOS[codigo] : undefined) || (mencionados.length === 1 ? PRODUCTOS[mencionados[0]] : undefined) || porPalabra;
+    // "Manga larga" o "cuello en V" sin nombrar producto: solo la camiseta tiene esas opciones, así que el chat sigue con ella
+    const porVariante = intencionesDelMensaje(tn, PRODUCTOS["CAMI-01"]).includes("sin_variante") ? PRODUCTOS["CAMI-01"] : undefined;
+    const producto = porAnuncio || porTextoAnuncio || (codigo ? PRODUCTOS[codigo] : undefined) || (mencionados.length === 1 ? PRODUCTOS[mencionados[0]] : undefined) || porPalabra || porVariante;
     if (producto) {
       s.producto = producto;
       s.estado = "producto";
@@ -2255,6 +2268,8 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
         if (modeloEnDatos && !s.modelo) s.modelo = modeloEnDatos;
         return responderBase(cliente, texto, referral, fotoCitada);
       }
+      // Manga larga o cuello en V en el primer mensaje: se contesta ya (sin la bienvenida con espera) y la oferta va en la respuesta
+      if (intencionesDelMensaje(tn, producto).includes("sin_variante")) return conCierre(respuestaDeVarias(["sin_variante"], producto, s, texto), s, producto);
       // Camisetas: si el primer mensaje ya trae la cantidad o las piezas, se responde eso sin repetir la oferta
       if (producto.piezas) {
         const rc = responderCamisetas(s, producto, texto);
@@ -4416,6 +4431,8 @@ const quitarColoresFueraDeCarta = (tn) =>
 // una sola vez en la conversación. Si el cliente vuelve a pedir uno que ya se le dijo que no hay, no se repite la lista ni la foto
 function responderCamisetas(s, producto, texto) {
   const tn = normalizarTonosCamiseta(norm(texto));
+  // Manga larga o cuello en V: no se anota como pedido ("3 de manga larga" no son 3 camisetas). Se dice que no hay y se mandan modelos y colores
+  if (intencionesDelMensaje(tn, producto).includes("sin_variante")) return conCierre(respuestaDeVarias(["sin_variante"], producto, s, texto), s, producto);
   const fuera = coloresFueraDeCarta(tn);
   if (!fuera.length) return responderCamisetasBase(s, producto, texto);
   const yaAvisados = s.coloresFueraAvisados || [];
