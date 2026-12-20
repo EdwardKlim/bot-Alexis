@@ -832,6 +832,12 @@ const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gr
 // Palabras de colores y tallas: un pedazo que solo las tiene no es dirección ("casa verde" sí lo es)
 const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blanco blancos gris grises caqui caquis terracota terracotas verde verdes pino azul azules marino talla tallas camiseta camisetas xxxl xxl xl xs m l s y".split(" "));
 // La dirección sin lo que no lo es: el nombre, el teléfono, la ciudad y la provincia, las piezas y las notas de entrega ("Prefiero el sábado...")
+// Si el texto trae una línea "Ciudad:", esa ciudad va antes que la provincia (Guayas también es un nombre de ciudad)
+function ciudadDeTexto(texto) {
+  const etiqueta = (texto || "").match(/ciudad\s*:\s*([^\n,;]+)/i);
+  return (etiqueta && ciudadEnTexto(etiqueta[1])) || ciudadEnTexto(texto || "");
+}
+
 function direccionLimpia(s) {
   const nombre = nombreDelPedido(s);
   let t = (s.textoFormulario || "").replace(/📷 Foto de la dirección:[^\n]*/g, "");
@@ -842,8 +848,10 @@ function direccionLimpia(s) {
     .replace(PIEZAS_EN_TEXTO, " ")
     .replace(/\bprefiero\b[^.;\n]*/gi, " ")
     .replace(/\b(quiero|quisiera|me gustaria|por favor|porfa|hola|gracias)\b/gi, " ")
-    .replace(/\bprovincia\b[^,.;\n]*/gi, " ");
-  for (const u of [s.ciudad || ciudadEnTexto(s.textoFormulario || ""), provinciaDelPedido(s)].filter(Boolean)) {
+    .replace(/\bprovincia\b[^,.;\n]*/gi, " ")
+    // Las etiquetas de una guía ("Calles:", "Referencia:", "Teléfono:") no van en la dirección; su valor sí
+    .replace(/\b(calles?|referencias?|tel[eé]fono|nombre|ciudad|agencia)\s*:/gi, " ");
+  for (const u of [s.ciudad || ciudadDeTexto(s.textoFormulario), provinciaDelPedido(s)].filter(Boolean)) {
     t = t.replace(new RegExp(`(?<![a-záéíóúñ])${escaparRegex(u)}(?![a-záéíóúñ])`, "gi"), " ");
   }
   return t.replace(/[ \t]+/g, " ");
@@ -852,7 +860,7 @@ function direccionLimpia(s) {
 function direccionDeCamiseta(s) {
   const partes = (s.textoFormulario || "").split(/[\n,]/).map((x) => x.trim())
     .filter((p) => p && !/Foto de la dirección/.test(p));
-  const ubicacion = [...new Set([s.ciudad || ciudadEnTexto(s.textoFormulario || ""), provinciaDelPedido(s)].filter(Boolean))].join(", ");
+  const ubicacion = [...new Set([s.ciudad || ciudadDeTexto(s.textoFormulario), provinciaDelPedido(s)].filter(Boolean))].join(", ");
   if (s.retiro) {
     const entrega = partes.map((p) => p.match(LINEA_ENTREGA)).find((m) => m && m[1].trim());
     const agencia = entrega ? entrega[1].trim() : "";
@@ -2756,6 +2764,9 @@ async function responderAudio(cliente, mensaje) {
 }
 
 // ----- UBICACIÓN Y FOTOS: cuentan como datos de envío, igual que un mensaje escrito -----
+// Datos de envío en una imagen (guía, formulario o captura con los datos de quien recibe): entran al formulario del pedido.
+// Los dos lectores de fotos la usan, así una guía se reconoce aunque uno de ellos no la marque como datos
+const REGLA_DATOS_ENVIO = '- Si es una guía o un formulario de envío de Servientrega, Gintracom, Laar u otra agencia, o una captura con los datos de un cliente (de un pedido anterior, de la agencia o de un chat), pon tipo "datos". Una guía con nombre, ciudad, dirección o teléfono de quien recibe es "datos", aunque el cliente no haya escrito nada y aunque no trate de camisetas. En "texto" escribe solo los datos de quien RECIBE el producto (el destinatario, no el remitente ni la tienda), una línea por dato y con su etiqueta: "Nombre: ...", "Teléfono: ...", "Provincia: ...", "Ciudad: ...", "Agencia: ..." (solo si es para retirar en una oficina de Servientrega; con Gintracom o Laar la entrega es a domicilio y no va Agencia), "Calles: ...", "Referencia: ...". Omite lo que no se lea. No pongas la cédula.';
 // Lo que la IA debe hacer con una imagen: qué producto muestra, dirección, pedido escrito o cualquier otra cosa
 function promptImagen(s) {
   const catalogo = Object.values(PRODUCTOS).map(
@@ -2772,7 +2783,7 @@ function promptImagen(s) {
     'Un cliente te manda una imagen. Primero mira qué producto de la lista muestra. Una prenda, una captura del anuncio, una carta de colores o una foto del producto cuentan como ese producto: pon su código en "producto". Si lo que se ve no es de la lista, deja "producto" vacío y dilo con honestidad en la respuesta; no lo asignes a otro producto.',
     "Si la foto muestra un producto de la lista, nunca le preguntes al cliente qué producto busca.",
     "Luego interpreta la imagen:",
-    '- Si es una guía o un formulario de envío de Servientrega, Gintracom, Laar u otra agencia, o una captura con los datos de un cliente (de un pedido anterior, de la agencia o de un chat), pon tipo "datos". En "texto" escribe solo los datos de quien RECIBE el producto (el destinatario, no el remitente ni la tienda), una línea por dato y con su etiqueta: "Nombre: ...", "Teléfono: ...", "Provincia: ...", "Ciudad: ...", "Agencia: ..." (solo si es para retirar en una oficina de Servientrega; con Gintracom o Laar la entrega es a domicilio y no va Agencia), "Calles: ...", "Referencia: ...". Omite lo que no se lea. No pongas la cédula. Deja "direccion" vacío.',
+    REGLA_DATOS_ENVIO + ' Deja "direccion" vacío.',
     '- Si muestra una foto de un lugar para llegar (una casa, un portón, una calle, un local cercano), saca solo los datos útiles: calle o nombre de calle si se lee, número o descripción de la casa, color de la casa o del portón, y un local cercano. Ponlos en "direccion".',
     '- Si trae un pedido o un mensaje que escribió el cliente (colores, tallas, cantidades, una pregunta), copia ese texto tal como está en "texto". No copies el texto del anuncio ni de la tienda.',
     "- Si trae una pregunta, responde usando solo la información de la lista. No inventes stock, descuentos ni fechas.",
@@ -2797,7 +2808,7 @@ async function leerImagen(bytes, mime, leyenda, s) {
       },
       body: JSON.stringify({
         model: ANTHROPIC_MODEL,
-        max_tokens: 400,
+        max_tokens: 700,
         system: promptImagen(s),
         messages: [
           {
@@ -2830,7 +2841,7 @@ async function leerImagen(bytes, mime, leyenda, s) {
       respuesta: String(respuesta || "").trim() || null,
     };
   } catch (err) {
-    console.error("FOTO_IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    console.error("FOTO_IA_ERROR", motivoErrorFoto(err));
     return null;
   } finally {
     clearTimeout(tiempo);
@@ -2900,14 +2911,22 @@ function promptImagenCamisetas(producto) {
     '- "carta": una carta de colores de las camisetas, con el nombre de cada color arriba. El cliente la marcó para elegir. Cuenta cualquier marca (punto, círculo, línea, palomita, X, flecha, número, subrayado o resaltado), de cualquier color, sobre la camiseta o sobre su nombre. Pon en "colores" los colores marcados, con los nombres de la carta.',
     '- "anuncio": una captura o foto de la camiseta del anuncio, con su texto o su precio.',
     '- "pedido": una captura o foto con un pedido escrito (colores, cantidades, tallas o una lista). Copia en "texto" lo que pide el cliente, tal como está escrito, sin corregir.',
+    REGLA_DATOS_ENVIO,
     '- "otra": cualquier otra cosa.',
     'Si un color marcado o escrito no está en la carta (por ejemplo gris claro), ponlo en "otros" tal como se ve.',
-    'Responde solo con JSON, sin texto fuera de él: {"tipo": "carta" | "anuncio" | "pedido" | "otra", "colores": [], "otros": [], "talla": "M, L, XL o XXL, o vacío", "texto": "pedido escrito, o vacío", "respuesta": "respuesta corta para el cliente, en español neutral de tú, que termine en pregunta si hace falta"}.',
+    'Responde solo con JSON, sin texto fuera de él: {"tipo": "carta" | "anuncio" | "pedido" | "datos" | "otra", "colores": [], "otros": [], "talla": "M, L, XL o XXL, o vacío", "texto": "pedido escrito, o vacío", "respuesta": "respuesta corta para el cliente, en español neutral de tú, que termine en pregunta si hace falta"}.',
     "No inventes colores que no se ven ni cantidades que no se leen.",
   ].join("\n");
 }
 
 // Null si la IA no responde
+// El motivo del error, sin el texto de la respuesta (el mensaje de JSON.parse puede traerlo)
+function motivoErrorFoto(err) {
+  if (err.name === "AbortError") return "tiempo agotado";
+  if (err.name === "SyntaxError") return "respuesta sin JSON válido";
+  return err.message;
+}
+
 async function leerImagenCamisetas(bytes, mime, producto) {
   if (!ANTHROPIC_API_KEY) return null;
   const controlador = new AbortController();
@@ -2922,7 +2941,7 @@ async function leerImagenCamisetas(bytes, mime, producto) {
       },
       body: JSON.stringify({
         model: ANTHROPIC_MODEL,
-        max_tokens: 400,
+        max_tokens: 700,
         system: promptImagenCamisetas(producto),
         messages: [
           {
@@ -2967,7 +2986,7 @@ async function leerImagenCamisetas(bytes, mime, producto) {
       respuesta: String(respuesta || "").trim() || null,
     };
   } catch (err) {
-    console.error("FOTO_COLORES_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
+    console.error("FOTO_COLORES_ERROR", motivoErrorFoto(err));
     return null;
   } finally {
     clearTimeout(tiempo);
@@ -3005,6 +3024,8 @@ async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
   const producto = s.producto;
   const lectura = bytes ? await leerImagenCamisetas(bytes, mime, producto) : null;
   if (!lectura) return respuestaFotoSinLectura(s, producto, leyenda);
+  // Una guía o captura con los datos de envío entra al formulario, aunque la foto no tenga colores
+  if (lectura.tipo === "datos") return datosDeImagen(s, lectura.texto, cliente);
   // Un pedido escrito en la imagen se atiende como si el cliente lo hubiera escrito
   if (!lectura.colores.length && lectura.texto) return responder(cliente, lectura.texto);
   const talla = tallaDeCamiseta(leyenda || "") || lectura.talla;
@@ -3054,6 +3075,15 @@ function confirmarProductoDeFoto(s) {
   return { texto: acuse, cierre: cierreFaltante(s, s.producto) || "¿Te dejo el pedido listo? 😊" };
 }
 
+// Los datos de quien recibe, leídos de una guía o captura, entran al formulario del pedido
+function datosDeImagen(s, texto, cliente) {
+  if (!texto) return "📷 Recibí tu imagen, pero no alcanzo a leer bien los datos. ¿Me los escribes?";
+  s.retiro = detectaRetiro(norm(texto), s.retiro);
+  // La agencia se escribe como en un mensaje ("Agencia Quito Norte") para que el resumen la lea igual
+  const dato = texto.split("\n").map((l) => l.replace(/^\s*agencia\s*:\s*/i, "Agencia ")).join("\n");
+  return recibirDatoDeMedio(s, dato, "📷 Recibí tu imagen, gracias.", cliente);
+}
+
 async function responderFoto(cliente, mensaje) {
   const s = sesionDe(cliente);
   let bytes = null;
@@ -3071,11 +3101,7 @@ async function responderFoto(cliente, mensaje) {
   const eligioAhora = Boolean(deFoto && deFoto !== s.producto && !pedidoAbierto);
   if (eligioAhora) cambiarProductoPorFoto(s, deFoto);
   // Una guía, un formulario o una captura con los datos del cliente: se leen y entran al formulario, igual que una ubicación
-  if (imagen?.tipo === "datos" && s.producto) {
-    if (!imagen.texto) return "📷 Recibí tu imagen, pero no alcanzo a leer bien los datos. ¿Me los escribes?";
-    s.retiro = detectaRetiro(norm(imagen.texto), s.retiro);
-    return recibirDatoDeMedio(s, `📷 Datos de la imagen:\n${imagen.texto}`, "📷 Recibí tu imagen, gracias.", cliente);
-  }
+  if (imagen?.tipo === "datos" && s.producto) return datosDeImagen(s, imagen.texto, cliente);
   // La foto de un lugar para llegar entra al formulario, con cualquier producto
   if (imagen?.direccion) {
     return recibirDatoDeMedio(s, `📷 Foto de la dirección: ${imagen.direccion}`, "📷 Recibí tu foto, gracias.", cliente);
