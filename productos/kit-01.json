@@ -145,6 +145,11 @@
       "archivo": "kit-01-foto-2.jpg"
     }
   ],
+  "fotos_ubicacion": [
+    { "archivo": "kit-01-ubicacion-1.jpg" },
+    { "archivo": "kit-01-ubicacion-2.jpg" },
+    { "archivo": "kit-01-ubicacion-3.jpg" }
+  ],
   "videos": [
     {
       "archivo": "kit-01-video-4.mp4"
