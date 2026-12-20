@@ -917,7 +917,7 @@ function resumen(s, producto, registrado = false, conPregunta = true) {
   const entrega = s.retiro ? "Retiro en agencia (máximo 3 días)" : "A domicilio";
   const promo = s.cantidad === 2 && producto.precio_dos_pares;
   // Camisetas: el tramo de la promo que corresponde a la cantidad
-  const tramo = producto.promos && s.cantidad ? producto.promos.find((p) => p.cantidad === s.cantidad) : null;
+  const tramo = producto.promos && s.cantidad ? tramoCamiseta(producto, s.cantidad) : null;
   return [
     registrado ? "Confirmo los datos de tu pedido:" : "Revisa tu pedido:",
     `Producto: ${producto.nombre}`,
@@ -949,7 +949,7 @@ function registrarPedido(s, cliente, producto) {
     producto: producto.modelos ? `${producto.codigo} - ${s.modelo || "sin modelo"}` : producto.codigo,
     retiro: Boolean(s.retiro),
     talla: producto.piezas ? "Varias (ver detalle)" : s.talla || "",
-    datos: [provinciaDelPedido(s) ? `Provincia: ${provinciaDelPedido(s)}` : "", datosDelPedido(s), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && producto.promos.find((p) => p.cantidad === s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
+    datos: [provinciaDelPedido(s) ? `Provincia: ${provinciaDelPedido(s)}` : "", datosDelPedido(s), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && tramoCamiseta(producto, s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
   // Camisetas: la hoja de camisetas tiene columnas propias (nombre, teléfono, dirección, camisas, guía y estatus)
@@ -2317,7 +2317,12 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
   // Con cantidad y una pregunta de precio o promo ("la de 8 cuanto es?"), la contesta con esa promo
   const preguntaCamisetaConCantidad = (tn) => coloresFueraDeCarta(normalizarTonosCamiseta(tn)).length > 0 || (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|cuanto (cuesta|vale|es|sale|salen|cobran)/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn) || AJUSTE_CAMISETAS.test(tn));
-  if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || preguntaCamisetaConCantidad(tn))) {
+  // "Quiero 2 ... color azul y beige es posible?": dos colores nombrados con el 2 son un pedido de dos camisetas, aunque lleve pregunta
+  const esParejaConColores = () => {
+    const d = piezasDeTextoCamisetas(texto, producto, null);
+    return Boolean(d && d.total === 2 && /\b(?:2|dos)\b/.test(tn));
+  };
+  if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || preguntaCamisetaConCantidad(tn) || esParejaConColores())) {
     const rc = responderCamisetas(s, producto, texto);
     if (rc) return rc;
   }
@@ -2894,11 +2899,15 @@ async function responderUbicacion(cliente, ubicacion) {
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
 const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "caqui", "terracota", "verde pino", "azul marino"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
+// Precio de camisetas para una cantidad: las promos y la pareja de dos (que no está en la lista de promos que se ofrece)
+function tramoCamiseta(producto, n) {
+  return producto.promos.find((p) => p.cantidad === n) || (producto.pareja?.cantidad === n ? producto.pareja : undefined);
+}
 // Solo se ofrecen las dos primeras promos (3 y 5). Las de 7 y 8 se contestan únicamente si el cliente las pide
 const listaPromosCamisetas = (producto) => enumerar(producto.promos.slice(0, 2).map((p) => String(p.cantidad)));
 // Mensaje cuando la cantidad no es una promo; null si sí lo es
 function mensajeSinTramo(producto, n) {
-  if (producto.promos.find((p) => p.cantidad === n)) return null;
+  if (tramoCamiseta(producto, n)) return null;
   return n < 3
     ? `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?`
     : `Para ${n} camisetas te confirmo el precio con el equipo 😊. Las promos son de ${listaPromosCamisetas(producto)} camisetas.`;
@@ -4029,14 +4038,14 @@ function confirmarPiezasCamisetas(s, producto, piezas) {
   s.piezasPedido = piezas;
   s.confirmarPiezas = true;
   s.piezasPendientesTexto = null;
-  return { texto: `Anotado: ${s.cantidad} camisetas por $${producto.promos.find((p) => p.cantidad === s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ¿Están bien así?` };
+  return { texto: `Anotado: ${s.cantidad} camisetas por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ¿Están bien así?` };
 }
 // Con las piezas que hay: si no cuadran con la cantidad, pregunta solo lo que falta; si falta talla, la pide; si no, confirma
 function resolverPiezas(s, producto, piezasDichas) {
   // Un color que el cliente descartó no cuenta como pieza, aunque se haya dicho antes
   const piezas = piezasDichas.filter((p) => !(s.descartadosCamisetas || []).includes(p.color));
   const total = piezas.reduce((t, p) => t + p.n, 0);
-  const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
+  const tramo = (n) => tramoCamiseta(producto, n);
   if (s.cantidad && total !== s.cantidad) {
     s.piezasPendientesTexto = piezas;
     s.vueltasCamisetas = (s.vueltasCamisetas || 0) + 1;
@@ -4093,7 +4102,7 @@ function leerPiezasFormulario(s, producto, texto) {
   // El número de casa ("casa 12 blanca") no es una cantidad de camisetas: se quita antes de leer
   const sinCasa = texto.replace(QUITAR_CASA, " ");
   const tn = norm(normalizarTallas(sinCasa)).replace(/\s+/g, " ");
-  const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
+  const tramo = (n) => tramoCamiseta(producto, n);
   const cant = cantidadCamisetas(tn);
   const soloTalla = s.piezasPendientesTexto ? tallaSola(tn) : null;
   const pc = soloTalla ? null : piezasDeTextoCamisetas(sinCasa, producto, s.tallaCamisetas || null);
@@ -4243,7 +4252,9 @@ function responderCamisetasBase(s, producto, texto) {
   const piezasContadas = !/[?¿]/.test(texto) && delMensaje && delMensaje.piezas.some((p) => p.explicito) && !(s.cantidad && delMensaje.total < 3) ? delMensaje.total : null;
   // "2 xxl" con una cantidad ya anotada: 1 o 2 no son una cantidad nueva (no hay venta), así que el número es de piezas y la talla vale para todas
   const piezasDeTalla = Boolean(s.cantidad && !conColores && /\b\d{1,2}\s+(?:xxl|xl|l|m|s)\b/.test(tn) && (cantidadSinColores(tn) ?? 99) < 3);
-  const cant = cantidadCamisetas(tn) ?? (/^\d{1,2}$/.test(tn.trim()) ? Number(tn.trim()) : null) ?? (conColores || piezasDeTalla ? null : cantidadSinColores(tn)) ?? piezasContadas;
+  let cant = cantidadCamisetas(tn) ?? (/^\d{1,2}$/.test(tn.trim()) ? Number(tn.trim()) : null) ?? (conColores || piezasDeTalla ? null : cantidadSinColores(tn)) ?? piezasContadas;
+  // "Quiero 2 ... azul y beige": dos colores nombrados con el 2 son dos camisetas (la pareja), no una pregunta por la cantidad
+  if (!cant && conColores && delMensaje && delMensaje.total === 2 && /\b(?:2|dos)\b/.test(tn)) cant = 2;
   if (piezasDeTalla && !cant && !/[?¿]/.test(texto)) {
     // Si las piezas ya tienen su talla, "2 xl" no cambia todas: se pregunta cuáles cambian
     if (s.piezasPedido?.length) return { texto: `Ya tienes las tallas anotadas 😊. ¿Qué camisetas quieres cambiar a ${tallaDeMensaje(tn)}?` };
@@ -4275,9 +4286,9 @@ function responderCamisetasBase(s, producto, texto) {
     const mt = !/[?¿]/.test(texto) ? tn.match(/\b(?:talla|tala|tallas)\s+(xxl|xl|l|m)\b/) : null;
     return mt ? aplicarTallaTodas(s, producto, mt[1].toUpperCase()) : null;
   }
-  const tramo = (n) => producto.promos.find((p) => p.cantidad === n);
-  // Con 1 o 2 camisetas no hay venta: solo se muestran las promos
-  if (cant && cant < 3) return { texto: `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?` };
+  const tramo = (n) => tramoCamiseta(producto, n);
+  // Con 1 o 2 camisetas no hay venta, salvo la pareja de dos: si no hay tramo para la cantidad, solo se muestran las promos
+  if (cant && cant < 3 && !tramoCamiseta(producto, cant)) return { texto: `Las promos son de ${listaPromosCamisetas(producto)} camisetas 😊. ¿Cuál te sirve?` };
   if (cant && !tramo(cant)) return { texto: `Para ${cant} camisetas te confirmo el precio con el equipo 😊. Las promos son de ${listaPromosCamisetas(producto)} camisetas.` };
   if (cant) {
     if (s.cantidad !== cant) {
@@ -4294,7 +4305,8 @@ function responderCamisetasBase(s, producto, texto) {
   }
   if (pc) {
     // "5 camisetas negras": todo el pedido es de ese color
-    if (cant && pc.piezas.length === 1 && pc.total === 1) {
+    // Un solo color sin número propio ("5 camisetas negras") lleva toda la cantidad; con su número ("2 camisetas y 1 blanca") ese número cuenta
+    if (cant && pc.piezas.length === 1 && pc.total === 1 && !pc.piezas[0].explicito) {
       pc.piezas[0].n = cant;
       pc.total = cant;
     }

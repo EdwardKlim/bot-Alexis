@@ -23,6 +23,10 @@
       "precio": 84.99
     }
   ],
+  "pareja": {
+    "cantidad": 2,
+    "precio": 29.9
+  },
   "piezas": true,
   "sin_talla": true,
   "sinonimos_colores": {
