@@ -2794,6 +2794,93 @@ async function responderAudio(cliente, mensaje) {
   return TEXTOS.audioNoEntendi;
 }
 
+// ----- NOTAS DE VOZ: si el cliente manda un audio, el bot le responde también con una nota de voz -----
+// Voz de Google Cloud Text-to-Speech, español neutro. Sin GOOGLE_TTS_API_KEY el bot sigue solo con texto.
+const GOOGLE_TTS_API_KEY = process.env.GOOGLE_TTS_API_KEY || "";
+const VOZ_IDIOMA = "es-US";
+const VOZ_NOMBRE = "es-US-Neural2-A";
+const VOZ_MAX_CARACTERES = 600; // si el texto es más largo, no se manda nota de voz (se queda con el texto)
+console.log(GOOGLE_TTS_API_KEY ? "NOTAS_DE_VOZ activadas" : "NOTAS_DE_VOZ desactivadas: falta GOOGLE_TTS_API_KEY");
+
+// Lo que se lee en voz alta: el texto de la respuesta sin emojis, enlaces ni asteriscos
+function textoParaVoz({ texto, cierre }) {
+  return [...[texto].flat(), cierre]
+    .filter((t) => typeof t === "string")
+    .join(" ")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\*/g, "")
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "")
+    .replace(/\s+([.,;:!?])/g, "$1") // "tienda 😊." queda "tienda."
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+// Pide la nota a Google en OGG con códec Opus, el formato que WhatsApp acepta como nota de voz
+async function sintetizarVoz(texto) {
+  const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": GOOGLE_TTS_API_KEY },
+    body: JSON.stringify({
+      input: { text: texto },
+      voice: { languageCode: VOZ_IDIOMA, name: VOZ_NOMBRE },
+      audioConfig: { audioEncoding: "OGG_OPUS" },
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const datos = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`voz ${res.status} ${datos.error?.message || ""}`.trim());
+  if (!datos.audioContent) throw new Error("voz sin audio");
+  return Buffer.from(datos.audioContent, "base64");
+}
+
+// Sube la nota a WhatsApp y devuelve su ID de archivo
+async function subirNotaDeVoz(bytes) {
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", "audio/ogg");
+  form.append("file", new Blob([bytes], { type: "audio/ogg" }), "nota.ogg");
+  const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/media`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}` },
+    body: form,
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`subida ${res.status} ${await res.text()}`);
+  const datos = await res.json();
+  if (!datos.id) throw new Error("subida sin id");
+  return datos.id;
+}
+
+// Manda la nota de voz ya subida como mensaje de audio
+async function enviarNotaDeVozMensaje(para, mediaId) {
+  const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "audio", audio: { id: mediaId } }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`envío ${res.status} ${await res.text()}`);
+  registrarEnvio((await res.json().catch(() => ({}))).messages?.[0]?.id);
+}
+
+// Se manda después del texto. Si algo falla, el cliente ya tiene el texto y el error solo queda en el log.
+async function enviarNotaDeVozRespuesta(cliente, respuesta) {
+  if (!GOOGLE_TTS_API_KEY) return;
+  const texto = textoParaVoz(respuesta);
+  if (!texto || !/[a-záéíóúñ]/i.test(texto)) return;
+  if (texto.length > VOZ_MAX_CARACTERES) {
+    console.log("NOTA_DE_VOZ_OMITIDA largo", texto.length); // no se guarda el contenido en el log
+    return;
+  }
+  try {
+    const mediaId = await subirNotaDeVoz(await sintetizarVoz(texto));
+    await enviarNotaDeVozMensaje(cliente, mediaId);
+    console.log("NOTA_DE_VOZ_ENVIADA", texto.length, "caracteres");
+  } catch (err) {
+    console.error("NOTA_DE_VOZ_NO_ENVIADA", err.message);
+  }
+}
+
 // ----- UBICACIÓN Y FOTOS: cuentan como datos de envío, igual que un mensaje escrito -----
 // Datos de envío en una imagen (guía, formulario o captura con los datos de quien recibe): entran al formulario del pedido.
 // Los dos lectores de fotos la usan, así una guía se reconoce aunque uno de ellos no la marque como datos
@@ -3418,7 +3505,7 @@ async function procesar(body) {
           guardarSesiones();
           continue;
         }
-        await enviarRespuesta(cliente, sesion, respuesta, mensaje.type !== "reaction");
+        await enviarRespuesta(cliente, sesion, respuesta, mensaje.type !== "reaction", mensaje.type === "audio");
       }
     }
   }
@@ -3494,7 +3581,7 @@ function sinDesconocida(respuesta, producto) {
   return { ...respuesta, texto: textos };
 }
 
-async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
+async function enviarRespuesta(cliente, sesion, respuesta, registrar, conVoz = false) {
   // Bienvenida: su pregunta de cierre sale después de las fotos, en su propio mensaje.
   // Si el texto ya trae una pregunta, el cierre no la repite: la regla de una sola pregunta se aplica a la respuesta completa
   let cierreTrasFotos = null;
@@ -3535,6 +3622,8 @@ async function enviarRespuesta(cliente, sesion, respuesta, registrar) {
     if (i > 0 && !m.media && pausaMensajes > 0) await new Promise((resolver) => setTimeout(resolver, pausaMensajes));
     await m.enviar();
   }
+  // Si el cliente mandó un audio, la misma respuesta (lo que se leyó en el texto) también sale como nota de voz
+  if (conVoz) await enviarNotaDeVozRespuesta(cliente, { texto, cierre });
 }
 
 // ---------- Datos del pedido: el bot espera mientras el cliente escribe ----------
