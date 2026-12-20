@@ -3204,6 +3204,31 @@ function registrarActividadHumana(cliente, idMensaje) {
   guardarSesiones();
 }
 const pausadoPorPersona = (s, ahora = Date.now()) => Boolean(s.humanoHasta && ahora < s.humanoHasta);
+// Lo que escribe el equipo a la clienta desde el teléfono de la tienda también es parte de la conversación.
+// Queda en el historial (para la IA). Si dice la ciudad, se anota para no volver a preguntarla.
+// Si trae el pedido completo de camisetas (colores, talla y una cantidad de promo), se anota como un pedido ya dicho.
+// No se contesta nada: la tienda ya habló con la clienta.
+function registrarTextoEquipo(cliente, texto, idMensaje) {
+  if (!cliente || !texto || (idMensaje && enviadosPorBot.has(idMensaje))) return;
+  const s = sesionDe(String(cliente));
+  agregarHistorial(s, "assistant", texto);
+  if (["producto", "formulario", "confirmacion"].includes(s.estado) && s.producto) {
+    // Solo lo que se puede leer con seguridad: la ciudad conocida. El resto del texto no se toma como dirección
+    const ciudad = s.ciudad ? null : ciudadEnTexto(texto);
+    if (ciudad) s.ciudad = ciudad;
+    const producto = s.producto;
+    if (producto.piezas && s.estado !== "confirmacion" && !(s.piezasPedido || []).length) {
+      const pc = piezasDeTextoCamisetas(texto, producto, s.tallaCamisetas || null);
+      const completo = pc && pc.piezas.length && pc.piezas.every((p) => p.tal) && tramoCamiseta(producto, pc.total);
+      if (completo && (!s.cantidad || s.cantidad === pc.total)) {
+        s.cantidad = pc.total;
+        confirmarPiezasCamisetas(s, producto, pc.piezas);
+        console.log("EQUIPO_PEDIDO_ANOTADO", cliente, pc.total);
+      }
+    }
+  }
+  guardarSesiones();
+}
 
 // Confirmación del aire: la escribe el equipo a mano a quien llenó el formulario de la web. Son chats aparte del flujo de venta.
 // Si la persona no responde, el bot hace seguimiento solo del aire. Si responde, solo habla del aire y confirma si quiere pedir.
@@ -3282,6 +3307,7 @@ async function procesar(body) {
         // Si la tienda se presenta y pide fotos o videos, es un proveedor: el bot ya no le contesta
         if (esMensajeProveedor(eco.text?.body)) marcarProveedor(destino);
         registrarActividadHumana(destino, eco.id);
+        registrarTextoEquipo(destino, eco.text?.body || eco.image?.caption, eco.id);
       }
       for (const mensaje of valor.messages || []) {
         const cliente = mensaje.from;
@@ -4570,7 +4596,11 @@ const ARCHIVO_SESIONES = path.join(DATOS_DIR, "sesiones.json");
 function cargarSesiones() {
   try {
     const datos = JSON.parse(fs.readFileSync(ARCHIVO_SESIONES, "utf8"));
-    for (const [cliente, s] of Object.entries(datos)) sesiones.set(cliente, s);
+    for (const [cliente, s] of Object.entries(datos)) {
+      // La sesión guarda una copia del producto: al cargarla se toma la configuración actual (promos, pareja, seguimiento, textos)
+      if (s.producto?.codigo && PRODUCTOS[s.producto.codigo]) s.producto = PRODUCTOS[s.producto.codigo];
+      sesiones.set(cliente, s);
+    }
     console.log("SESIONES_CARGADAS", sesiones.size);
   } catch (err) {
     if (err.code !== "ENOENT") console.error("No se pudieron leer las conversaciones:", err.message);
