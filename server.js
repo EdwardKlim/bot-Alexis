@@ -298,8 +298,17 @@ function conFotosInteriores(r, producto, intents) {
   for (const f of interior) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
   return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
 }
+// Camisetas: preguntar de dónde son (ubicación) manda las fotos de ubicación de la ficha, si las tiene
+function conFotosUbicacion(r, producto, intents) {
+  const ubicacion = producto?.fotos_ubicacion;
+  if (!r || !ubicacion?.length || !intents.includes("ubicacion")) return r;
+  const base = typeof r === "string" ? { texto: r } : r;
+  const fotos = [...(base.fotos || [])];
+  for (const f of ubicacion) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
+  return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
+}
 function respuestaDeVarias(intents, producto, s, texto = "") {
-  return conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s, texto), producto, intents), producto, intents);
+  return conFotosUbicacion(conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s, texto), producto, intents), producto, intents), producto, intents);
 }
 function respuestaDeVariasBase(intents, producto, s, texto = "") {
   if (intents[0] === "video") return respuestaVideo(producto, s, texto);

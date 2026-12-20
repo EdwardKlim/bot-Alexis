@@ -67,6 +67,10 @@
     }
   ],
   "videos": [{ "archivo": "camiseta-01-video-1.mp4" }],
+  "fotos_ubicacion": [
+    { "archivo": "camiseta-01-ubicacion-1.jpg" },
+    { "archivo": "camiseta-01-ubicacion-2.jpg" }
+  ],
   "fotos_referencia": [
     { "archivo": "camiseta-01-referencia-1.jpg" },
     { "archivo": "camiseta-01-referencia-2.jpg" },
