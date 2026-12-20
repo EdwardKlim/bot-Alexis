@@ -2784,6 +2784,7 @@ async function transcribirAudio(mediaId) {
 
 async function responderAudio(cliente, mensaje) {
   const texto = await transcribirAudio(mensaje.audio?.id);
+  mensaje.textoAudio = texto || ""; // lo que dijo el cliente: decide si la respuesta también sale como nota de voz
   if (texto) return responder(cliente, texto, mensaje.referral);
   const s = sesionDe(cliente);
   // Dentro del formulario no interrumpe: el recordatorio se encarga después de la pausa
@@ -2831,6 +2832,13 @@ async function sintetizarVoz(texto) {
   if (!res.ok) throw new Error(`voz ${res.status} ${datos.error?.message || ""}`.trim());
   if (!datos.audioContent) throw new Error("voz sin audio");
   return Buffer.from(datos.audioContent, "base64");
+}
+
+// Solo estos temas salen también como nota de voz. Usa las mismas palabras que el bot ya usa para reconocer cada tema
+const TEMAS_CON_VOZ = ["ubicacion", "pago", "garantia"];
+function preguntaDeTemaConVoz(texto) {
+  const tn = norm(String(texto || ""));
+  return REGLAS_INTENCION.some(([tema, regla]) => TEMAS_CON_VOZ.includes(tema) && regla.test(tn));
 }
 
 // Sube la nota a WhatsApp y devuelve su ID de archivo
@@ -3505,7 +3513,9 @@ async function procesar(body) {
           guardarSesiones();
           continue;
         }
-        await enviarRespuesta(cliente, sesion, respuesta, mensaje.type !== "reaction", mensaje.type === "audio");
+        // Nota de voz solo si el cliente pregunta por ubicación, pago o garantía (texto o audio)
+        const conVoz = preguntaDeTemaConVoz(mensaje.type === "text" ? mensaje.text?.body : mensaje.textoAudio);
+        await enviarRespuesta(cliente, sesion, respuesta, mensaje.type !== "reaction", conVoz);
       }
     }
   }
