@@ -3420,6 +3420,12 @@ async function procesar(body) {
           console.log("GRUPO_MENSAJE_IGNORADO", mensaje.group_id);
           continue;
         }
+        // Números del equipo que reenvían pedidos armados para la hoja de estados (DESPACHO_NUMEROS).
+        // No entran al flujo de venta: si el mensaje no es un pedido, el bot no contesta nada.
+        if (NUMEROS_DESPACHO.includes(cliente)) {
+          if (mensaje.type === "text") await procesarMensajeDespacho(cliente, mensaje.id, mensaje.text?.body);
+          continue;
+        }
         // Un número de ATENDIDOS_A_MANO solo se contesta si vuelve a consultar por un producto (ver esConsultaDeProducto)
         const consultaNueva = esConsultaDeProducto(mensaje);
         if (esAtendidoAMano(cliente) && !consultaNueva) {
@@ -3740,6 +3746,83 @@ async function guardarPedido(pedido, producto = null) {
 
 // Pedidos de camisetas para las consultas por WhatsApp: guarda el resumen que se le confirmó al cliente
 const NUMEROS_CONSULTA = (process.env.CONSULTA_PEDIDOS_NUMEROS || "").split(",").map((n) => n.replace(/\D/g, "")).filter(Boolean);
+
+// Hoja "Estados de pedidos" (despacho): los números de DESPACHO_NUMEROS reenvían el pedido armado y el bot agrega una fila.
+// Nombre en la columna A, resto del pedido en la B. Nunca toca Estado ni Foto. La escritura la hace scripts/estados-pedidos.gs,
+// configurada con PEDIDOS_WEBHOOK_URL_ESTADOS y PEDIDOS_TOKEN_ESTADOS.
+const NUMEROS_DESPACHO = (process.env.DESPACHO_NUMEROS || "").split(",").map((n) => n.replace(/\D/g, "")).filter(Boolean);
+const FORMATO_DESPACHO = "NOMBRE: ...\nTELEFONO: ...\nDIRECCIÓN: ...\nGUÍA: ... (opcional)\nCAMISAS:\n... / TALLA ...";
+const DESPACHO_RECIBIDOS = new Set(); // ids de mensajes ya guardados: si WhatsApp reenvía el aviso, no se duplica la fila
+
+// Separa el pedido en nombre y detalle, en el mismo orden en que llegó.
+// null: no parece un pedido. { faltan }: le faltan datos. { nombre, detalle }: completo.
+function parsearPedidoDespacho(texto) {
+  if (!texto) return null;
+  const lineas = texto.replace(/\*/g, "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const parecePedido = lineas.some((l) => /^(nombre|tel[eé]fono|direcci[oó]n|gu[ií]a|camisas?)\s*:/i.test(l));
+  if (!parecePedido) return null;
+  const tiene = (re) => lineas.some((l) => re.test(l));
+  const linea = lineas.find((l) => /^nombre\s*:/i.test(l));
+  const nombre = linea ? linea.replace(/^nombre\s*:/i, "").trim() : "";
+  const faltan = [];
+  if (!nombre) faltan.push("NOMBRE");
+  if (!tiene(/^tel[eé]fono\s*:/i)) faltan.push("TELEFONO");
+  if (!tiene(/^direcci[oó]n\s*:/i)) faltan.push("DIRECCIÓN");
+  if (!tiene(/^camisas?\s*:/i)) faltan.push("CAMISAS");
+  if (faltan.length) return { faltan };
+  const detalle = lineas.filter((l) => !/^nombre\s*:/i.test(l)).join("\n");
+  return { nombre, detalle };
+}
+
+// Manda la fila al script de la hoja. true solo si responde "ok". No registra el contenido del pedido en los logs
+async function guardarPedidoDespacho(nombre, detalle) {
+  const { url, token } = hojaDe("ESTADOS");
+  if (!url) {
+    console.error("DESPACHO_SIN_HOJA");
+    return false;
+  }
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, accion: "agregar", nombre, detalle }),
+    });
+    const respuesta = (await res.text()).trim();
+    if (res.ok && respuesta.startsWith("ok")) {
+      console.log("DESPACHO_GUARDADO", respuesta);
+      return true;
+    }
+    console.error("DESPACHO_NO_GUARDADO", res.status, respuesta.slice(0, 100));
+    return false;
+  } catch (err) {
+    console.error("DESPACHO_NO_GUARDADO", err.message);
+    return false;
+  }
+}
+
+// Mensaje de un número del equipo: guarda el pedido o le dice qué le falta. Si no es un pedido, no contesta
+async function procesarMensajeDespacho(cliente, idMensaje, texto) {
+  try {
+    if (idMensaje && DESPACHO_RECIBIDOS.has(idMensaje)) {
+      console.log("DESPACHO_REPETIDO", idMensaje);
+      return;
+    }
+    const pedido = parsearPedidoDespacho(texto);
+    if (!pedido) {
+      console.log("DESPACHO_IGNORADO", cliente);
+      return;
+    }
+    if (pedido.faltan) {
+      await enviarTexto(cliente, `Me falta: ${pedido.faltan.join(", ")}.\nAsí debe venir el pedido:\n\n${FORMATO_DESPACHO}`);
+      return;
+    }
+    const guardado = await guardarPedidoDespacho(pedido.nombre, pedido.detalle);
+    if (guardado && idMensaje) DESPACHO_RECIBIDOS.add(idMensaje);
+    await enviarTexto(cliente, guardado ? "Listo ✅ pedido guardado en la hoja." : "No pude guardarlo en la hoja. Vuelve a reenviarlo en unos minutos.");
+  } catch (err) {
+    console.error("DESPACHO_ERROR", err.message);
+  }
+}
 const ARCHIVO_PEDIDOS_CAMISETAS = path.join(DATOS_DIR, "pedidos_camisetas.json");
 let pedidosCamisetas = [];
 
