@@ -3237,6 +3237,21 @@ function responderConfirmacionAire(s, mensaje) {
   return saludo + " ¿Quieres que te confirme tu pedido? Responde sí o no 😊";
 }
 
+// Un mensaje que llega desde el anuncio de otro producto, o que nombra otro producto sin nombrar el aire:
+// el chat de confirmación del aire termina y ese mensaje es una consulta nueva
+function esConsultaDeOtroProducto(mensaje) {
+  const ref = mensaje.referral;
+  if (ref) {
+    const deAnuncio = ref.source_id ? Object.values(PRODUCTOS).find((p) => (p.anuncios || []).includes(String(ref.source_id))) : undefined;
+    const delTexto = deAnuncio ? undefined : productoDeTexto([ref.headline, ref.body].filter(Boolean).join(" "));
+    const producto = deAnuncio || delTexto;
+    if (producto) return producto.codigo !== "AIRE-01";
+  }
+  if (mensaje.type !== "text") return false;
+  const nombrados = productosMencionados(mensaje.text?.body || "");
+  return nombrados.length > 0 && !nombrados.includes("AIRE-01");
+}
+
 async function procesar(body) {
   for (const entrada of body.entry || []) {
     for (const cambio of entrada.changes || []) {
@@ -3310,6 +3325,11 @@ async function procesar(body) {
           continue;
         }
         // Chat de confirmación del aire: el bot solo habla del aire y confirma si quiere pedir (ver responderConfirmacionAire)
+        // Un clic en el anuncio de otro producto (o un mensaje que lo nombra) termina el chat del aire: es una consulta nueva
+        if (sesion.confirmacionAire && esConsultaDeOtroProducto(mensaje)) {
+          console.log("CONFIRMACION_AIRE_FIN_OTRO_PRODUCTO", cliente);
+          sesion = reiniciarConversacion(cliente);
+        }
         if (sesion.confirmacionAire) {
           const respuestaAire = responderConfirmacionAire(sesion, mensaje);
           guardarSesiones();
