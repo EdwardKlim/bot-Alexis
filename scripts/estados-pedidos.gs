@@ -3,11 +3,11 @@
 // Escribe SOLO las columnas A (nombre) y B (detalle) en la primera fila libre.
 // Nunca toca la columna Estado ni la de Foto de evidencia.
 //
-// Instalación: en la hoja, Extensiones > Apps Script, pegar este código, cambiar TOKEN,
+// Instalación: abrir el Apps Script de la hoja nueva, pegar este código, cambiar TOKEN,
 // luego Implementar > Nueva implementación > Aplicación web (Ejecutar como: yo; Quién tiene acceso: Cualquier usuario).
 
 const TOKEN = "PEGA_AQUI_LA_CLAVE";   // la misma que PEDIDOS_TOKEN_ESTADOS en Coolify
-const GID_HOJA = 1733507279;           // pestaña "Estados de pedidos" (el número después de gid= en la URL)
+const GID_HOJA = 1733507279;           // pestaña "DESPACHO BODEGA DICIEMBRE" (A1: "Estados de pedidos: diciembre 2026")
 const PRIMERA_FILA = 5;                // la fila 4 es el encabezado
 
 function doPost(e) {
@@ -50,4 +50,17 @@ function seguro(valor) {
 
 function responder(texto) {
   return ContentService.createTextOutput(texto).setMimeType(ContentService.MimeType.TEXT);
+}
+
+// Solo lee, no escribe. Ejecutar desde el editor (elegir "diagnostico" y Ejecutar) y revisar el registro:
+// dice si el script está ligado a la hoja y si encuentra la pestaña de pedidos.
+function diagnostico() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) {
+    Logger.log("NO está ligado a una hoja: hay que abrirlo desde la hoja nueva.");
+    return;
+  }
+  const hoja = ss.getSheets().find((h) => h.getSheetId() === GID_HOJA);
+  Logger.log("Hoja: " + ss.getName());
+  Logger.log("Pestaña de pedidos: " + (hoja ? hoja.getName() : "NO ENCONTRADA"));
 }
