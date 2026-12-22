@@ -289,10 +289,12 @@ function respuestaEEUU(texto, tn, producto) {
   return { texto: textos };
 }
 // Si el mensaje trae dos preguntas de texto ("el envío y el pago") se contestan las dos. El video va solo
-// Una pregunta de tallas (talla o tallaje) también manda la guía de tallas del producto, si la ficha tiene guia_tallas
-function conGuiaDeTallas(r, producto, intents) {
+// La guía de tallas solo se manda cuando el cliente la pide por su nombre ("guía de tallas", "tabla de tallas").
+// Una pregunta de talla, o decir su talla ("mi talla es XL"), no la manda
+const PIDE_GUIA_TALLAS = /\b(guias?|tablas?)\b[\s\S]{0,20}\b(tall\w*|medidas?)\b|\b(tall\w*|medidas?)\b[\s\S]{0,20}\b(guias?|tablas?)\b/;
+function conGuiaDeTallas(r, producto, texto) {
   const guia = producto?.guia_tallas;
-  if (!r || !guia?.length || !intents.some((k) => k === "talla" || k === "tallaje")) return r;
+  if (!r || !guia?.length || !PIDE_GUIA_TALLAS.test(norm(String(texto || "")))) return r;
   const base = typeof r === "string" ? { texto: r } : r;
   const fotos = [...(base.fotos || [])];
   for (const f of guia) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
@@ -326,7 +328,7 @@ function conFotosSinVariante(r, producto, intents) {
   return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
 }
 function respuestaDeVarias(intents, producto, s, texto = "") {
-  return conFotosSinVariante(conFotosUbicacion(conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s, texto), producto, intents), producto, intents), producto, intents), producto, intents);
+  return conFotosSinVariante(conFotosUbicacion(conFotosInteriores(conGuiaDeTallas(respuestaDeVariasBase(intents, conOferta(producto, s), s, texto), producto, texto), producto, intents), producto, intents), producto, intents);
 }
 // Pregunta por una talla concreta ("¿tienen talla L?"): si la ficha trae tallas_letras y la talla está, se dice que sí
 function tallaConcretaEnPregunta(producto, texto) {
@@ -4633,27 +4635,25 @@ const AJUSTE_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|al cuerpo|floj[oa]s?|holgad[
 // Holgadas o ajustadas: las camisetas son slim fit, a la medida, y no aprietan ni ahorcan el cuerpo. Estas preguntas mandan la foto de referencia (fotos_ajuste)
 const AJUSTADA_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|apretad[oa]s?|apretan?|entallad[oa]s?|pegad[oa]s?|ahorc\w*)\b/;
 const HOLGADA_CAMISETAS = /\b(holgad[oa]s?|floj[oa]s?|al cuerpo)\b/;
-// La primera vez de tallas (grandes o chicas) se mandan las medidas por talla (la guía de tallas) y se pregunta la talla.
-// Después no se repite la foto ni la pregunta de colores: cada vez sale otra frase, para no sonar igual
+// Las preguntas de ajuste no mandan la guía de tallas: solo la manda el cliente cuando la pide.
+// Después de la primera respuesta no se repite la pregunta de colores: cada vez sale otra frase, para no sonar igual
 const RESPUESTAS_AJUSTE_REPETIDA = [
   "Sí, son holgadas 😊. No aprietan el cuerpo.",
   "Como te digo, son holgadas 😊 y no aprietan el cuerpo.",
-  "Es corte holgado 😊. Revisa la guía de tallas para elegir la medida que prefieras.",
+  "Es corte holgado 😊. Si quieres las medidas por talla, escríbeme “guía de tallas”.",
 ];
 function respuestaAjusteCamiseta(s, producto, tn = "") {
   const fotosAjuste = fotosExistentes({ ...producto, fotos: producto.fotos_ajuste || [] });
   if (AJUSTADA_CAMISETAS.test(tn)) return { texto: "Son holgadas 😊. Quedan así, como se ven en las fotos.", fotos: fotosAjuste };
   if (HOLGADA_CAMISETAS.test(tn)) return { texto: "Sí, son holgadas 😊. Son a la medida, pero no aprietan ni ahorcan el cuerpo.", fotos: fotosAjuste };
-  const guia = fotosExistentes({ ...producto, fotos: producto.guia_tallas || [] });
   const veces = s.ajustesCamiseta || 0;
   s.ajustesCamiseta = veces + 1;
-  if (veces === 0 && guia.length) {
+  if (veces === 0) {
     // Si ya anotó colores y falta la talla, la pregunta es la talla (no los colores otra vez)
     const faltaTalla = Boolean(s.cantidad && (s.piezasPendientes?.length || s.piezasPendientesTexto?.length) && !s.tallaCamisetas);
     const cierre = faltaTalla ? "¿En qué talla las quieres? Tenemos tallas slim fit: S, M, L, XL y XXL 😊." : cierreFaltante(s, producto);
-    // La pregunta va dentro del mismo texto, para que la guía salga después de la explicación y no antes de la pregunta
-    const explicacion = "Son holgadas 😊, no aprietan el cuerpo. Estas son las medidas en cm por talla, para que elijas la que mejor te quede.";
-    return { texto: cierre ? `${explicacion} ${cierre}` : explicacion, fotos: guia };
+    const explicacion = "Son holgadas 😊, no aprietan el cuerpo.";
+    return { texto: cierre ? `${explicacion} ${cierre}` : explicacion };
   }
   return { texto: RESPUESTAS_AJUSTE_REPETIDA[Math.max(0, Math.min(veces - 1, RESPUESTAS_AJUSTE_REPETIDA.length - 1))] };
 }

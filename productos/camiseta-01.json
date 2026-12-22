@@ -129,14 +129,8 @@
     "material": "Son de 80% algodón y 20% poliéster, de buena calidad y de corte holgado 😊.",
     "colores": "Tenemos negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino 😊. Mira la foto de colores.",
     "diferencia": "Son de corte holgado, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
-    "medidas": {
-      "texto": "Estas son las medidas en cm por talla 😊.",
-      "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]
-    },
-    "dimension": {
-      "texto": "Estas son las medidas en cm por talla 😊.",
-      "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]
-    },
+    "medidas": "Las medidas en cm por talla están en la guía de tallas 😊. Si quieres verla, escríbeme “guía de tallas”.",
+    "dimension": "Las medidas en cm por talla están en la guía de tallas 😊. Si quieres verla, escríbeme “guía de tallas”.",
     "talla": "Sí tenemos tallas slim fit de la S a la XXL (2XL) 😊. Puedes pedir colores distintos en tallas distintas.",
     "talla_si": "Sí tenemos talla {talla} 😊. Puedes pedir colores distintos en tallas distintas.",
     "talla_fuera": "Esa talla no la tenemos 😊. Tenemos tallas slim fit de la S a la XXL (2XL). ¿Cuál te sirve?",
