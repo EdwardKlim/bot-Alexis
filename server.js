@@ -179,6 +179,8 @@ const REGLAS_INTENCION = [
   // "¿la tela es cómoda?", "¿pica?", "¿hace calor?": en las telas se contesta que no hacen calor y son cómodas.
   // Va después de "enfria" (el aire también dice "calor") y solo cuenta en los productos de tela (ver aplicaIntencion)
   ["comodidad", /comod|\bpic(a|an|ar)\b|\bcalor\b|\bcalurosa?s?\b|\bsudor|\bsofoc|\bcalient/],
+  // Abrir o revisar el paquete antes de pagar: va antes de "comprar" (que también atrapa "pedido"). Solo se contesta si el cliente lo pregunta
+  ["abrir", /\babrir\w*|\bdesempa(c|q)\w*|\bdestap\w*|\brevis\w*[\s\S]{0,40}\b(paquete|caja)\b|\b(paquete|caja)\b[\s\S]{0,40}\brevis\w*|\brevis\w*[\s\S]{0,40}\bantes de pag/],
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
   // Precio de una sola pieza ("cuánto cuesta una camiseta"). Solo con cantidad de una: sin números mayores, promos, pack,
   // envío ni pago (esos tienen su respuesta). Solo aplica donde la ficha tiene respuestas.precio_unitario (ver aplicaIntencion)
@@ -223,6 +225,7 @@ const RESPUESTAS_GENERALES = {
   tallaje: "Déjame confirmarlo con el equipo para que la talla te quede bien 😊. Mientras tanto, ¿qué talla usas normalmente?",
   diferencia: "Las medidas exactas por talla te las confirma el equipo 😊.",
   comodidad: "No hacen calor y son muy cómodas 😊.",
+  abrir: "Servientrega no deja abrir los pedidos 😊. Si tienes cobertura con nuestro correo propio, te podemos dar la opción de abrir el pedido, pero te avisamos con antelación.",
 };
 function respuestaDe(producto, intent) {
   // "cómo es" resume la oferta de cualquier producto (ver resumenOferta)
@@ -1825,6 +1828,7 @@ function promptIA(s, modo = "venta") {
     "- Reacciona primero a lo que dijo el cliente: si da las gracias, respóndele; si duda, aclara; si pone una objeción, responde con un beneficio real del producto.",
     "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas, precios ni características técnicas (peso, amortiguación, materiales) que no estén en los datos.",
     reglaOriginalidad(s.producto),
+    "- No digas que el cliente puede abrir, revisar o probar el paquete antes de pagar. Si pregunta por abrirlo, responde que Servientrega no deja abrir los pedidos; si tiene cobertura con nuestro correo propio, le podemos dar esa opción, pero le avisamos con antelación.",
     "- No digas de dónde vienen los productos (país de origen, si son importados o de qué país) salvo que esté en los datos de abajo. Si preguntan, di que el equipo lo confirma.",
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres Alexis, el asistente de ventas de Vivo Store.",
@@ -2738,7 +2742,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   // Asesoría: el bot ya preguntó para qué lo necesita. Lo que conteste lo asesora la IA. El precio, el envío, el pago,
   // la garantía, el retiro, la ubicación y el video siguen con las reglas
   // Si lo que escribe son datos de entrega (nombre, teléfono, provincia, agencia), no es una respuesta sobre el uso: entran al formulario
-  if (s.estado === "producto" && s.asesoria === "preguntada" && !esDatoSuelto(texto) && !["precio", "precio_unitario", "envio", "pago", "garantia", "retiro", "ubicacion", "video", "comprar"].includes(intencion(tn, producto))) {
+  if (s.estado === "producto" && s.asesoria === "preguntada" && !esDatoSuelto(texto) && !["precio", "precio_unitario", "envio", "pago", "garantia", "retiro", "ubicacion", "video", "comprar", "abrir"].includes(intencion(tn, producto))) {
     const ia = await respuestaIA(s);
     if (ia) {
       s.asesoria = "lista";

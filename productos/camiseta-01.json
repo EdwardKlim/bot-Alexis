@@ -55,8 +55,8 @@
     "mensajes": ["hola quiero comprar 5 camisetas por 49 90 en quito", "hola quiero comprar 3 camisetas por 34 99 en quito"],
     "intro": "¡Hola! Claro que sí 😊. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.",
     "respuestas": {
-      "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Envío gratis y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
-      "envio": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. El envío es gratis y pagas al recibir. Puedes revisar el paquete antes de pagar 😊.",
+      "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Envío gratis y pagas al recibir.\n\nTallas: S, M, L, XL y XXL.",
+      "envio": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. El envío es gratis y pagas al recibir. 😊.",
       "tiempo_entrega": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días."
     }
   },
@@ -110,17 +110,17 @@
     "oversight"
   ],
   "respuestas": {
-    "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis y pagas al recibir. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
+    "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis y pagas al recibir. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.\n\nTallas: S, M, L, XL y XXL.",
     "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3 y 5 😊",
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
     "precio": "Las promos son: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵.",
     "precio_unitario": "Una camiseta cuesta $24.99 con envío gratis y pagas al recibir 💵. Te recomiendo el pack: 3 por $34.99 o 5 por $49.90, así cada una te sale más barata 😊.",
-    "envio": "El envío es gratis. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Pagas al recibir, y puedes revisar el paquete antes de pagar 😊.",
+    "envio": "El envío es gratis. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Pagas al recibir, 😊.",
     "tiempo_entrega": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.",
     "retiro": "Sí, puedes retirarlo en una agencia de Servientrega 😊.",
-    "garantia": "Tenemos garantía de 7 días 😊. Y puedes revisar el paquete antes de pagar.",
-    "confianza": "Sí, somos una empresa confiable 😊. Puedes revisar el paquete antes de pagar.",
+    "garantia": "Tenemos garantía de 7 días 😊.",
+    "confianza": "Sí, somos una empresa confiable 😊.",
     "ubicacion": "Somos un emprendimiento pequeño de Quito 📍. No contamos con local físico aún 😊.",
     "ubicacion_quito": "Lo que sí podemos hacer es entregarte a domicilio para que revises y te pruebes las camisetas, y si te gustan, pagas en ese momento 😊.",
     "ubicacion_otras": "Te lo enviamos a domicilio a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚.",
