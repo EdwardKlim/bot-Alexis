@@ -46,7 +46,7 @@ const TEXTOS = {
   audioNoEntendi: "No alcancé a escuchar tu audio 😊. ¿Me lo escribes, por favor?",
 };
 
-const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.,;]+(?=\s|$)/g, " ");
 
 // Quita artículos para que "kit para la lluvia" y "kit para lluvia" coincidan
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
@@ -165,6 +165,8 @@ function sesionDe(cliente) {
 
 // Qué pregunta hace el cliente (texto ya normalizado: sin tildes y en minúsculas)
 const REGLAS_INTENCION = [
+  // Cambio de talla: va antes que "talla" y "garantía" (que también nombran el cambio); se escala al equipo
+  ["cambio_talla", /\b(cambi\w*|devol\w*)\b[\s\S]{0,30}\btallas?\b|\bmandar? a cambiar\b/],
   ["video", /video/],
   // Manga larga o cuello en V: la tienda no tiene esos modelos. Solo la contesta la ficha que tiene respuestas.sin_variante (la camiseta)
   ["sin_variante", /\bmangas? ?largas?\b|\bcuello (de |tipo |en )?v\b|\bescote (de |tipo |en )?v\b/],
@@ -190,12 +192,12 @@ const REGLAS_INTENCION = [
   ["envio", /envio|entrega|llega|demora|tarda|cuantos dias|cuando llega|domicilio/],
   ["pago", /\bpag|efectivo|cobr|contra ?entrega/],
   ["retiro", /retir|agencia/],
-  ["garantia", /garantia|cambi|devol|danad|defect/],
+  ["garantia", /garantia|danad|defect|\bdevol\w*(?![\s\S]{0,30}\btallas?\b)|\bcambi\w*(?![\s\S]{0,30}\btallas?\b)/],
   ["ubicacion", /donde estan|donde queda|donde estas|donde son|donde somos|donde es\b|ubicad|de donde|pelileo/],
   ["confianza", /confiable|confianza|estafa|fiable|es real|verdad|seguro/],
   ["pintura", /pintura|\braya|\brall?a|rayar|rasp|maltrat/],
   ["dimension", /dimension|tamano|tamanio|cuanto mide/],
-  ["tallaje", /\b(talla|tallas|zapatos?|calzado|numero)\b.*\b(grand|chic|peque|comun|normal|ajust)|\b(vienen|quedan?|ajustan?)\b.*\b(grand|chic|peque)/],
+  ["tallaje", /(?![\s\S]*\b(?:quier|quis|llevo|lleve)\w*)(?:\b(talla|tallas|zapatos?|calzado|numero)\b.*\b(grand|chic|peque|comun|normal|ajust)|\b(vienen|quedan?|ajustan?)\b.*\b(grand|chic|peque))/],
   // "¿fotos de la parte interna?", "¿cómo se ve por dentro?", "¿es grueso?", "¿es de buena calidad?": solo lo contestan los productos con respuesta de interior.
   // Va antes que "material", que también contesta "grueso"
   ["interior", /parte interna|fotos? internas?|fotos? interiores?|\binterna\b|\binteriores?\b|por dentro|\bgrueso|calidad/],
@@ -253,6 +255,8 @@ function intencionesDelMensaje(tn, producto) {
   const sinPrecio = lista.includes("precio_unitario") ? lista.filter((k) => k !== "precio") : lista;
   // "¿enfría de verdad?" pregunta por el producto: no suma la respuesta de confianza en la tienda
   const sinConfianza = sinPrecio.includes("enfria") ? sinPrecio.filter((k) => k !== "confianza") : sinPrecio;
+  // Cambio de talla: la respuesta es escalar al equipo; no se suman las tallas ni la garantía que también nombran el cambio
+  if (sinConfianza.includes("cambio_talla")) return sinConfianza.filter((k) => k !== "talla" && k !== "garantia");
   return quitaTalla ? sinConfianza.filter((k) => k !== "talla") : sinConfianza;
 }
 // Tallas de EE. UU. (zapatos): cada talla de EE. UU. tiene su equivalente en Ecuador, en la tabla tallas_eeuu de la ficha
@@ -355,7 +359,7 @@ function respuestaDeVariasBase(intents, producto, s, texto = "") {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "precio_unitario", "envio", "garantia", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro", "sin_variante"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "precio_unitario", "envio", "garantia", "cambio_talla", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro", "sin_variante"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 // "Ya lo mandé", "ya le di mis datos", "qué datos si ya lo mandé" (también con errores: "fatos", "mande")
@@ -2747,7 +2751,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   // Asesoría: el bot ya preguntó para qué lo necesita. Lo que conteste lo asesora la IA. El precio, el envío, el pago,
   // la garantía, el retiro, la ubicación y el video siguen con las reglas
   // Si lo que escribe son datos de entrega (nombre, teléfono, provincia, agencia), no es una respuesta sobre el uso: entran al formulario
-  if (s.estado === "producto" && s.asesoria === "preguntada" && !esDatoSuelto(texto) && !["precio", "precio_unitario", "envio", "pago", "garantia", "retiro", "ubicacion", "video", "comprar", "abrir"].includes(intencion(tn, producto))) {
+  if (s.estado === "producto" && s.asesoria === "preguntada" && !esDatoSuelto(texto) && !["precio", "precio_unitario", "envio", "pago", "garantia", "cambio_talla", "retiro", "ubicacion", "video", "comprar", "abrir"].includes(intencion(tn, producto))) {
     const ia = await respuestaIA(s);
     if (ia) {
       s.asesoria = "lista";
@@ -4425,11 +4429,14 @@ function piezasDeTextoCamisetas(texto, producto, tallaDefault = null) {
   return { piezas, total: piezas.reduce((t, p) => t + p.n, 0) };
 }
 // Cómo se dice cada pieza: "2 negras", "1 terracota (vino)", "1 caqui" si el cliente escribió mal "cafe"
+// Varias camisetas de un color que se dijo en singular ("en blanco") se nombran en femenino plural ("5 blancas")
+const FORMA_PLURAL_PIEZA = { negro: "negras", blanco: "blancas" };
 function nombrePieza(p) {
   let nombre;
+  const forma = p.n > 1 && FORMA_PLURAL_PIEZA[p.forma] ? FORMA_PLURAL_PIEZA[p.forma] : p.forma;
   if (p.typo) nombre = p.color;
-  else if (esVarianteDeColor(p.forma, p.color)) nombre = p.color.includes(" ") ? p.color : p.forma;
-  else nombre = `${p.color} (${p.forma})`;
+  else if (esVarianteDeColor(p.forma, p.color)) nombre = p.color.includes(" ") ? p.color : forma;
+  else nombre = `${p.color} (${forma})`;
   return `${p.n} ${nombre}`;
 }
 // Resumen de las piezas: "1 negra, 1 terracota (vino), 1 blanco, todas en XXL" o "2 negras M y 3 blancas L"
@@ -4477,6 +4484,12 @@ function resolverPiezas(s, producto, piezasDichas) {
 // El cliente dice solo una talla: vale para todas las camisetas. Si ya hay colores anotados, se aplica a esos
 function aplicarTallaTodas(s, producto, talla) {
   if (s.piezasPendientesTexto) {
+    // Colores sin cantidad ("yo las quiero en blanco"): la talla queda anotada para ellos y se pregunta cuántas
+    if (!s.cantidad && s.piezasPendientesTexto.every((p) => !p.explicito)) {
+      s.tallaCamisetas = talla;
+      s.piezasPendientesTexto = s.piezasPendientesTexto.map((p) => ({ ...p, tal: p.tal || talla }));
+      return { texto: `Perfecto, todas en ${talla} 😊. ${producto.respuestas.cierre_cantidad}` };
+    }
     // Si ninguna pieza tenía talla, se dice que la talla quedó para todas: así la respuesta no es igual a la anterior (y no se calla)
     const sinTallaAntes = s.piezasPendientesTexto.every((p) => !p.tal);
     const r = resolverPiezas(s, producto, s.piezasPendientesTexto.map((p) => ({ ...p, tal: p.tal || talla })));
@@ -4549,7 +4562,14 @@ function leerPiezasFormularioBase(s, producto, texto) {
   // Una lista de colores sin números ("Blanco\nAbano\nVerde pino") también son las piezas del pedido, igual que fuera del formulario
   const listaDeColores = Boolean(pc) && esListaDeColoresCamiseta(sinCasa);
   const hayPiezas = Boolean(soloTalla || cant || (pc && pc.piezas.some((p) => p.explicito)) || (pc && s.piezasPendientesTexto) || listaDeColores);
+  // Un solo color sin cantidad ni talla ("yo las quiero en blanco"): se guarda y se pregunta cuántas, como en la respuesta normal
+  if (pc && !cant && !soloTalla && pc.piezas.length === 1 && !pc.piezas[0].explicito && !s.piezasPendientesTexto && !s.cantidad) {
+    s.piezasPendientesTexto = pc.piezas;
+    return { pregunta: `Anoté ${pc.piezas[0].color} 😊. ${producto.respuestas.cierre_cantidad}` };
+  }
   if (!hayPiezas) return null;
+  // Un color dicho antes que la cantidad ("yo las quiero en blanco" y luego "5 camisetas") es de esa cantidad
+  if (cant && !(pc && pc.piezas.length) && s.piezasPendientesTexto?.length === 1 && !s.piezasPendientesTexto[0].explicito) s.piezasPendientesTexto = [{ ...s.piezasPendientesTexto[0], n: cant, explicito: true, tal: s.piezasPendientesTexto[0].tal || s.tallaCamisetas || null }];
   // Las piezas que quedaron sin talla reciben la talla que dice el cliente; las demás se suman a las que ya hay
   // Las piezas ya anotadas se conservan aunque llegue otra cantidad: nunca se descartan en silencio. Si un color se repite, la última vez lo reemplaza
   const nuevasPiezas = pc ? pc.piezas : [];
@@ -4585,7 +4605,7 @@ function leerPiezasFormularioBase(s, producto, texto) {
   s.piezasPendientesTexto = null;
   s.piezasPedido = piezas;
   s.piezas = detallePiezas(piezas);
-  return { anota: `Anotado: ${cantidad} camisetas por $${tramo(cantidad).precio.toFixed(2)} (${s.piezas}) 😊.` };
+  return { anota: `Anotado: ${cantidad} camisetas por $${tramo(cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA}` };
 }
 
 // Un color que no hay ("crema") no se descarta en silencio: se dice antes de las piezas. Como en la respuesta normal, la lista de colores sale una sola vez
@@ -4768,7 +4788,11 @@ function responderCamisetasBase(s, producto, texto) {
   if (talla) return aplicarTallaTodas(s, producto, talla);
   let pc = conColores ? piezasDeTextoCamisetas(texto, producto, s.tallaCamisetas || null) : null;
   // Un solo color sin talla ni cantidad ("quiero negro") todavía no es un pedido. Con la cantidad ya anotada ("5 camisetas" y luego "1 beige claro"), sí es una pieza del pedido
-  if (pc && !cant && !conTalla && pc.total === 1 && !s.piezasPendientesTexto && !s.cantidad) pc = null;
+  // Un solo color sin talla ni cantidad ("yo las quiero en blanco"): se guarda y se pregunta cuántas. La cantidad que llegue después es de ese color
+  if (pc && !cant && !conTalla && pc.total === 1 && !s.piezasPendientesTexto && !s.cantidad) {
+    s.piezasPendientesTexto = pc.piezas;
+    return { texto: `Anoté ${enumerar(pc.piezas.map((p) => p.color))} 😊. ${r.cierre_cantidad}` };
+  }
   // "Quiero todas menos caqui y verde", o "menos blanca y negra" con la cantidad ya anotada: lo que queda son las camisetas, una de cada color.
   // Solo si la cantidad coincide con los colores que quedan (o, sin cantidad, dijo "todos"); si no, se pregunta cuáles
   if (descartes.length && !conColores && !s.piezasPedido) {
@@ -4802,6 +4826,8 @@ function responderCamisetasBase(s, producto, texto) {
     }
     s.cantidad = cant;
   }
+  // Un color dicho antes que la cantidad ("yo las quiero en blanco" y luego "5 camisetas") es de esa cantidad (con o sin talla en el mensaje)
+  if (cant && !pc && s.piezasPendientesTexto?.length === 1 && !s.piezasPendientesTexto[0].explicito) s.piezasPendientesTexto = [{ ...s.piezasPendientesTexto[0], n: cant, explicito: true, tal: s.piezasPendientesTexto[0].tal || s.tallaCamisetas || null }];
   // Cantidad y talla en el mismo mensaje ("quiero 5 xxl"): la talla vale para todas las piezas
   const tallaDicha = !conColores && !/[?¿]/.test(texto) ? tallaDeMensaje(tn) : null;
   if (cant && tallaDicha) {
