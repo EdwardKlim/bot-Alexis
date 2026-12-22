@@ -1413,15 +1413,19 @@ function listaFormulario(s, producto) {
 function pedirFormulario(s, r) {
   s.preguntasSinCierre = 0; // al pedir el formulario se reinicia la cuenta de preguntas
   const lista = listaFormulario(s, s.producto);
-  if (lista) return lista;
+  if (lista) return `${lista}\n\n${PLAZO_DEMORA}`;
   const listo = Boolean((s.talla || tallaSinElegir(s.producto)) && s.ciudad && (!s.producto?.modelos || s.modelo));
-  if (s.retiro) return listo && r.formulario_retiro_listo ? r.formulario_retiro_listo : r.formulario_retiro;
-  return listo && r.formulario_listo ? r.formulario_listo : r.formulario;
+  const texto = s.retiro
+    ? (listo && r.formulario_retiro_listo ? r.formulario_retiro_listo : r.formulario_retiro)
+    : (listo && r.formulario_listo ? r.formulario_listo : r.formulario);
+  return `${texto}\n\n${PLAZO_DEMORA}`;
 }
 
 // Lo que el cliente necesita saber al dar su ciudad (todos los productos): hay cobertura, por qué transportadoras llega y cómo paga
 // El envío gratis y el pago al recibir van en un mensaje aparte, para dar seguridad al cliente
 const ENVIO_SEGURO = "El envío es gratis y pagas al recibir el producto en tus manos, no antes, para tu seguridad 😊.";
+// El plazo se recalca al mandar el pedido para confirmar y al pedir los datos, para todos los productos
+const PLAZO_DEMORA = "Tu envío demora de 3 a 4 días 📦.";
 const textoCobertura = (ciudad) => [
   `Para ${ciudad} sí tenemos cobertura con entrega por Servientrega, Gintracom o Laar Courier 🚚.`,
   ENVIO_SEGURO,
@@ -3276,7 +3280,7 @@ function fijarPiezasColores(s, producto, colores, talla) {
   s.piezasPendientes = null;
   s.piezasPedido = todos.map((c) => ({ color: c, forma: c, n: 1, tal: talla, typo: false }));
   s.confirmarPiezas = true;
-  return { texto: `Los colores que marcaste son ${enumerar(todos)}, todas en ${talla}. ¿Están bien así?` };
+  return { texto: `Los colores que marcaste son ${enumerar(todos)}, todas en ${talla}. ${PLAZO_DEMORA} ¿Están bien así?` };
 }
 
 // Si no se pudo leer la foto, se usa lo que el cliente escribió con ella (el pie de foto): colores o talla
@@ -4441,7 +4445,7 @@ function confirmarPiezasCamisetas(s, producto, piezas) {
   s.piezasPedido = piezas;
   s.confirmarPiezas = true;
   s.piezasPendientesTexto = null;
-  return { texto: `Anotado: ${s.cantidad} camisetas por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ¿Están bien así?` };
+  return { texto: `Anotado: ${s.cantidad} camisetas por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
 }
 // Con las piezas que hay: si no cuadran con la cantidad, pregunta solo lo que falta; si falta talla, la pide; si no, confirma
 function resolverPiezas(s, producto, piezasDichas) {
@@ -4823,7 +4827,7 @@ function responderCamisetasBase(s, producto, texto) {
   // Con colores y tallas, el bot confirma antes de pedir la ciudad
   if (s.piezas) {
     s.confirmarPiezas = true;
-    return { texto: `Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊. ¿Están bien así?` };
+    return { texto: `Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
   }
   // Si ya dio talla, no se vuelve a preguntar: solo faltan los colores
   // La talla ya dicha va en la confirmación ("en talla XXL"); la pregunta de colores queda al final
