@@ -28,7 +28,9 @@
     "precio": 29.9
   },
   "piezas": true,
+  "aviso_plazo": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.",
   "sin_talla": true,
+  "tallas_letras": ["S", "M", "L", "XL", "XXL"],
   "sinonimos_colores": {
     "negro": ["negra", "negros", "negras", "black"],
     "blanco": ["blanca", "blancos", "blancas", "white"],
@@ -51,11 +53,11 @@
   "oferta_anuncios": {
     "anuncios": ["52629153461142", "52629153460542", "52629153461542", "52629153460942", "120253407548710203", "120253407548700203", "120253407548720203", "120253407548680203"],
     "mensajes": ["hola quiero comprar 5 camisetas por 49 90 en quito", "hola quiero comprar 3 camisetas por 34 99 en quito"],
-    "intro": "¡Hola! Claro que sí 😊. Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚; si se demora un poco más, te avisamos (máximo 48 horas).",
+    "intro": "¡Hola! Claro que sí 😊. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.",
     "respuestas": {
-      "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚; si se demora un poco más, te avisamos (máximo 48 horas). Envío gratis y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
-      "envio": "Entrega inmediata: según tu cobertura, preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas. El envío es gratis y pagas al recibir. Puedes revisar el paquete antes de pagar 😊.",
-      "tiempo_entrega": "Entrega inmediata: preparamos tu pedido en menos de 24 horas 🚚. Si se demora un poco más, te avisamos; como máximo tarda 48 horas."
+      "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Envío gratis y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
+      "envio": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. El envío es gratis y pagas al recibir. Puedes revisar el paquete antes de pagar 😊.",
+      "tiempo_entrega": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días."
     }
   },
   "fotos": [
@@ -108,18 +110,20 @@
     "oversight"
   ],
   "respuestas": {
-    "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis, llega en 3 a 4 días 🚚 y pagas al recibir. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
+    "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis y pagas al recibir. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Puedes revisar el paquete antes de pagar.\n\nTallas: S, M, L, XL y XXL.",
     "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3 y 5 😊",
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
     "precio": "Las promos son: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵.",
     "precio_unitario": "Una camiseta cuesta $24.99 con envío gratis y pagas al recibir 💵. Te recomiendo el pack: 3 por $34.99 o 5 por $49.90, así cada una te sale más barata 😊.",
-    "envio": "El envío es gratis y demora 3 a 4 días 🚚. Pagas al recibir, y puedes revisar el paquete antes de pagar 😊.",
-    "tiempo_entrega": "Demora 3 a 4 días 🚚.",
+    "envio": "El envío es gratis. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Pagas al recibir, y puedes revisar el paquete antes de pagar 😊.",
+    "tiempo_entrega": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.",
     "retiro": "Sí, puedes retirarlo en una agencia de Servientrega 😊.",
     "garantia": "Tenemos garantía de 7 días 😊. Y puedes revisar el paquete antes de pagar.",
     "confianza": "Sí, somos una empresa confiable 😊. Puedes revisar el paquete antes de pagar.",
-    "ubicacion": "Estamos en Pelileo 📍. Te lo enviamos a domicilio a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚.",
+    "ubicacion": "Somos un emprendimiento pequeño de Quito 📍. No contamos con local físico aún 😊.",
+    "ubicacion_quito": "Lo que sí podemos hacer es entregarte a domicilio para que revises y te pruebes las camisetas, y si te gustan, pagas en ese momento 😊.",
+    "ubicacion_otras": "Te lo enviamos a domicilio a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚.",
     "material": "Son de 80% algodón y 20% poliéster, de buena calidad y de corte holgado 😊.",
     "colores": "Tenemos negro, blanco, gris oscuro, caqui, terracota, verde pino y azul marino 😊. Mira la foto de colores.",
     "diferencia": "Son de corte holgado, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
@@ -131,8 +135,9 @@
       "texto": "Estas son las medidas en cm por talla 😊.",
       "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]
     },
-    "talla": "Tenemos talla S, M, L, XL y XXL 😊. Puedes pedir colores distintos en tallas distintas.",
-    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos S, M, L, XL y XXL. ¿Cuál te sirve?",
+    "talla": "Sí tenemos tallas de la S a la XXL (2XL) 😊. Puedes pedir colores distintos en tallas distintas.",
+    "talla_si": "Sí tenemos talla {talla} 😊. Puedes pedir colores distintos en tallas distintas.",
+    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos de la S a la XXL (2XL). ¿Cuál te sirve?",
     "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia",
     "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia de Servientrega donde lo retiras",
     "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",
