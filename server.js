@@ -1829,6 +1829,7 @@ function promptIA(s, modo = "venta") {
     "- Usa solo los datos de abajo. No inventes descuentos, stock, fechas, precios ni características técnicas (peso, amortiguación, materiales) que no estén en los datos.",
     reglaOriginalidad(s.producto),
     "- No digas que el cliente puede abrir, revisar o probar el paquete antes de pagar. Si pregunta por abrirlo, responde que Servientrega no deja abrir los pedidos; si tiene cobertura con nuestro correo propio, le podemos dar esa opción, pero le avisamos con antelación.",
+    ...(s.producto?.piezas ? ["- Las camisetas son slim fit y no hay tallas oversize: nunca ofrezcas oversize ni digas que son oversize. Si preguntan si son holgadas, di que sí, que son a la medida pero no aprietan ni ahorcan el cuerpo. Si preguntan si son ajustadas, di solo que son holgadas y que quedan así, como se ven en las fotos."] : []),
     "- No digas de dónde vienen los productos (país de origen, si son importados o de qué país) salvo que esté en los datos de abajo. Si preguntan, di que el equipo lo confirma.",
     "- Máximo un emoji por oración y pocos en total.",
     "- Si preguntan si eres una persona o un bot, responde con honestidad: eres Alexis, el asistente de ventas de Vivo Store.",
@@ -3246,7 +3247,7 @@ function fijarColoresConCantidad(s, producto, colores, talla) {
   }
   if (!tallaUsar) {
     s.piezasPendientes = todos;
-    return { texto: `Los colores que marcaste son ${enumerar(todos)}. ¿En qué talla las quieres? Tenemos S, M, L, XL y XXL 😊.` };
+    return { texto: `Los colores que marcaste son ${enumerar(todos)}. ¿En qué talla las quieres? Tenemos tallas slim fit: S, M, L, XL y XXL 😊.` };
   }
   s.tallaCamisetas = tallaUsar;
   s.piezasPendientes = null;
@@ -3263,7 +3264,7 @@ function fijarPiezasColores(s, producto, colores, talla) {
     if (/talla/i.test(ultimoMensajeBot(s))) {
       return { texto: nuevos.length ? `Anoté ${enumerar(nuevos)} 😊. Cuando me digas la talla, te confirmo el pedido.` : "Ese color ya lo tengo anotado 😊. Cuando me digas la talla, te confirmo el pedido." };
     }
-    return { texto: `Los colores que marcaste son ${enumerar(todos)}. ¿En qué talla las quieres? Tenemos S, M, L, XL y XXL 😊.` };
+    return { texto: `Los colores que marcaste son ${enumerar(todos)}. ¿En qué talla las quieres? Tenemos tallas slim fit: S, M, L, XL y XXL 😊.` };
   }
   const error = mensajeSinTramo(producto, todos.length);
   if (error) {
@@ -3286,7 +3287,7 @@ function respuestaFotoSinLectura(s, producto, pie) {
   let r = texto ? responderCamisetas(s, producto, texto) : null;
   if (!r && talla) r = aplicarTallaTodas(s, producto, talla);
   if (r) return { ...r, texto: `Recibí tu foto 😊. ${r.texto}` };
-  return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos S, M, L, XL y XXL." };
+  return { texto: "Recibí tu foto 😊. ¿Me confirmas qué colores quieres y en qué talla? Tenemos tallas slim fit: S, M, L, XL y XXL." };
 }
 
 async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
@@ -3306,7 +3307,7 @@ async function responderFotoCamisetas(cliente, s, bytes, mime, leyenda) {
   // Con la cantidad ya anotada, una foto sin colores marcados no vuelve a preguntar cuántas: se pide lo que falta
   if (s.cantidad) {
     if (s.piezasPedido) return { texto: "Recibí tu foto 😊. ¿Quieres cambiar algún color del pedido?" };
-    if (!talla && !s.tallaCamisetas) return { texto: "Recibí tu foto 😊. ¿En qué talla las quieres? Tenemos S, M, L, XL y XXL." };
+    if (!talla && !s.tallaCamisetas) return { texto: "Recibí tu foto 😊. ¿En qué talla las quieres? Tenemos tallas slim fit: S, M, L, XL y XXL." };
     return { texto: "Recibí tu foto 😊. ¿Qué colores quieres? Márcalos en la carta de colores 😊." };
   }
   // Una foto sin color claro, con colores ya anotados: no se repite la pregunta de talla o cantidad de la IA
@@ -4465,7 +4466,7 @@ function resolverPiezas(s, producto, piezasDichas) {
     s.piezasPendientesTexto = piezas;
     const sinTalla = piezas.filter((p) => !p.tal);
     const quien = sinTalla.length === piezas.length ? "las quieres" : `le pongo a ${enumerar(sinTalla.map(nombrePieza))}`;
-    return { texto: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos S, M, L, XL y XXL 😊.` };
+    return { texto: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos tallas slim fit: S, M, L, XL y XXL 😊.` };
   }
   return confirmarPiezasCamisetas(s, producto, piezas);
 }
@@ -4575,7 +4576,7 @@ function leerPiezasFormularioBase(s, producto, texto) {
     s.piezasPendientesTexto = piezas;
     const sinTalla = piezas.filter((p) => !p.tal);
     const quien = sinTalla.length === piezas.length ? "las quieres" : `le pongo a ${enumerar(sinTalla.map(nombrePieza))}`;
-    return { pregunta: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos S, M, L, XL y XXL 😊.` };
+    return { pregunta: `Anoté ${detallePiezas(piezas)}. ¿En qué talla ${quien}? Tenemos tallas slim fit: S, M, L, XL y XXL 😊.` };
   }
   s.piezasPendientesTexto = null;
   s.piezasPedido = piezas;
@@ -4604,24 +4605,30 @@ function leerPiezasFormulario(s, producto, texto) {
 }
 
 // Preguntas de ajuste ("pero son ajustadas", "al cuerpo", "o son flojas"): no hablan de colores ni de cantidad
-const AJUSTE_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|al cuerpo|floj[oa]s?|holgad[oa]s?|apretad[oa]s?|apretan?|entallad[oa]s?|pegad[oa]s?|grand[ea]s?|chic[oa]s?)\b/;
-// La primera vez se mandan las medidas por talla (la guía de tallas) y se pregunta la talla.
+const AJUSTE_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|al cuerpo|floj[oa]s?|holgad[oa]s?|apretad[oa]s?|apretan?|ahorc\w*|entallad[oa]s?|pegad[oa]s?|grand[ea]s?|chic[oa]s?)\b/;
+// Holgadas o ajustadas: las camisetas son slim fit, a la medida, y no aprietan ni ahorcan el cuerpo. Estas preguntas mandan la foto de referencia (fotos_ajuste)
+const AJUSTADA_CAMISETAS = /\b(ajustad[oa]s?|ajustan?|apretad[oa]s?|apretan?|entallad[oa]s?|pegad[oa]s?|ahorc\w*)\b/;
+const HOLGADA_CAMISETAS = /\b(holgad[oa]s?|floj[oa]s?|al cuerpo)\b/;
+// La primera vez de tallas (grandes o chicas) se mandan las medidas por talla (la guía de tallas) y se pregunta la talla.
 // Después no se repite la foto ni la pregunta de colores: cada vez sale otra frase, para no sonar igual
 const RESPUESTAS_AJUSTE_REPETIDA = [
-  "Sí, es de corte holgado 😊. Queda flojo al cuerpo.",
-  "Como te digo, el corte es holgado 😊, así que queda flojo al cuerpo.",
+  "Sí, son holgadas 😊. No aprietan el cuerpo.",
+  "Como te digo, son holgadas 😊 y no aprietan el cuerpo.",
   "Es corte holgado 😊. Revisa la guía de tallas para elegir la medida que prefieras.",
 ];
-function respuestaAjusteCamiseta(s, producto) {
+function respuestaAjusteCamiseta(s, producto, tn = "") {
+  const fotosAjuste = fotosExistentes({ ...producto, fotos: producto.fotos_ajuste || [] });
+  if (AJUSTADA_CAMISETAS.test(tn)) return { texto: "Son holgadas 😊. Quedan así, como se ven en las fotos.", fotos: fotosAjuste };
+  if (HOLGADA_CAMISETAS.test(tn)) return { texto: "Sí, son holgadas 😊. Son a la medida, pero no aprietan ni ahorcan el cuerpo.", fotos: fotosAjuste };
   const guia = fotosExistentes({ ...producto, fotos: producto.guia_tallas || [] });
   const veces = s.ajustesCamiseta || 0;
   s.ajustesCamiseta = veces + 1;
   if (veces === 0 && guia.length) {
     // Si ya anotó colores y falta la talla, la pregunta es la talla (no los colores otra vez)
     const faltaTalla = Boolean(s.cantidad && (s.piezasPendientes?.length || s.piezasPendientesTexto?.length) && !s.tallaCamisetas);
-    const cierre = faltaTalla ? "¿En qué talla las quieres? Tenemos S, M, L, XL y XXL 😊." : cierreFaltante(s, producto);
+    const cierre = faltaTalla ? "¿En qué talla las quieres? Tenemos tallas slim fit: S, M, L, XL y XXL 😊." : cierreFaltante(s, producto);
     // La pregunta va dentro del mismo texto, para que la guía salga después de la explicación y no antes de la pregunta
-    const explicacion = "Son de corte holgado 😊, así que quedan flojas al cuerpo. Estas son las medidas en cm por talla, para que elijas la que mejor te quede.";
+    const explicacion = "Son holgadas 😊, no aprietan el cuerpo. Estas son las medidas en cm por talla, para que elijas la que mejor te quede.";
     return { texto: cierre ? `${explicacion} ${cierre}` : explicacion, fotos: guia };
   }
   return { texto: RESPUESTAS_AJUSTE_REPETIDA[Math.max(0, Math.min(veces - 1, RESPUESTAS_AJUSTE_REPETIDA.length - 1))] };
@@ -4696,7 +4703,7 @@ function resumenColoresRestantes(s, producto, restantes) {
   const piezas = restantes.map((c) => ({ color: c, forma: c, n: 1, tal }));
   if (tal) return confirmarPiezasCamisetas(s, producto, piezas);
   s.piezasPendientesTexto = piezas;
-  return { texto: `Quieres estos colores, una camiseta de cada uno: ${enumerar(restantes)} 😊. ¿Me indicas la talla que deseas para todas? Tenemos S, M, L, XL y XXL.` };
+  return { texto: `Quieres estos colores, una camiseta de cada uno: ${enumerar(restantes)} 😊. ¿Me indicas la talla que deseas para todas? Tenemos tallas slim fit: S, M, L, XL y XXL.` };
 }
 function responderCamisetasBase(s, producto, texto) {
   const r = producto.respuestas;
@@ -4743,7 +4750,7 @@ function responderCamisetasBase(s, producto, texto) {
   const disponibilidad = DISPONIBILIDAD_CAMISETAS.test(tn);
   const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr|descuento|rebaja/.test(tn);
   // Ajuste de la camiseta, sin cantidad, colores ni talla en el mensaje: se contesta con las medidas, sin volver a pedir colores
-  if (!cant && !conColores && !conTalla && AJUSTE_CAMISETAS.test(tn)) return respuestaAjusteCamiseta(s, producto);
+  if (!cant && !conColores && !conTalla && AJUSTE_CAMISETAS.test(tn)) return respuestaAjusteCamiseta(s, producto, tn);
   if (!cant && (disponibilidad || /[?¿]/.test(texto) || preguntaPrecio)) {
     // "¿tienen en vino?": se responde con el color de la carta. Las demás preguntas las responden las reglas de siempre
     if (disponibilidad && delMensaje && !conTalla && !preguntaPrecio) {

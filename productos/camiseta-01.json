@@ -55,7 +55,7 @@
     "mensajes": ["hola quiero comprar 5 camisetas por 49 90 en quito", "hola quiero comprar 3 camisetas por 34 99 en quito"],
     "intro": "¡Hola! Claro que sí 😊. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.",
     "respuestas": {
-      "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Envío gratis y pagas al recibir.\n\nTallas: S, M, L, XL y XXL.",
+      "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Envío gratis y pagas al recibir.\n\nTallas slim fit: S, M, L, XL y XXL.",
       "envio": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. El envío es gratis y pagas al recibir. 😊.",
       "tiempo_entrega": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días."
     }
@@ -85,6 +85,7 @@
     { "archivo": "camiseta-01-referencia-4.jpg" }
   ],
   "guia_tallas": [{ "archivo": "camiseta-01-guia-tallas.jpg" }],
+  "fotos_ajuste": [{"archivo": "camiseta-01-ajuste-1.jpg"}, {"archivo": "camiseta-01-ajuste-2.jpg"}],
   "fotos_sin_variante": [
     { "archivo": "camiseta-01-referencia-1.jpg" },
     { "archivo": "camiseta-01-referencia-2.jpg" },
@@ -110,7 +111,7 @@
     "oversight"
   ],
   "respuestas": {
-    "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis y pagas al recibir. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.\n\nTallas: S, M, L, XL y XXL.",
+    "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis y pagas al recibir. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.\n\nTallas slim fit: S, M, L, XL y XXL.",
     "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3 y 5 😊",
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 blancas L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
@@ -135,9 +136,9 @@
       "texto": "Estas son las medidas en cm por talla 😊.",
       "fotos": [{ "archivo": "camiseta-01-guia-tallas.jpg" }]
     },
-    "talla": "Sí tenemos tallas de la S a la XXL (2XL) 😊. Puedes pedir colores distintos en tallas distintas.",
+    "talla": "Sí tenemos tallas slim fit de la S a la XXL (2XL) 😊. Puedes pedir colores distintos en tallas distintas.",
     "talla_si": "Sí tenemos talla {talla} 😊. Puedes pedir colores distintos en tallas distintas.",
-    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos de la S a la XXL (2XL). ¿Cuál te sirve?",
+    "talla_fuera": "Esa talla no la tenemos 😊. Tenemos tallas slim fit de la S a la XXL (2XL). ¿Cuál te sirve?",
     "formulario": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n📍 Dirección con calles y referencia",
     "formulario_retiro": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🏙️ Ciudad\n🗺️ Provincia\n🏬 Agencia de Servientrega donde lo retiras",
     "formulario_listo": "Para registrar tu pedido necesito estos datos:\n\n👤 Nombre y apellido\n📱 Número de WhatsApp\n🗺️ Provincia\n📍 Dirección con calles y referencia",
@@ -145,8 +146,8 @@
     "video": "Aquí tienes el video de las camisetas 😊.",
     "video_referencia": "Estas fotos son cómo les quedan las camisetas a las personas 😊.",
     "video_no_disponible": "Por ahora no tengo videos de las camisetas 😊. Déjame confirmarlo con el equipo.",
-    "oversize": "Sí, son oversize 😊. Promos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵. Los colores son los mismos de la foto.",
+    "oversize": {"texto": "No tenemos tallas oversize 😊. Nuestras tallas son slim fit: son a la medida, pero no aprietan ni ahorcan el cuerpo. Promos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵. Los colores son los mismos de la foto.", "fotos": [{"archivo": "camiseta-01-ajuste-1.jpg"}, {"archivo": "camiseta-01-ajuste-2.jpg"}]},
     "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊",
-    "sin_variante": "No tenemos camisetas de manga larga ni de cuello en V 😊. Te mando los modelos y los colores que sí tenemos. Son de 80% algodón y 20% poliéster, cuestan $24.99, y las promos son 3 por $34.99 o 5 por $49.90. Envío gratis y pagas al recibir 💵. Tallas S, M, L, XL y XXL."
+    "sin_variante": "No tenemos camisetas de manga larga ni de cuello en V 😊. Te mando los modelos y los colores que sí tenemos. Son de 80% algodón y 20% poliéster, cuestan $24.99, y las promos son 3 por $34.99 o 5 por $49.90. Envío gratis y pagas al recibir 💵. Tallas slim fit: S, M, L, XL y XXL."
   }
 }
