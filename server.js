@@ -3231,9 +3231,6 @@ async function leerImagenCamisetas(bytes, mime, producto) {
   }
 }
 
-// Último mensaje que el bot envió, para no repetir una pregunta que ya quedó abierta
-const ultimoMensajeBot = (s) => (s.historial || []).filter((h) => h.rol === "assistant").pop()?.texto || "";
-
 // Con los colores marcados: una camiseta por color, en una talla. Primero confirma y después pide la ciudad
 // Los colores de una foto con la cantidad ya anotada se suman a los que ya hay: se pregunta solo lo que falta (colores, cuál quitar o la talla)
 function fijarColoresConCantidad(s, producto, colores, talla) {
@@ -3261,11 +3258,14 @@ function fijarPiezasColores(s, producto, colores, talla) {
   const nuevos = todos.filter((c) => !previos.includes(c));
   if (!talla) {
     s.piezasPendientes = todos;
-    if (/talla/i.test(ultimoMensajeBot(s))) {
+    // Si la talla ya se preguntó y todavía no llega, cada color nuevo solo se anota (la pregunta sigue abierta)
+    if (s.tallaPedidaPiezas) {
       return { texto: nuevos.length ? `Anoté ${enumerar(nuevos)} 😊. Cuando me digas la talla, te confirmo el pedido.` : "Ese color ya lo tengo anotado 😊. Cuando me digas la talla, te confirmo el pedido." };
     }
+    s.tallaPedidaPiezas = true;
     return { texto: `Los colores que marcaste son ${enumerar(todos)}. ¿En qué talla las quieres? Tenemos tallas slim fit: S, M, L, XL y XXL 😊.` };
   }
+  s.tallaPedidaPiezas = false;
   const error = mensajeSinTramo(producto, todos.length);
   if (error) {
     s.piezasPendientes = todos;
@@ -4953,6 +4953,11 @@ function recordarProvincia(s, texto) {
   const m = norm(texto).match(new RegExp(`(?<![a-z])(morona santiago|santo domingo de los tsachilas|zamora chinchipe|${PROVINCIAS.source})(?![a-z])`));
   if (m) s.textoFormulario = `${s.textoFormulario || ""}\n${titulo(m[1])}`;
 }
+// Camisetas: el color de una foto (camiseta-01-color-verde-pino.jpg) es el de la carta cuyo nombre va en el archivo
+function colorDeFotoCamiseta(producto, archivo) {
+  const nombre = String(archivo || "");
+  return (producto.colores || []).find((c) => nombre.endsWith(`-color-${norm(c).replace(/\s+/g, "-")}.jpg`)) || null;
+}
 function respuestaFotoElegida(s, producto, archivo, texto) {
   if (!s.producto) {
     s.producto = producto;
@@ -4960,6 +4965,9 @@ function respuestaFotoElegida(s, producto, archivo, texto) {
     fijarModeloDefecto(s, producto);
     if (producto.sin_talla) s.talla = "Única";
   }
+  // Camisetas: la foto de un color que el cliente cita ("esta") anota ese color para el pedido, sin esperar a escribirlo
+  const colorFoto = producto.piezas ? colorDeFotoCamiseta(producto, archivo) : null;
+  if (colorFoto) return fijarPiezasColores(s, producto, [colorFoto], tallaDeCamiseta(texto));
   const foto =(producto.fotos || []).find((f) => f.archivo === archivo);
   const modelo = producto.modelos && foto?.modelo ? foto.modelo : null;
   if (modelo) s.modelo = modelo;
