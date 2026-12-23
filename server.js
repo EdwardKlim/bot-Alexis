@@ -50,6 +50,8 @@ const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().rep
 // Teléfono de Ecuador como lo escribe la gente: 0999000111, +593 99 900 0111 o +5930999000111 (con un 0 de más después del 593).
 // El (?<!\d) evita que el 9 del 593 se tome como el número: así el resto del texto no pierde dígitos
 const PATRON_TELEFONO_SRC = String.raw`(?<!\d)(?:\+?593[\s-]?0?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}`;
+// Mismo patrón con grupos: prefijo (593, +593 o 0) y los 9 dígitos del número
+const PATRON_TELEFONO_GRUPOS = new RegExp(String.raw`(?<!\d)(\+?593[\s-]?0?|0)?(9\d)[\s-]?(\d{3})[\s-]?(\d{4})`);
 
 // Quita artículos para que "kit para la lluvia" y "kit para lluvia" coincidan
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
@@ -871,9 +873,15 @@ function datosDelPedido(s, conEntrega = true) {
 
 // Resumen de camisetas con el formato del equipo: NOMBRE, TELEFONO, DIRECCIÓN, GUÍA y CAMISAS en negrita.
 // La guía la pone el equipo al despachar, así que al confirmar sale "por asignar".
+// Con código de país va completo: +593 y los 9 dígitos. Se usa en la compra web y cuando el número llega con 593
+// (también el de WhatsApp, que siempre llega así). El 09 escrito a mano queda con 09
+const formatoTelefonoPedido = (nacional, conCodigo) => (conCodigo ? `+593${nacional}` : `0${nacional}`);
 function telefonoDePedido(s) {
-  const m = (s.textoFormulario || "").match(/(?<!\d)(?:\+?593[\s-]?0?|0)?(9\d)[\s-]?(\d{3})[\s-]?(\d{4})/);
-  return m ? `0${m[1]}${m[2]}${m[3]}` : s.telefono || "POR CONFIRMAR";
+  const m = (s.textoFormulario || "").match(PATRON_TELEFONO_GRUPOS);
+  if (m) return formatoTelefonoPedido(m[2] + m[3] + m[4], Boolean(s.compraWeb) || /593/.test(m[1] || ""));
+  const d = String(s.telefono || "").replace(/\D/g, "");
+  if (/^(593|0)?9\d{8}$/.test(d)) return formatoTelefonoPedido(d.slice(-9), true);
+  return s.telefono || "POR CONFIRMAR";
 }
 
 // Los datos vienen separados por comas o saltos de línea: se revisa cada pedazo por separado,
@@ -2105,6 +2113,11 @@ function piezasDeCompraShopify(linea, producto) {
   }
   return piezas;
 }
+// Teléfono de la compra web tal como se anota: +593 y los 9 dígitos (sin el 0 de la cuenta nacional)
+const telefonoWeb = (texto) => {
+  const m = String(texto || "").match(PATRON_TELEFONO_GRUPOS);
+  return m ? formatoTelefonoPedido(m[2] + m[3] + m[4], true) : String(texto || "").trim();
+};
 // La compra de Shopify: el bot confirma el envío, manda fotos y videos, y pide lo que falte de la dirección.
 // El total no va en el texto del formulario (sus cifras cambiarían la lectura de la dirección): va aparte, en la hoja.
 function responderCompraShopify(s, cliente, compra) {
@@ -2126,9 +2139,10 @@ function responderCompraShopify(s, cliente, compra) {
     preguntasSinCierre: 0,
     pendienteRecordatorio: false,
     totalShopify: compra.total || null,
+    compraWeb: true,
     textoFormulario: [
       compra.nombre && `Nombre: ${compra.nombre}`,
-      compra.telefono && `Teléfono: ${compra.telefono}`,
+      compra.telefono && `Teléfono: ${telefonoWeb(compra.telefono)}`,
       compra.ciudad && `Ciudad: ${compra.ciudad}`,
       compra.provincia && `Provincia: ${compra.provincia}`,
       compra.direccion && `Dirección: ${compra.direccion}`,
