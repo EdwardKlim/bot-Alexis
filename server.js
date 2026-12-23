@@ -47,6 +47,9 @@ const TEXTOS = {
 };
 
 const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.,;]+(?=\s|$)/g, " ");
+// Teléfono de Ecuador como lo escribe la gente: 0999000111, +593 99 900 0111 o +5930999000111 (con un 0 de más después del 593).
+// El (?<!\d) evita que el 9 del 593 se tome como el número: así el resto del texto no pierde dígitos
+const PATRON_TELEFONO_SRC = String.raw`(?<!\d)(?:\+?593[\s-]?0?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}`;
 
 // Quita artículos para que "kit para la lluvia" y "kit para lluvia" coincidan
 const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|del)\b/g, " ").replace(/\s+/g, " ").trim();
@@ -616,7 +619,7 @@ const DIRECCION_EN_MENSAJE = /\b(calle|avenida|av|pasaje|barrio|sector|casa|urba
 function leerEntrega(s, tnCrudo) {
   // "servi entrega", "serbi entrega", "servientrg": se leen como Servientrega antes de buscar la agencia
   const tn = corregirEntrega(tnCrudo);
-  const sinTelefono = tn.replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, "");
+  const sinTelefono = tn.replace(new RegExp(PATRON_TELEFONO_SRC, "g"), "");
   if (s.retiro) {
     s.entregaDecidida = true;
   } else if (DOMICILIO_DICHO.test(tn)) {
@@ -733,8 +736,8 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
     .map((l) => (l.includes(":") ? l.split(":").slice(1).join(":").trim() : l));
 
   // El número desde el que escribe el cliente es su WhatsApp: no se le vuelve a pedir
-  const telefono = /(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(t) || Boolean(conocidos.telefono);
-  const sinTelefono = t.replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, "");
+  const telefono = new RegExp(PATRON_TELEFONO_SRC).test(t) || Boolean(conocidos.telefono);
+  const sinTelefono = t.replace(new RegExp(PATRON_TELEFONO_SRC, "g"), "");
   // Un nombre suelto solo cuenta si parece nombre: "Esa tela no pica" o "Sería por Servientrega" no lo son
   const nombre = nombreEnTexto(texto) || Boolean(conocidos.nombre) || valores.some(
     (v) => pareceNombreSuelto(v) && !/calle|avenida|\bav\b|talla|provincia|ciudad|canton|referencia|frente|agencia|retir/.test(norm(v))
@@ -869,7 +872,7 @@ function datosDelPedido(s, conEntrega = true) {
 // Resumen de camisetas con el formato del equipo: NOMBRE, TELEFONO, DIRECCIÓN, GUÍA y CAMISAS en negrita.
 // La guía la pone el equipo al despachar, así que al confirmar sale "por asignar".
 function telefonoDePedido(s) {
-  const m = (s.textoFormulario || "").match(/(?:\+?593\s?|0)?(9\d)[\s-]?(\d{3})[\s-]?(\d{4})/);
+  const m = (s.textoFormulario || "").match(/(?<!\d)(?:\+?593[\s-]?0?|0)?(9\d)[\s-]?(\d{3})[\s-]?(\d{4})/);
   return m ? `0${m[1]}${m[2]}${m[3]}` : s.telefono || "POR CONFIRMAR";
 }
 
@@ -903,7 +906,7 @@ function direccionLimpia(s) {
   if (nombre) t = t.replace(new RegExp(`(?:me llamo|mi nombre es|nombre(?: completo)?(?: es)?\\s*:?|soy)?\\s*${escaparRegex(nombre)}`, "gi"), " ");
   t = t
     .replace(/\b(me llamo|mi nombre es|soy)\b/gi, " ")
-    .replace(/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/g, " ")
+    .replace(new RegExp(PATRON_TELEFONO_SRC, "g"), " ")
     .replace(PIEZAS_EN_TEXTO, " ")
     .replace(/\bprefiero\b[^.;\n]*/gi, " ")
     .replace(/\b(quiero|quisiera|me gustaria|por favor|porfa|hola|gracias)\b/gi, " ")
@@ -932,7 +935,7 @@ function direccionDeCamiseta(s) {
     .filter((p) => /[a-záéíóúñ0-9]/i.test(p))
     .filter((p) => !norm(p).split(/\s+/).every((w) => PALABRAS_DE_PIEZA.has(w) || /^\d+$/.test(w)))
     .filter((p) => !LINEA_ENTREGA.test(p))
-    .filter((p) => !/(\+?593\s?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}/.test(p))
+    .filter((p) => !new RegExp(PATRON_TELEFONO_SRC).test(p))
     .filter((p) => !(nombreDelPedido(s) && norm(p).includes(norm(nombreDelPedido(s)))))
     .filter((p) => ![s.ciudad, provinciaDelPedido(s)].filter(Boolean).some((u) => norm(p) === norm(u)))
     // Lo que dice la persona al dar sus datos sobre la entrega ("a mi domicilio") o la confirmación ("OK") no es dirección
@@ -1621,7 +1624,7 @@ const PREFIJO_NOMBRE = /^(?:hola[,!.\s]+|buenas?(?:\s+(?:tardes|noches|dias))?[,
 // El nombre dentro de un mensaje, sea con palabra clave ("me llamo Ana Demo") o como un pedazo que empieza con el nombre
 // y sigue con el teléfono o la dirección ("Nombre Apellido 09XXXXXXXX, ciudad"). Devuelve el nombre o null
 // Las 1 a 3 palabras justo antes de un teléfono ("... Nombre Apellido 09XXXXXXXX")
-const NOMBRE_ANTES_DE_TELEFONO = /((?:[a-záéíóúñ]+\s+){0,2}[a-záéíóúñ]+)\s+(?=(?:\+?593\s?|0)?9\d[\s-]?\d{3})/i;
+const NOMBRE_ANTES_DE_TELEFONO = /((?:[a-záéíóúñ]+\s+){0,2}[a-záéíóúñ]+)\s+(?=(?:\+?593[\s-]?0?|0)?9\d[\s-]?\d{3})/i;
 function nombreDeTexto(texto) {
   const limpio = String(texto || "").replace(/\bc\.?\s?i\b\.?|c[eé]dula/gi, " ");
   // Una ciudad o una provincia nunca es el nombre ("Guayaquil Guayas")
