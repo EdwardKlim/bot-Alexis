@@ -2078,6 +2078,7 @@ function leerCompraShopify(texto) {
   }
   return {
     producto: PRODUCTOS[codigo],
+    linea,
     nombre: campoShopify(texto, "Nombres"),
     telefono: campoShopify(texto, "Tel[eé]fono"),
     ciudad: campoShopify(texto, "Ciudad"),
@@ -2085,6 +2086,21 @@ function leerCompraShopify(texto) {
     direccion: campoShopify(texto, "Direcci[oó]n de entrega"),
     total: campoShopify(texto, "Valor total"),
   };
+}
+// Camisetas de una compra web: la línea de producto trae cada pieza con su color y talla
+// ("Camiseta Waffle Slim Fit - Negro / L, Camiseta Waffle Slim Fit - Blanco / L"). Las iguales se suman
+function piezasDeCompraShopify(linea, producto) {
+  const piezas = [];
+  for (const item of String(linea || "").split(/,\s*/)) {
+    const m = item.match(/.*-\s*([^/]+?)\s*\/\s*([^/]+?)\s*$/);
+    if (!m) continue;
+    const p = piezasDeTextoCamisetas(`${m[1]} ${m[2]}`, producto)?.piezas?.[0];
+    if (!p || !p.tal) continue;
+    const previa = piezas.find((x) => x.color === p.color && x.tal === p.tal);
+    if (previa) previa.n += 1;
+    else piezas.push({ color: p.color, forma: p.forma, n: 1, tal: p.tal, typo: false });
+  }
+  return piezas;
 }
 // La compra de Shopify: el bot confirma el envío, manda fotos y videos, y pide lo que falte de la dirección.
 // El total no va en el texto del formulario (sus cifras cambiarían la lectura de la dirección): va aparte, en la hoja.
@@ -2099,6 +2115,10 @@ function responderCompraShopify(s, cliente, compra) {
     talla: "Única",
     ciudad: compra.ciudad || null,
     cantidad: 1,
+    piezas: null,
+    piezasPedido: null,
+    piezasPendientes: null,
+    piezasPendientesTexto: null,
     postventa: false,
     preguntasSinCierre: 0,
     pendienteRecordatorio: false,
@@ -2112,12 +2132,28 @@ function responderCompraShopify(s, cliente, compra) {
     ].filter(Boolean).join("\n"),
   });
   // Lo que la compra no trae se pide una sola vez. Lo que sí trae no se vuelve a preguntar.
-  // Después del resumen van las fotos y los videos (para que vea que el aire sí llega) y la pregunta del OK al final.
+  // Otros productos: después del resumen van las fotos y los videos (para que vea que el aire sí llega) y la pregunta del OK al final.
+  // Camisetas: si la línea de producto trae colores y tallas, el resumen ya los tiene y no se vuelven a pedir
+  if (producto.piezas) {
+    const piezas = piezasDeCompraShopify(compra.linea, producto);
+    if (piezas.length) {
+      s.cantidad = piezas.reduce((t, p) => t + p.n, 0);
+      s.piezas = detallePiezas(piezas);
+      s.piezasPedido = piezas;
+    }
+  }
   const { faltan } = revisarDatos(s.textoFormulario, false, conocidosDe(s), producto);
   s.faltanShopify = faltan.length ? faltan : null;
   const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en " + (producto.plazo_entrega || PLAZO_ENTREGA_PREDETERMINADO) + " y pagas al recibir.";
   s.pendienteRecordatorio = false;
   s.estado = "confirmacion";
+  // Camisetas: solo el acuse, el resumen del pedido y la pregunta del OK. Sin fotos ni videos: eso no va en la compra web
+  if (producto.piezas) {
+    const texto = [acuse, resumenCamisetas(s, false, false)];
+    if (faltan.length) texto.push(`Para confirmar tu envío me falta: ${faltan.map((f) => PEDIR[f]).join("; ")} 😊.`);
+    const cierre = faltan.length ? "¿Me lo compartes? Cuando esté todo, confírmamelo 😊." : "¿Te parece bien el envío en 3 a 4 días y tu pedido? Confírmame con un OK 😊.";
+    return { texto, fotos: [], videos: [], cierre };
+  }
   const texto = [acuse, resumen(s, producto, false, false)];
   if (faltan.length) texto.push(`Para confirmar tu envío me falta: ${faltan.map((f) => PEDIR[f]).join("; ")} 😊.`);
   const medios = conMediosDelColor(producto, s);
