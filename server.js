@@ -4919,7 +4919,17 @@ const quitarColoresFueraDeCarta = (tn) =>
 // Responde a la cantidad, a los colores y a las tallas del mensaje. Null si el mensaje no trae nada de eso
 // Un color que no hay ("petróleo", "rosado", "celeste"): se dice cuáles no hay y cuáles sí, y se manda la carta de colores
 // una sola vez en la conversación. Si el cliente vuelve a pedir uno que ya se le dijo que no hay, no se repite la lista ni la foto
+// Colores y descuento en el mismo mensaje: la respuesta de colores va primero y el descuento se confirma con el equipo (igual que en un mensaje aparte)
 function responderCamisetas(s, producto, texto) {
+  const r = responderCamisetasColores(s, producto, texto);
+  const tn = norm(texto);
+  const pideDescuento = /descuento|rebaja/.test(tn) && !/\bconfirmar\w*\b/.test(JSON.stringify(r?.texto ?? ""));
+  if (!r || !pideDescuento || !piezasDeTextoCamisetas(texto, producto, null)?.piezas.length) return r;
+  const aviso = "Sobre el descuento, déjame confirmarlo con el equipo 😊.";
+  const base = typeof r === "string" ? { texto: r } : r;
+  return { ...base, texto: typeof base.texto === "string" ? `${base.texto} ${aviso}` : [...base.texto, aviso] };
+}
+function responderCamisetasColores(s, producto, texto) {
   const tn = normalizarTonosCamiseta(norm(texto));
   // Manga larga o cuello en V: no se anota como pedido ("3 de manga larga" no son 3 camisetas). Se dice que no hay y se mandan modelos y colores
   if (intencionesDelMensaje(tn, producto).includes("sin_variante")) return conCierre(respuestaDeVarias(["sin_variante"], producto, s, texto), s, producto);
@@ -5011,7 +5021,8 @@ function responderCamisetasBase(s, producto, texto) {
   const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr|descuento|rebaja/.test(tn);
   // Ajuste de la camiseta, sin cantidad, colores ni talla en el mensaje: se contesta con las medidas, sin volver a pedir colores
   if (!cant && !conColores && !conTalla && AJUSTE_CAMISETAS.test(tn)) return respuestaAjusteCamiseta(s, producto, tn);
-  if (!cant && (disponibilidad || /[?¿]/.test(texto) || preguntaPrecio)) {
+  // Un descuento junto a colores ("negra blanca caqui ... algún descuento") no corta el pedido: los colores se anotan y el descuento se aclara después
+  if (!cant && (disponibilidad || /[?¿]/.test(texto) || (preguntaPrecio && !(conColores && /descuento|rebaja/.test(tn))))) {
     // "¿tienen en vino?": se responde con el color de la carta. Las demás preguntas las responden las reglas de siempre
     if (disponibilidad && delMensaje && !conTalla && !preguntaPrecio) {
       const nombres = [...new Set(delMensaje.piezas.map((p) => nombrePieza({ ...p, n: 1 }).replace(/^1 /, "")))];
