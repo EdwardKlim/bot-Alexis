@@ -3609,7 +3609,65 @@ function esConsultaDeOtroProducto(mensaje) {
   return nombrados.length > 0 && !nombrados.includes("AIRE-01");
 }
 
-async function procesar(body) {
+// ----- ESPERA ANTES DE CONTESTAR -----
+// El cliente a veces manda varios mensajes seguidos. El bot espera ESPERA_MENSAJES_MS desde el primero,
+// junta todo lo que escribió en esa ventana y contesta una sola vez, con todo el contexto del chat.
+// Se aplica a todos los productos. Los números de despacho y de consulta interna no se juntan.
+const ESPERA_MENSAJES_MS = process.env.ESPERA_MENSAJES_MS !== undefined ? Number(process.env.ESPERA_MENSAJES_MS) : 30 * 1000;
+const esperaMensajes = new Map(); // cliente -> { mensajes, timer }
+const colaProcesos = new Map(); // cliente -> último proceso, para que las ventanas se atiendan en orden
+
+function debeEsperarMensaje(mensaje) {
+  if (ESPERA_MENSAJES_MS <= 0 || mensaje.group_id || !mensaje.from) return false;
+  return !NUMEROS_DESPACHO.includes(mensaje.from) && !NUMEROS_CONSULTA.includes(mensaje.from);
+}
+
+function guardarEnEspera(cliente, mensaje) {
+  let espera = esperaMensajes.get(cliente);
+  if (!espera) {
+    espera = { mensajes: [], timer: null };
+    espera.timer = setTimeout(() => soltarEspera(cliente), ESPERA_MENSAJES_MS);
+    esperaMensajes.set(cliente, espera);
+  }
+  espera.mensajes.push(mensaje);
+}
+
+// Junta los textos de la ventana en un solo mensaje, en el lugar del primero. Imágenes, audios y reacciones siguen aparte, en orden
+// En el formulario cada dato va en su línea; en el resto de la conversación se une con un espacio, como una sola frase ("Quiero 3 camisetas" + "en talla M")
+function unirMensajesEspera(mensajes, separador) {
+  const textos = mensajes.filter((m) => m.type === "text");
+  if (textos.length <= 1) return mensajes;
+  const body = textos.map((m) => m.text?.body || "").filter(Boolean).join(separador);
+  const conRef = textos.find((m) => m.referral);
+  const conCita = [...textos].reverse().find((m) => m.context?.id);
+  const fusion = { ...textos[0], id: textos[textos.length - 1].id, text: { ...textos[0].text, body } };
+  if (conRef) fusion.referral = conRef.referral;
+  if (conCita) fusion.context = conCita.context;
+  const salida = [];
+  let puesto = false;
+  for (const m of mensajes) {
+    if (m.type !== "text") salida.push(m);
+    else if (!puesto) {
+      salida.push(fusion);
+      puesto = true;
+    }
+  }
+  return salida;
+}
+
+function soltarEspera(cliente) {
+  const espera = esperaMensajes.get(cliente);
+  if (!espera) return;
+  esperaMensajes.delete(cliente);
+  const separador = sesionDe(cliente).estado === "formulario" ? "\n" : " ";
+  const mensajes = unirMensajesEspera(espera.mensajes, separador);
+  const body = { entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: PHONE_NUMBER_ID }, messages: mensajes } }] }] };
+  const anterior = colaProcesos.get(cliente) || Promise.resolve();
+  const nuevo = anterior.then(() => procesar(body, { yaEsperado: true })).catch((err) => console.error("Error procesando mensajes en espera:", err));
+  colaProcesos.set(cliente, nuevo);
+}
+
+async function procesar(body, opciones = {}) {
   for (const entrada of body.entry || []) {
     for (const cambio of entrada.changes || []) {
       const valor = cambio.value || {};
@@ -3632,7 +3690,16 @@ async function procesar(body) {
         registrarActividadHumana(destino, eco.id);
         registrarTextoEquipo(destino, eco.text?.body || eco.image?.caption, eco.id);
       }
-      for (const mensaje of valor.messages || []) {
+      // Los mensajes del cliente esperan la ventana (ver guardarEnEspera); cuando se sueltan llegan con yaEsperado
+      let mensajesAhora = valor.messages || [];
+      if (!opciones.yaEsperado) {
+        mensajesAhora = [];
+        for (const m of valor.messages || []) {
+          if (debeEsperarMensaje(m)) guardarEnEspera(m.from, m);
+          else mensajesAhora.push(m);
+        }
+      }
+      for (const mensaje of mensajesAhora) {
         const cliente = mensaje.from;
         // Lo que escriben dentro de un grupo no se contesta: el bot atiende solo chats privados
         if (mensaje.group_id) {
@@ -3891,7 +3958,8 @@ async function enviarRespuesta(cliente, sesion, respuesta, registrar, conVoz = f
 // Cuando el cliente manda sus datos de entrega en varios mensajes, el bot no contesta a cada uno.
 // Espera a que la persona deje de escribir (FORMULARIO_PAUSA_MS) y responde una sola vez con todo lo que mandó.
 // Una pregunta no espera: primero se contestan los datos que estaban en espera y después la pregunta, sola. Tope: FORMULARIO_PAUSA_MAX_MS.
-const FORMULARIO_PAUSA_MS = Number(process.env.FORMULARIO_PAUSA_MS) || 60 * 1000;
+// Desde la espera general (ESPERA_MENSAJES_MS) ya se juntan los mensajes; por eso aquí no hay una espera adicional
+const FORMULARIO_PAUSA_MS = Number(process.env.FORMULARIO_PAUSA_MS) || 0;
 const FORMULARIO_PAUSA_MAX_MS = Number(process.env.FORMULARIO_PAUSA_MAX_MS) || 3 * 60 * 1000;
 const datosEnEspera = new Map(); // cliente -> { textos, fotoCitada, inicio, timer }
 const filaRespuestas = new Map(); // cliente -> última respuesta pendiente, para que salgan en orden
