@@ -2672,6 +2672,13 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     // Una talla de EE. UU. se contesta con su equivalente en Ecuador
     const eeuu = respuestaEEUU(texto, tn, producto);
     if (eeuu) return eeuu;
+    // "Talla" suelto en un producto de talla única: es una pregunta, no un dato. Se contesta la talla y se pide solo el dato que falta
+    const preguntaTalla = tn.replace(/[¿?!.]/g, "").trim();
+    if (tallaSinElegir(producto) && /^(cual es (la )?|que |y (la )?|la )?tallas?$/.test(preguntaTalla) && typeof respuestaDe(producto, "talla") === "string") {
+      const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
+      const respuesta = respuestaDe(producto, "talla");
+      return faltan.length ? { texto: respuesta, cierre: `Para registrar tu pedido me falta: ${pedirDe(faltan[0], producto)} 😊` } : { texto: respuesta };
+    }
     // La forma de entrega que diga el cliente en cualquier mensaje cuenta: agencia o domicilio
     s.retiro = detectaRetiro(tn, s.retiro);
     leerEntrega(s, tn);
