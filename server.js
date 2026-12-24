@@ -1709,9 +1709,14 @@ function respuestaPreguntasFormulario(s, intents, producto) {
   return respuestaDeVarias(preguntas.slice(0, 3), producto, s);
 }
 
+// Todo el chat (para el análisis de la espera y la revisión); el historial corto de 12 sigue igual
+const CHAT_MAX_MENSAJES = 120;
 function agregarHistorial(s, rol, texto) {
   s.historial.push({ rol, texto });
   if (s.historial.length > 12) s.historial.splice(0, s.historial.length - 12);
+  s.chat = s.chat || [];
+  s.chat.push({ rol, texto });
+  if (s.chat.length > CHAT_MAX_MENSAJES) s.chat.splice(0, s.chat.length - CHAT_MAX_MENSAJES);
 }
 
 // Deja una sola pregunta en toda la respuesta del bot: la primera. Las demás se quitan, estén en la IA o en los textos fijos,
@@ -3625,8 +3630,13 @@ function debeEsperarMensaje(mensaje) {
 function guardarEnEspera(cliente, mensaje) {
   let espera = esperaMensajes.get(cliente);
   if (!espera) {
-    espera = { mensajes: [], timer: null };
+    espera = { mensajes: [], timer: null, analisis: null };
     espera.timer = setTimeout(() => soltarEspera(cliente), ESPERA_MENSAJES_MS);
+    // Durante esos segundos el bot analiza todo el chat
+    espera.analisis = analizarChat(cliente).catch((err) => {
+      console.error("CHAT_ANALISIS_ERROR", err.message);
+      return null;
+    });
     esperaMensajes.set(cliente, espera);
   }
   espera.mensajes.push(mensaje);
@@ -3662,8 +3672,14 @@ function soltarEspera(cliente) {
   const separador = sesionDe(cliente).estado === "formulario" ? "\n" : " ";
   const mensajes = unirMensajesEspera(espera.mensajes, separador);
   const body = { entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: PHONE_NUMBER_ID }, messages: mensajes } }] }] };
+  const textoVentana = mensajes.filter((m) => m.type === "text").map((m) => m.text?.body || "").filter(Boolean).join("\n");
+  if (textoVentana) revisionesVentana.set(cliente, { texto: textoVentana, hecha: false, expira: Date.now() + 60 * 1000 });
+  const analisisListo = espera.analisis || Promise.resolve(null);
   const anterior = colaProcesos.get(cliente) || Promise.resolve();
-  const nuevo = anterior.then(() => procesar(body, { yaEsperado: true })).catch((err) => console.error("Error procesando mensajes en espera:", err));
+  const nuevo = anterior
+    .then(() => analisisListo)
+    .then(() => procesar(body, { yaEsperado: true }))
+    .catch((err) => console.error("Error procesando mensajes en espera:", err));
   colaProcesos.set(cliente, nuevo);
 }
 
@@ -3899,6 +3915,96 @@ function sinDesconocida(respuesta, producto) {
   return { ...respuesta, texto: textos };
 }
 
+// ----- ANÁLISIS DEL CHAT (durante la espera) Y REVISIÓN ANTES DE MANDAR -----
+// Durante los 30 segundos de espera, Claude lee todo el chat y lo resume. Al terminar la espera, revisa la respuesta
+// contra el chat completo y lo que escribió el cliente en esa ventana, y solo agrega lo que falta.
+const revisionesVentana = new Map(); // cliente -> { texto, hecha, expira }
+
+function transcripcionChat(s) {
+  return (s.chat || []).map((h) => `${h.rol === "user" ? "Cliente" : "Bot"}: ${h.texto}`).join("\n");
+}
+
+function leerJSON(texto) {
+  const m = String(texto || "").match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[0]);
+  } catch {
+    return null;
+  }
+}
+
+// Llamada a Claude con el modelo de interpretación y, si falla, con el de la conversación. Sin clave devuelve null
+async function llamarClaude(system, user, maxTokens, timeoutMs) {
+  if (!ANTHROPIC_API_KEY) return null;
+  for (const modelo of [...new Set([MODELO_INTERPRETE, ANTHROPIC_MODEL])]) {
+    const controlador = new AbortController();
+    const tiempo = setTimeout(() => controlador.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model: modelo, max_tokens: maxTokens, system, messages: [{ role: "user", content: user }] }),
+        signal: controlador.signal,
+      });
+      if (!res.ok) {
+        console.error("CHAT_IA_ERROR", modelo, res.status);
+        continue;
+      }
+      const datos = await res.json();
+      return (datos.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    } catch (err) {
+      console.error("CHAT_IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
+      return null;
+    } finally {
+      clearTimeout(tiempo);
+    }
+  }
+  return null;
+}
+
+// Lee todo el chat y guarda un resumen: qué quiere el cliente, qué preguntas siguen abiertas y qué ya se dijo
+async function analizarChat(cliente) {
+  const s = sesionDe(cliente);
+  const chat = transcripcionChat(s);
+  if (!chat) return null;
+  const texto = await llamarClaude(
+    'Analizas una conversación de WhatsApp de una tienda de Ecuador. Lees el chat completo y respondes SOLO con JSON: {"resumen": "2 o 3 frases: qué quiere el cliente y en qué va su pedido", "preguntas_abiertas": ["preguntas del cliente que el bot todavía no contestó"], "ya_dicho": ["datos o respuestas que el bot ya dio, para no repetirlos"]}',
+    `Chat completo:\n${chat}\n\nDatos del pedido ya anotados:\n${s.textoFormulario || "(ninguno)"}`,
+    500,
+    20000
+  );
+  const datos = leerJSON(texto);
+  if (!datos) return null;
+  s.analisis = {
+    resumen: String(datos.resumen || ""),
+    preguntas_abiertas: [].concat(datos.preguntas_abiertas || []).map(String).slice(0, 10),
+    ya_dicho: [].concat(datos.ya_dicho || []).map(String).slice(0, 15),
+    hecho: Date.now(),
+  };
+  return s.analisis;
+}
+
+// Antes de mandar: si la respuesta no contesta algo de lo que escribió el cliente en la ventana, Claude agrega solo eso
+async function revisarRespuestaVentana(cliente, sesion, respuesta) {
+  const revision = revisionesVentana.get(cliente);
+  if (!revision || revision.hecha || Date.now() > revision.expira || !respuesta) return respuesta;
+  const obj = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+  // La bienvenida pendiente sale antes que la respuesta del lote: la revisión queda para esa respuesta
+  if (obj.esBienvenida) return respuesta;
+  const textos = [obj.texto].flat().filter(Boolean);
+  // La aclaración de que no hay local sale aparte: no cuenta como la respuesta, así que la revisión espera al resto
+  if (!textos.length || textos.every((t) => t === APERTURA_SIN_LOCAL)) return respuesta;
+  revision.hecha = true;
+  const base = sesion.producto ? promptIA(sesion, "venta") : "Eres Alexis, el asistente de ventas de una tienda de Ecuador que atiende por WhatsApp.";
+  const system = `${base}\n\nTAREA DE REVISIÓN: revisas la respuesta que el bot está por mandar. Lees el chat completo y lo que el cliente escribió en esta ventana. Si la respuesta contesta todo lo que pidió, sin repetir lo que ya se dijo, responde {"ok": true}. Si falta algo, responde {"ok": false, "agregar": "lo que falta, en una o dos frases, tono amable, tú, sin inventar precios ni datos"}. Responde solo JSON.`;
+  const user = `Chat completo:\n${transcripcionChat(sesion)}\n\nResumen del análisis:\n${sesion.analisis?.resumen || "(sin análisis)"}\n\nLo que escribió el cliente en esta ventana:\n${revision.texto}\n\nRespuesta que el bot quiere mandar:\n${textos.join("\n")}`;
+  const datos = leerJSON(await llamarClaude(system, user, 300, 20000));
+  if (!datos || datos.ok !== false || !String(datos.agregar || "").trim()) return respuesta;
+  console.log("REVISION_AGREGA", cliente);
+  return { ...obj, texto: [...textos, String(datos.agregar).trim()] };
+}
+
 async function enviarRespuesta(cliente, sesion, respuesta, registrar, conVoz = false) {
   // Bienvenida: su pregunta de cierre sale después de las fotos, en su propio mensaje.
   // Si el texto ya trae una pregunta, el cierre no la repite: la regla de una sola pregunta se aplica a la respuesta completa
@@ -3915,6 +4021,7 @@ async function enviarRespuesta(cliente, sesion, respuesta, registrar, conVoz = f
   const unaPregunta = unaPreguntaPorRespuesta(respuesta);
   respuesta = sesion.producto ? sinRepetirLoReciente(sesion, unaPregunta) : unaPregunta;
   if (cierreTrasFotos) cierreTrasFotos = sinRepetirLoReciente(sesion, { texto: [], cierre: cierreTrasFotos })?.cierre || null;
+  if (registrar && respuesta) respuesta = await revisarRespuestaVentana(cliente, sesion, respuesta);
   if (!respuesta && !cierreTrasFotos) {
     guardarSesiones();
     return;
