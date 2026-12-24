@@ -5019,6 +5019,11 @@ function responderCamisetasBase(s, producto, texto) {
   const conTalla = Boolean(delMensaje && delMensaje.piezas.some((p) => p.tal));
   const disponibilidad = DISPONIBILIDAD_CAMISETAS.test(tn);
   const preguntaPrecio = /cuest|precio|cuanto|valen|\bvale\b|cobr|descuento|rebaja/.test(tn);
+  // "¿Tiene alguna promo?" sin cantidad ni colores: se dan las promos que se ofrecen y, si el pedido no está empezado, se pregunta cuál sirve
+  if (/\bpromos?\b|\bofertas?\b|\bpacks?\b/.test(tn) && !cant && !conColores && !conTalla && !preguntaPrecio) {
+    const lista = enumerar(promosQueSeOfrecen(producto).map((p) => `${p.cantidad} por $${Number(p.precio).toFixed(2)}`));
+    return { texto: `Sí tenemos promos 😊: ${lista}. Envío gratis y pagas al recibir.${s.cantidad ? "" : " ¿Cuál te sirve?"}` };
+  }
   // Ajuste de la camiseta, sin cantidad, colores ni talla en el mensaje: se contesta con las medidas, sin volver a pedir colores
   if (!cant && !conColores && !conTalla && AJUSTE_CAMISETAS.test(tn)) return respuestaAjusteCamiseta(s, producto, tn);
   // Un descuento junto a colores ("negra blanca caqui ... algún descuento") no corta el pedido: los colores se anotan y el descuento se aclara después
