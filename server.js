@@ -60,7 +60,7 @@ const quitarArticulos = (s) => s.replace(/\b(la|el|las|los|un|una|unos|unas|de|d
 const NOMBRE_CORTO = { "KIT-01": "el traje impermeable", "NB-530": "las zapatillas New Balance 530", "AIRE-01": "el aire acondicionado portátil", "FORRO-01": "el forro cobertor para carro", "CUERINA-01": "el forro de cuerina", "CAMI-01": "las camisetas waffle" };
 // Precio que se muestra. Un producto por tramos (camisetas) muestra desde cuánto y qué promos hay
 const precioTexto = (p) =>
-  p.promos ? `desde $${Math.min(...p.promos.map((x) => x.precio)).toFixed(2)} (promos de ${p.promos.slice(0, 2).map((x) => x.cantidad).join(", ")} piezas)` : `$${p.precio.toFixed(2)}`;
+  p.promos ? `desde $${Math.min(...p.promos.map((x) => x.precio)).toFixed(2)} (promos de ${promosQueSeOfrecen(p).map((x) => x.cantidad).join(", ")} piezas)` : `$${p.precio.toFixed(2)}`;
 const MENCIONES_PRODUCTO = {
   "KIT-01": /traje|impermeable|chompa|pantalon|franja|\bkit\b|lluvia/,
   "NB-530": /zapatill|new balance|nb[- ]?530|tenis|zapatos?\b/,
@@ -2682,6 +2682,11 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       const rc = responderCamisetas(s, producto, texto);
       if (rc) return rc;
     }
+    // Camisetas ya anotadas con colores y talla: un número suelto de promo ("5") cambia la cantidad, no es un dato del formulario
+    if (producto.piezas && s.piezas && /^\d{1,2}$/.test(tn.trim()) && tramoCamiseta(producto, Number(tn.trim())) && Number(tn.trim()) !== s.cantidad) {
+      const rc = responderCamisetas(s, producto, texto);
+      if (rc) return rc;
+    }
     // Un "sí" ("sí por favor", "si") a lo que el bot preguntó: no es una consulta ni un dato. Se pide lo que falta, o se pasa al resumen
     if (esAfirmacion(tn)) {
       const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
@@ -3178,8 +3183,11 @@ const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice
 function tramoCamiseta(producto, n) {
   return producto.promos.find((p) => p.cantidad === n) || (producto.pareja?.cantidad === n ? producto.pareja : undefined);
 }
-// Solo se ofrecen las dos primeras promos (3 y 5). Las de 7 y 8 se contestan únicamente si el cliente las pide
-const listaPromosCamisetas = (producto) => enumerar(producto.promos.slice(0, 2).map((p) => String(p.cantidad)));
+// Solo se ofrecen las promos marcadas con "oferta" (3 y 5). Las de 4, 7 y 8 se contestan únicamente si el cliente las pide
+function promosQueSeOfrecen(producto) {
+  return producto.promos.filter((p) => p.oferta);
+}
+const listaPromosCamisetas = (producto) => enumerar(promosQueSeOfrecen(producto).map((p) => String(p.cantidad)));
 // Mensaje cuando la cantidad no es una promo; null si sí lo es
 function mensajeSinTramo(producto, n) {
   if (tramoCamiseta(producto, n)) return null;
@@ -4874,6 +4882,8 @@ function responderCamisetasBase(s, producto, texto) {
   if (cant && !tramo(cant)) return { texto: `Para ${cant} camisetas te confirmo el precio con el equipo 😊. Las promos son de ${listaPromosCamisetas(producto)} camisetas.` };
   if (cant) {
     if (s.cantidad !== cant) {
+      // Un número solo ("5" después de "3" colores ya confirmados) conserva los colores y tallas dichos: se pide solo lo que falta
+      if (!conColores && !pc && !s.piezasPendientesTexto && s.piezasPedido?.length) s.piezasPendientesTexto = s.piezasPedido.map((p) => ({ ...p }));
       s.piezas = null; // si cambia la cantidad, el detalle de colores y tallas se vuelve a pedir
       s.piezasPedido = null;
     }

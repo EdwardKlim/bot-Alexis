@@ -3,16 +3,22 @@
   "pedidos_sufijo": "CAMI01",
   "nombre": "Camiseta waffle slim fit",
   "seguimiento": "las camisetas",
-  "resumen": "Camiseta waffle de corte holgado de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 7 y 8 camisetas solo se dicen si el cliente las pregunta: 7 por $69.90 y 8 por $84.99.",
+  "resumen": "Camiseta waffle de corte holgado de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 4, 7 y 8 camisetas solo se dicen si el cliente las pregunta: 4 por $39.90, 7 por $69.90 y 8 por $84.99.",
   "precio": 24.99,
   "promos": [
     {
       "cantidad": 3,
-      "precio": 34.99
+      "precio": 34.99,
+      "oferta": true
+    },
+    {
+      "cantidad": 4,
+      "precio": 39.9
     },
     {
       "cantidad": 5,
-      "precio": 49.9
+      "precio": 49.9,
+      "oferta": true
     },
     {
       "cantidad": 7,
