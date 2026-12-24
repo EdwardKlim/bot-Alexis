@@ -5370,6 +5370,10 @@ async function ejecutarSeguimientos() {
     let enviados = 0;
     for (const cliente of lote) {
       if (enviados > 0) await esperar(SEGUIMIENTO_PAUSA_CORTA_MIN_MS, SEGUIMIENTO_PAUSA_CORTA_MAX_MS);
+      // Antes de mandar, el bot lee el chat: espera ESPERA_MENSAJES_MS. Si el cliente escribió en ese tiempo, su mensaje se contesta y no sale el seguimiento
+      const marcaAntes = sesiones.get(cliente)?.ultimoMensaje;
+      await esperar(ESPERA_MENSAJES_MS, ESPERA_MENSAJES_MS);
+      if (esperaMensajes.has(cliente) || sesiones.get(cliente)?.ultimoMensaje !== marcaAntes) continue;
       // Mientras esperábamos, el cliente pudo escribir o cambiar de estado: se revisa otra vez
       const ahora = Date.now();
       const s = sesiones.get(cliente);
