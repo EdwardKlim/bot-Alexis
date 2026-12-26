@@ -4929,6 +4929,16 @@ const quitarColoresFueraDeCarta = (tn) =>
 // Un color que no hay ("petróleo", "rosado", "celeste"): se dice cuáles no hay y cuáles sí, y se manda la carta de colores
 // una sola vez en la conversación. Si el cliente vuelve a pedir uno que ya se le dijo que no hay, no se repite la lista ni la foto
 // Colores y descuento en el mismo mensaje: la respuesta de colores va primero y el descuento se confirma con el equipo (igual que en un mensaje aparte)
+// Pregunta por la entrega sin signo de pregunta ("si llegan ahora", "si lle gan ahora", "cuánto demora")
+const PREGUNTA_ENTREGA_CAMISETAS = /\b(lle\s?g(a|an|aria|arian|ue|ar|o)|demor\w*|tardan?|tardar\w*)\b/;
+// Antepone una frase al texto de una respuesta (texto, lista o objeto con texto); sin frase, la respuesta sale igual
+function anteponerTexto(r, frase) {
+  if (!r || !frase) return r;
+  if (typeof r === "string") return `${frase} ${r}`;
+  if (Array.isArray(r.texto)) return { ...r, texto: [frase, ...r.texto] };
+  if (typeof r.texto === "string") return { ...r, texto: `${frase} ${r.texto}` };
+  return r;
+}
 function responderCamisetas(s, producto, texto) {
   // El azul ya no se vende: si lo piden y no hay otra pieza, se dice y se muestran los colores que sí hay
   if (/\b(azul|azules|marino|navy)\b/.test(norm(texto)) && !piezasDeTextoCamisetas(texto, producto, null)) {
@@ -4937,11 +4947,15 @@ function responderCamisetas(s, producto, texto) {
   const r0 = responderCamisetasColores(s, producto, texto);
   // Si pidió azul junto a otras piezas, las demás se anotan y se avisa que el azul ya no hay
   const avisoAzul = "Ya no tenemos azul 😊.";
-  const r = !r0 || !/\b(azul|azules|marino|navy)\b/.test(norm(texto)) ? r0
+  const rAzul = !r0 || !/\b(azul|azules|marino|navy)\b/.test(norm(texto)) ? r0
     : typeof r0 === "string" ? `${avisoAzul} ${r0}`
     : Array.isArray(r0.texto) ? { ...r0, texto: [avisoAzul, ...r0.texto] }
     : typeof r0.texto === "string" ? { ...r0, texto: `${avisoAzul} ${r0.texto}` } : r0;
+  // "Negro, caqui y blanco pero si llegan ahora": la pregunta de entrega va con los colores (a veces sin signo de pregunta, o con una letra mal escrita).
+  // Se contesta con el plazo de siempre, antes de lo que sigue en la respuesta; la pregunta que quede (la talla o la ciudad) sigue igual
   const tn = norm(texto);
+  const entrega = PREGUNTA_ENTREGA_CAMISETAS.test(tn) && producto.respuestas?.tiempo_entrega && piezasDeTextoCamisetas(texto, producto, null)?.piezas.length && !/cobertura inmediata|demora de 3 a 4|llega de 3 a 4/.test(JSON.stringify(rAzul ?? "")) ? producto.respuestas.tiempo_entrega : null;
+  const r = anteponerTexto(rAzul, entrega);
   const pideDescuento = /descuento|rebaja/.test(tn) && !/\bconfirmar\w*\b/.test(JSON.stringify(r?.texto ?? ""));
   if (!r || !pideDescuento || !piezasDeTextoCamisetas(texto, producto, null)?.piezas.length) return r;
   const aviso = "Sobre el descuento, déjame confirmarlo con el equipo 😊.";
