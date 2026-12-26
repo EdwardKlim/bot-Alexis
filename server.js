@@ -545,7 +545,7 @@ const PROVINCIA_DE_CIUDAD = {
   // Napo
   tena: "Napo", archidona: "Napo", "el chaco": "Napo",
   // Orellana
-  "francisco de orellana": "Orellana", loreto: "Orellana", "la joya de los sachas": "Orellana",
+  "francisco de orellana": "Orellana", loreto: "Orellana", "la joya de los sachas": "Orellana", coca: "Orellana", "nuevo rocafuerte": "Orellana",
   // Pastaza
   puyo: "Pastaza", arajuno: "Pastaza",
   // Pichincha
@@ -959,6 +959,31 @@ function textoFaltan(faltan, producto, piezas = null, base = mensajeFaltan) {
 // Clave de una lista de datos que falta: si el cliente ya recibió esa misma lista, no se vuelve a mandar
 const claveLista = (faltan) => faltan.join("|");
 
+// El cliente se molesta o dice que ya dio el dato ("me estás fastidiando", "ya está arriba", "léelo"): no se le repite la lista
+const CHARLA_MOLESTA = /\b(fastidi\w*|enojad[oa]s?|molest\w*|cansad[oa]|repetitiv\w*|insisten\w*|ya (te|les) (lo )?dije|ya (est[aá]|esta) arriba|arriba (est[aá]|esta)|ya (lo|los|las) (mand|envi|escrib)\w*|l[eé]elo|lee lo|no me entiendes?)\b/;
+// Sin ningún dato nuevo en el mensaje: se pide solo lo que falta. Si la misma lista ya salió, se responde sin repetirla
+function pedirLoQueFalta(s, faltan, producto) {
+  const repetida = s.recordatorioClave === claveLista(faltan);
+  s.recordatorioClave = claveLista(faltan);
+  s.pendienteRecordatorio = true;
+  return { texto: repetida ? acuseSinDatos(s) : mensajeFaltan(faltan, producto) };
+}
+// Respuesta a una queja: se disculpa una vez, dice lo que ya está anotado y pide solo un dato (o el OK). Al tercer reclamo pasa al equipo
+const QUEJA_DISCULPAS = ["Tienes razón, disculpa 😊.", "Perdona la molestia 😊.", "Disculpa, ya lo tengo 😊."];
+const QUEJA_CIERRES = ["Disculpa las molestias 😊. Tus datos quedaron anotados; cuando quieras seguir, escríbeme y lo retomamos.", "Perdona la insistencia 😊. Todo quedó anotado; cuando quieras seguir, me escribes y lo retomamos."];
+function respuestaQueja(s, producto) {
+  s.quejas = (s.quejas || 0) + 1;
+  if (s.quejas >= 3) return { texto: QUEJA_CIERRES[(s.quejas - 3) % QUEJA_CIERRES.length] };
+  const disculpa = QUEJA_DISCULPAS[(s.quejas - 1) % QUEJA_DISCULPAS.length];
+  // Antes del formulario todavía no hay datos que pedir: se pregunta qué necesita
+  if (!["formulario", "confirmacion"].includes(s.estado)) return { texto: `${disculpa} ¿En qué te ayudo?` };
+  const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
+  if (!faltan.length) return { texto: `${disculpa} Tus datos ya están anotados. Si todo está bien, respóndeme sí y lo dejo registrado.` };
+  s.pendienteRecordatorio = true;
+  s.recordatorioClave = claveLista(faltan);
+  return { texto: `${disculpa} Ya tengo lo que me diste. Solo me falta: ${pedirDe(faltan[0], producto)}.` };
+}
+
 // Color del traje según lo que escribió el cliente. La foto de la dirección no cuenta: su color es el de la casa
 function colorDe(s, producto) {
   const t = norm(s.textoFormulario.replace(/📷 Foto de la dirección:[^\n]*/g, ""));
@@ -1057,6 +1082,8 @@ function direccionDeCamiseta(s) {
     .filter((p) => ![s.ciudad, provinciaDelPedido(s)].filter(Boolean).some((u) => norm(p) === norm(u)))
     // Lo que dice la persona al dar sus datos sobre la entrega ("a mi domicilio") o la confirmación ("OK") no es dirección
     .filter((p) => !/^(ok|si|sí|listo|gracias)$/i.test(p) && !/^(a\s+)?(mi\s+)?(domicilio|casa|direccion|dirección)$/i.test(p))
+    // Frases del cliente sobre el pedido, no lugares ("Aquí mi nombre dirección", "Ya está arriba", "Léelo")
+    .filter((p) => !/\b(arriba|fastidi\w*|enojad\w*|mi nombre|mi direccion|aqui mi|mi referencia|leelo|lee lo)\b/.test(norm(p)))
     .join(", ");
   return [direccion, ubicacion].filter(Boolean).join(", ") || "POR CONFIRMAR";
 }
@@ -2450,6 +2477,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   // Quien escribe pregunta con quién habla: el asistente se presenta como Alexis de Vivo Store
   if (PREGUNTA_IDENTIDAD.test(tn)) return `${PRESENTACION} ¿En qué te ayudo?`;
+  // Una queja ("me estás fastidiando", "ya está arriba") en cualquier etapa: se disculpa y no se repite la lista ni se contesta "buena pregunta"
+  if (s.producto && CHARLA_MOLESTA.test(tn) && !/[?¿]/.test(texto) && !/\d/.test(texto) && !PISTA_DATO.test(tn)) return respuestaQueja(s, s.producto);
+  if (!CHARLA_MOLESTA.test(tn)) s.quejas = 0;
   // "menú": muestra los modelos que tenemos y pregunta para qué lo necesita; no borra lo que ya lleva el cliente
   if (["menu", "inicio"].includes(tn)) {
     if (s.producto) return menuDelProducto(s);
@@ -2580,7 +2610,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
 
   // Fotos a pedido: se mandan cuando el cliente las pide, no al empezar
   // (Una pregunta por el interior, "fotos de la parte interna", se contesta abajo con su propia foto)
-  if (/\bfotos?\b|\bimagenes?\b/.test(tn) && !FOTO_YA_ENVIADA.test(tn) && (producto.fotos || []).length && intencion(tn, producto) !== "interior") {
+  // "en la casa azul de la foto" dentro de unos datos de entrega: la foto es una referencia, no una petición de fotos
+  const fotoDeReferencia = FOTO_COMO_REFERENCIA.test(tn) && pareceDatosDeEntrega(texto);
+  if (/\bfotos?\b|\bimagenes?\b/.test(tn) && !FOTO_YA_ENVIADA.test(tn) && !fotoDeReferencia && (producto.fotos || []).length && intencion(tn, producto) !== "interior") {
     const medios = conMediosDelColor(producto, s, texto);
     const fotos = fotosExistentes(medios);
     // "fotos y videos": si también pide videos, van los del mismo color
@@ -2733,7 +2765,11 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       const { faltan: nuevos } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
       s.faltanShopify = nuevos.length ? nuevos : null;
       if (!nuevos.length && soloEntrega) return { texto: `Anotado: ${s.retiro ? "retiro en agencia Servientrega" : "a domicilio"} 😊.`, cierre: cierreOK };
-      return { texto: nuevos.length ? mensajeFaltan(nuevos, producto) : resumen(s, producto) };
+      // Si el mensaje no cambió el resumen que ya se mandó, no se vuelve a mandar igual: se dice que ya está arriba
+      const resumenNuevo = nuevos.length ? null : resumen(s, producto);
+      const yaMandado = resumenNuevo && (s.historial || []).filter((h) => h.rol === "assistant").slice(-2).some((h) => String(h.texto || "").includes(resumenNuevo));
+      if (yaMandado) return { texto: "Anotado 😊. Ya está en el resumen de arriba: respóndeme sí y lo registro." };
+      return { texto: nuevos.length ? mensajeFaltan(nuevos, producto) : resumenNuevo };
     }
     // Solo un OK registra el pedido
     if (esOK && !esPregunta) {
@@ -2752,7 +2788,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       if (ia) return ia;
       return { texto: "Te lo confirma el equipo 😊.", cierre: cierreOK };
     }
-    return { texto: "¿Está todo bien con tu pedido? 😊" };
+    // Si la pregunta ya salió hace poco, se dice de otra forma: así el cliente no se queda sin respuesta
+    const yaPregunto = (s.historial || []).filter((h) => h.rol === "assistant").slice(-2).some((h) => String(h.texto || "").includes(cierreOK));
+    return { texto: yaPregunto ? "Si todo está bien, respóndeme sí y lo dejo registrado 😊." : cierreOK };
   }
 
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
@@ -2830,7 +2868,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       if (MARCAS_CONSULTA.test(tn)) return { texto: "Claro 😊, dime tu pregunta." };
       // Lo que no es pregunta y no se reconoció ("si si ésta bien" sin reconocer) no se contesta con "buena pregunta": se repite lo que falta
       const { faltan: sinResolver } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
-      if (sinResolver.length && !/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que|tienen|hay)\b/.test(tn)) return { texto: mensajeFaltan(sinResolver, producto) };
+      if (sinResolver.length && !/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que|tienen|hay)\b/.test(tn)) return pedirLoQueFalta(s, sinResolver, producto);
       return { texto: r.desconocida };
     }
     // "Ya lo mandé", "qué datos si ya lo mandé": el cliente cree que ya dio todo. Se le dice qué tiene anotado y qué falta
@@ -3556,6 +3594,13 @@ function datosDeImagen(s, texto, cliente) {
 
 async function responderFoto(cliente, mensaje) {
   const s = sesionDe(cliente);
+  const leyenda0 = mensaje.image?.caption;
+  // Una foto con el pie escrito con los datos de envío ("José Guerrero, provincia de Orellana, Coca, Avda 6 de diciembre... en la casa azul"):
+  // el pie se lee como cualquier mensaje de datos, y la foto queda como referencia
+  if (leyenda0 && s.producto && pareceDatosDeEntrega(leyenda0)) {
+    const r = await responder(cliente, leyenda0);
+    return anteponerTexto(r, "📷 Recibí tu foto, gracias.") || "📷 Recibí tu foto, gracias.";
+  }
   let bytes = null;
   let mime = null;
   try {
@@ -3563,7 +3608,7 @@ async function responderFoto(cliente, mensaje) {
   } catch (err) {
     console.error("FOTO_NO_DESCARGADA", err.message);
   }
-  const leyenda = mensaje.image?.caption;
+  const leyenda = leyenda0;
   const imagen = bytes ? await leerImagen(bytes, mime, leyenda, s) : null;
   // Lo que muestra la foto dice de qué producto habla el cliente: no se le pregunta cuál es
   const deFoto = imagen?.producto ? PRODUCTOS[imagen.producto] : null;
@@ -3994,6 +4039,8 @@ async function soltarBienvenida(cliente) {
 const PREGUNTA_LOCAL_CAMISETAS = /^direccion(es)?\b|\b(donde (estan|estas|queda|quedan|son|somos)|de donde (son|es|eres|estan)|ubicad[oa]s?|ubicacion)\b|\b(tienen?|disponen de|hay|tiene|tienes)\s+(un\s+|algun\s+|alguna\s+|una\s+)?(local|tienda|sucursal|oficina|almacen)\b|\b(local|tienda|sucursal)\s+(fisic[oa]|propi[oa])\b|\b(local|tienda|sucursal)\s+en\s+\S/;
 // Lo que pregunta por otro dato (colores, talla, precio, envío, pago, fotos) no es solo una pregunta de ubicación: lo contesta su respuesta
 const OTRO_TEMA_CAMISETAS = /\b(colores?|tallas?|fotos?|precio|cuanto|cuesta|vale|envio|entrega|llega|pag\w*|promos?)\b/;
+// Una foto nombrada como lugar o referencia ("en la casa azul de la foto", "de la imagen")
+const FOTO_COMO_REFERENCIA = /\b(en|de|del|la|el|con|y)\s+(la\s+|el\s+|una\s+|su\s+)?(foto|imagen|captura)\b/;
 // "Me interesan estos colores que le reenvié. La foto": el cliente habla de una foto que ya mandó; no pide fotos
 const FOTO_YA_ENVIADA = /\b(reenvie|te mande la foto|le mande la foto|te envie la foto|le envie la foto)\b/;
 // Respuesta de ubicación de camisetas: "somos de Quito, sin local"; la entrega para probar solo se ofrece si el cliente está en Quito
