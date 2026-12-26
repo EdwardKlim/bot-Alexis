@@ -39,6 +39,114 @@ for (const archivo of fs.readdirSync(carpetaProductos).filter((f) => f.endsWith(
   PRODUCTOS[ficha.codigo.toUpperCase()] = ficha;
 }
 
+// ----- ESCRITURA: palabras mal escritas por el cliente ("quiro", "tinen", "lle gan") se corrigen antes de leer la intención -----
+// Se corrige una palabra de 5 letras o más que no esté en el vocabulario y que se parezca a una del vocabulario (una letra cambiada, sobrante o faltante).
+// Las palabras cortas ("hola", "tela") no se tocan: se confundirían con otras. Los nombres de persona casi nunca se parecen a estas palabras.
+const VOCABULARIO_CLIENTE = new Set(`
+acondicionado agencia ahora aire algodon amarillo ambato auto avisar aviso ayuda ayudar azul azules babahoyo
+barato barrio beige bien blanca blancas blanco blancos bosque buena buenas bueno buenos cafe calidad calle
+cambiar cambio camisa camisas camiseta camisetas caqui caquis carro casa celeste cinco ciudad claro cobertor
+cobertores cobertura cobran cobrar color colores como compra comprando comprar compras compro confirman
+confirmar confirmo conoce contraentrega corta costar costo costos courier crema cual cuales cuando cuanta
+cuantas cuanto cuantos cuatro cuello cuenca cuerina cuesta cuestan dale dame dan dar daule deme demora demoran
+demorar descuento descuentos devolucion dias diez dime direccion dolares domicilio donde dos duran efectivo
+entendido entiendo entrega entregan entregar entregas entregue envia enviada enviado enviame enviamos envian
+enviar envien envio esmeraldas excelente favor fit forro forros foto fotos garantia gracias gratis gris grises
+guayaquil habano habra hay haya hola horas hoy ibarra imagen imagenes impermeable impermeables kit kits larga
+latacunga listo llega llegamos llegan llegar llegaran llegaria llego llegue lleguen lleva llevamos llevan
+llevar llevaria llevo local machala manana manda mandame mandan mandar mandas mande mando manga manta marino
+marron material medida medidas milagro morado naranja necesita necesitamos necesito negra negras negro negros
+nueve ocho oferta ofertas oficina okey original oversize pack packs paga pagan pagar pagas pago pagos pedido
+pedidos pedir perfecto pide pido pino plazo plomo podemos podria podrian poliester porfa porque portatil
+portoviejo precio precios promo promocion promociones promos pronto provincia puede pueden puedo queremos
+quevedo quien quienes quiere quieres quiero quisiera quito rapido rapidos rebaja recibe reciben recibir recibo
+retiran retirar retiro riobamba roja rojo rosado sabe saber sabes salinas sector seis semana sepa servientrega
+siete slim sucursal talla tallas tambien tarda tardan tardar tarjeta tela telas tenemos tener tengan tengo
+tenis terracota terracotas tiempo tienda tiene tienen tienes total traje transferencia transportadora tres
+tulcan ubicacion ubicados uno vale valen vende venden vendes verde verdes video videos vino waffle zapatillas
+zapatos zona tarde mucho mucha muchos muchas poco poca pocas cosa cosas lugar nada algo solo sola todo toda
+todos todas ser estar hacer haces hace puedes quieren usted ustedes gusta gustan gustaria mejor asi aqui alla
+ahi esto eso este esta estos estas ese esa aca mismo misma mas pero sino aunque sin sobre desde hasta entre
+cada otro otra otros otras nuevo nueva nuevos nuevas primero primera ultimo ultima ayer antes despues luego
+siempre nunca verdad seguro segura nombre numero telefono celular correo cedula pais avenida edificio piso
+departamento referencia referencias parroquia canton cuenta banco carta llamar llamo escribir escribo escribe
+hablar hablo mensaje mensajes pregunta preguntas respuesta problema perdon disculpa error cliente dinero
+despacho envios entregado recibido sabado domingo lunes martes miercoles jueves viernes whatsapp contacto
+exacto bonito bonita igual ninguno ninguna recibi tardes noches mananas dia estan estoy estamos sean sea
+preguntar preguntan pregunto pregunte preguntame confirme confirmen confirmas confirmame pague pagues paguen
+paguemos pagaria reciba reciban recibimos recibiria enviara llegas llegarian demoro tarden entreguen entregara
+compren avisen escriban pasen quieran llamen digan colon amazonas sucre bolivar pichincha carolina
+`.split(/\s+/).filter(Boolean));
+// Palabras que no se pegan con la de al lado ("por que" sigue siendo "por que")
+const PALABRAS_QUE_NO_SE_PEGAN = new Set("de la el en a y o e que por con se me te lo le un una no si es al del los las su mi tu ya yo".split(" "));
+const cacheEscritura = new Map();
+// Cuántas letras hay que cambiar, quitar, agregar o intercambiar (dos letras seguidas) para pasar de una palabra a otra
+function distanciaEscritura(a, b) {
+  const d = [];
+  for (let i = 0; i <= a.length; i++) d.push([i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const costo = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + costo);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+// La palabra del vocabulario más parecida dentro de la tolerancia; si hay empate gana la que va primero en la lista (las más comunes van antes)
+function palabraParecida(w, tolerancia) {
+  let mejor = null;
+  for (const v of VOCABULARIO_CLIENTE) {
+    if (Math.abs(v.length - w.length) > tolerancia) continue;
+    const d = distanciaEscritura(w, v);
+    if (d > tolerancia) continue;
+    if (!mejor || d < mejor.d) mejor = { v, d };
+  }
+  return mejor ? mejor.v : null;
+}
+function corregirEscritura(t) {
+  if (typeof t !== "string" || t.length > 600 || !/[a-z]/.test(t)) return t;
+  const previo = cacheEscritura.get(t);
+  if (previo !== undefined) return previo;
+  // Palabras partidas por un espacio: "lle gan" es "llegan"
+  const partes = t.split(" ");
+  for (let i = 0; i < partes.length - 1; i++) {
+    const a = partes[i];
+    const b = partes[i + 1];
+    if (!/^[a-z]{2,4}$/.test(a) || !/^[a-z]{2,6}$/.test(b)) continue;
+    if (PALABRAS_QUE_NO_SE_PEGAN.has(a) || PALABRAS_QUE_NO_SE_PEGAN.has(b) || VOCABULARIO_CLIENTE.has(a) || VOCABULARIO_CLIENTE.has(b)) continue;
+    const junta = a + b;
+    const pareja = VOCABULARIO_CLIENTE.has(junta) ? junta : junta.length >= 6 ? palabraParecida(junta, 1) : null;
+    if (pareja) {
+      partes.splice(i, 2, pareja);
+      i--;
+    }
+  }
+  let salida = partes.join(" ");
+  // Palabras mal escritas
+  salida = salida.replace(/\b[a-z]{5,}\b/g, (w) => {
+    if (VOCABULARIO_CLIENTE.has(w)) return w;
+    return palabraParecida(w, w.length >= 8 ? 2 : 1) || w;
+  });
+  if (cacheEscritura.size > 5000) cacheEscritura.clear();
+  cacheEscritura.set(t, salida);
+  return salida;
+}
+// Las palabras de los productos (nombre, palabras clave, colores) también cuentan como vocabulario
+function agregarVocabularioProductos() {
+  for (const p of Object.values(PRODUCTOS)) {
+    const fuentes = [p.nombre, ...(p.palabras || []), ...(p.colores || []), ...Object.keys(p.sinonimos_colores || {})];
+    for (const f of fuentes) {
+      for (const w of String(f).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/)) {
+        if (w.length >= 4) VOCABULARIO_CLIENTE.add(w);
+      }
+    }
+  }
+  cacheEscritura.clear();
+}
+agregarVocabularioProductos();
+
 // ----- TEXTOS GENERALES: cambia los [CAMBIAR: ...] por los datos reales de la tienda -----
 const TEXTOS = {
   noEntendi: "No entendí bien 😊. ¿Me lo escribes de otra forma?",
@@ -46,7 +154,8 @@ const TEXTOS = {
   audioNoEntendi: "No alcancé a escuchar tu audio 😊. ¿Me lo escribes, por favor?",
 };
 
-const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.,;]+(?=\s|$)/g, " ");
+const normBase = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.,;]+(?=\s|$)/g, " ");
+const norm = (s) => corregirEscritura(normBase(s));
 // Teléfono de Ecuador como lo escribe la gente: 0999000111, +593 99 900 0111 o +5930999000111 (con un 0 de más después del 593).
 // El (?<!\d) evita que el 9 del 593 se tome como el número: así el resto del texto no pierde dígitos
 const PATRON_TELEFONO_SRC = String.raw`(?<!\d)(?:\+?593[\s-]?0?|0)?9\d[\s-]?\d{3}[\s-]?\d{4}`;
