@@ -894,9 +894,9 @@ function nombreDelPedido(s) {
 }
 
 // Piezas dichas en el texto ("2 negras M y 1 blanca L", "1 camiseta caqui XL"): no son dirección
-const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gris(?:es)?|caqui(?:s)?|terracota(?:s)?|verde(?:s)?(?:\s+pino)?|azul(?:es)?(?:\s+marino)?)\s*(?:(?:talla\s*)?(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b)?\s*(?:y\s+)?)+|\btallas?\s+(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b/gi;
+const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gris(?:es)?|caqui(?:s)?|terracota(?:s)?|verde(?:s)?(?:\s+(?:pino|bosque))?|azul(?:es)?(?:\s+marino)?)\s*(?:(?:talla\s*)?(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b)?\s*(?:y\s+)?)+|\btallas?\s+(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b/gi;
 // Palabras de colores y tallas: un pedazo que solo las tiene no es dirección ("casa verde" sí lo es)
-const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blanco blancos gris grises caqui caquis terracota terracotas verde verdes pino azul azules marino talla tallas camiseta camisetas xxxl xxl xl xs m l s y".split(" "));
+const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blanco blancos gris grises caqui caquis terracota terracotas verde verdes pino bosque azul azules marino talla tallas camiseta camisetas xxxl xxl xl xs m l s y".split(" "));
 // La dirección sin lo que no lo es: el nombre, el teléfono, la ciudad y la provincia, las piezas y las notas de entrega ("Prefiero el sábado...")
 // Si el texto trae una línea "Ciudad:", esa ciudad va antes que la provincia (Guayas también es un nombre de ciudad)
 function ciudadDeTexto(texto) {
@@ -3189,7 +3189,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "caqui", "terracota", "verde pino"];
+const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "caqui", "terracota", "verde bosque"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 // Precio de camisetas para una cantidad: las promos y la pareja de dos (que no está en la lista de promos que se ofrece)
 function tramoCamiseta(producto, n) {
