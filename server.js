@@ -2638,7 +2638,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
   // Camisetas: cantidad y colores/tallas de cada pieza. Si el mensaje no trae eso, sigue el flujo normal
   // Con cantidad y una pregunta de precio o promo ("la de 8 cuanto es?"), la contesta con esa promo
-  const preguntaCamisetaConCantidad = (tn) => coloresFueraDeCarta(normalizarTonosCamiseta(tn)).length > 0 || (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|descuento|rebaja|cuanto (cuesta|vale|es|sale|salen|cobran)/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn) || AJUSTE_CAMISETAS.test(tn));
+  const preguntaCamisetaConCantidad = (tn) => coloresFueraDeCarta(normalizarTonosCamiseta(tn)).length > 0 || (cantidadCamisetas(tn) ? /cuest|precio|valen|\bvale\b|cobr|promo|descuento|rebaja|cuanto (cuesta|vale|es|sale|salen|cobran)|\bpor\s*\$?\d/.test(tn) : DISPONIBILIDAD_CAMISETAS.test(tn) || AJUSTE_CAMISETAS.test(tn));
   // "Quiero 2 ... color azul y beige es posible?": dos colores nombrados con el 2 son un pedido de dos camisetas, aunque lleve pregunta
   const esParejaConColores = () => {
     const d = piezasDeTextoCamisetas(texto, producto, null);
@@ -4666,7 +4666,7 @@ function cantidadCamisetas(tn) {
   // "la de 8" y "promo de 8" también cuentan: el cliente pregunta por esa promo
   // "7 quiero por cuánto sale": el número antes de "quiero", "por" o la pregunta de precio también es la cantidad
   // "cuánto me cuesta las 7" y "7 no hay descuento" también cuentan: el número con una pregunta de precio es la promo que pide
-  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/) || tn.match(/\b(?:promo|promos|la|combo)\s+de\s+(\d{1,2})\b/) || tn.match(/\b(\d{1,2})\s+(?=(?:quiero|quisiera|por|cuanto|cuesta|sale|vale|no|hay)\b)/) || (PRECIO_EN_PROMO.test(tn) ? tn.match(/\b(?:las|los)\s+(\d{1,2})\b/) : null);
+  const m = tn.match(/\b(\d{1,2})\s*(?:camisetas?|piezas?|unidades?)\b/) || tn.match(/\b(?:promo|promos|la|el|combo)\s+de\s+(\d{1,2})\b/) || tn.match(/\b(\d{1,2})\s+(?=(?:quiero|quisiera|por|cuanto|cuesta|sale|vale|no|hay)\b)/) || tn.match(/\b(?:precio|valor|costo)\s+(?:de\s+|del\s+)?(\d{1,2})\b/) || (PRECIO_EN_PROMO.test(tn) ? tn.match(/\b(?:las|los)\s+(\d{1,2})\b/) : null);
   return m ? Number(m[1]) : null;
 }
 // Una talla sola ("xxl", "talla L", "todas en XL"): vale para todas las piezas. Null si el mensaje trae otra cosa
@@ -5096,6 +5096,14 @@ function anteponerTexto(r, frase) {
   return r;
 }
 function responderCamisetas(s, producto, texto) {
+  // "hay de 3 o 5?": pregunta por dos promos a la vez; se contesta con el precio de cada una (sin pedir colores)
+  const dosPromos = norm(texto).match(/\bde\s+(\d{1,2})\s+o\s+(\d{1,2})\b/);
+  if (dosPromos && !piezasDeTextoCamisetas(texto, producto, null)) {
+    const tramos = [dosPromos[1], dosPromos[2]].map((n) => tramoCamiseta(producto, Number(n)));
+    if (tramos.every(Boolean)) {
+      return { texto: `Sí 😊. Tenemos ${tramos.map((t) => `${t.cantidad} camisetas por $${t.precio.toFixed(2)}`).join(" y ")}, con envío gratis y pagas al recibir 💵. ¿Cuál te sirve?` };
+    }
+  }
   // El azul ya no se vende: si lo piden y no hay otra pieza, se dice y se muestran los colores que sí hay
   if (/\b(azul|azules|marino|navy)\b/.test(norm(texto)) && !piezasDeTextoCamisetas(texto, producto, null)) {
     return { texto: `Ya no tenemos azul 😊. Tenemos ${enumerar(producto.colores)}. Mira la foto de colores.` };
