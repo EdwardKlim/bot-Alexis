@@ -4500,7 +4500,7 @@ const NUMEROS_PALABRA = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cin
 const escaparRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Palabras que no son colores: no se corrigen aunque se parezcan a uno
 const POSICION_FOTO = /\b(abajo|arriba|debajo|encima)\b/;
-const PALABRAS_SIN_COLOR = new Set(["camisetas", "camiseta", "quiero", "quieren", "tallas", "talla", "todas", "todos", "pedido", "colores", "color", "gracias", "hola", "buenas", "tienen", "quedan", "para", "favor", "pero", "tambien", "dame", "envio", "precio", "cuesta", "pago", "entrega", "promo", "promos", "abajo", "arriba", "debajo", "encima", "foto", "imagen", "fila", "derecha", "izquierda"]);
+const PALABRAS_SIN_COLOR = new Set(["camisetas", "camiseta", "quiero", "quieren", "tallas", "talla", "todas", "todos", "pedido", "colores", "color", "gracias", "hola", "buenas", "tienen", "quedan", "para", "favor", "pero", "tambien", "dame", "envio", "precio", "cuesta", "pago", "entrega", "promo", "promos", "abajo", "arriba", "debajo", "encima", "foto", "imagen", "fila", "derecha", "izquierda", "tela", "telas", "material", "algodon", "poliester", "calidad"]);
 // Palabras que preguntan si hay un color ("¿tienen en vino?")
 const DISPONIBILIDAD_CAMISETAS = /\b(tienen|tiene|tienes|hay|existe|existen|disponible|disponibles|queda|quedan|venden|manejan)\b/;
 // Preguntas de precio o de descuento: con un número ("las 7", "7 no hay descuento") ese número es la promo que pregunta
@@ -4606,6 +4606,8 @@ function corregirTypos(tn, formas) {
     for (const f of simples) {
       if (f[0] !== palabra[0]) continue;
       const d = distanciaPalabras(palabra, f);
+      // Los sinónimos cortos ("teja", "vino") solo cuentan escritos igual: "tela" no es "teja"
+      if (f.length <= 4 && d > 0) continue;
       if (d <= (f.length >= 7 ? 2 : 1) && (!mejor || d < mejor.d)) mejor = { f, d };
     }
     if (!mejor) return palabra;
