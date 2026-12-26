@@ -5748,4 +5748,8 @@ setInterval(() => {
   ejecutarSeguimientos().catch((err) => console.error("Error en seguimientos:", err));
 }, Number(process.env.SEGUIMIENTO_INTERVALO_MS) || 60 * 1000);
 
-app.listen(PORT, () => console.log(`Bot escuchando en el puerto ${PORT}`));
+app.listen(PORT, () => {
+  console.log(`Bot escuchando en el puerto ${PORT}`);
+  // Solo se dice si la clave está cargada (nunca su valor): sin clave el bot contesta con reglas y no revisa el chat
+  console.log(`ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY ? "cargada" : "NO cargada (el bot responde solo con reglas)"}`);
+});
