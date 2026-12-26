@@ -3189,7 +3189,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "caqui", "terracota", "verde pino", "azul marino"];
+const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "caqui", "terracota", "verde pino"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 // Precio de camisetas para una cantidad: las promos y la pareja de dos (que no está en la lista de promos que se ofrece)
 function tramoCamiseta(producto, n) {
@@ -4930,7 +4930,17 @@ const quitarColoresFueraDeCarta = (tn) =>
 // una sola vez en la conversación. Si el cliente vuelve a pedir uno que ya se le dijo que no hay, no se repite la lista ni la foto
 // Colores y descuento en el mismo mensaje: la respuesta de colores va primero y el descuento se confirma con el equipo (igual que en un mensaje aparte)
 function responderCamisetas(s, producto, texto) {
-  const r = responderCamisetasColores(s, producto, texto);
+  // El azul ya no se vende: si lo piden y no hay otra pieza, se dice y se muestran los colores que sí hay
+  if (/\b(azul|azules|marino|navy)\b/.test(norm(texto)) && !piezasDeTextoCamisetas(texto, producto, null)) {
+    return { texto: `Ya no tenemos azul 😊. Tenemos ${enumerar(producto.colores)}. Mira la foto de colores.` };
+  }
+  const r0 = responderCamisetasColores(s, producto, texto);
+  // Si pidió azul junto a otras piezas, las demás se anotan y se avisa que el azul ya no hay
+  const avisoAzul = "Ya no tenemos azul 😊.";
+  const r = !r0 || !/\b(azul|azules|marino|navy)\b/.test(norm(texto)) ? r0
+    : typeof r0 === "string" ? `${avisoAzul} ${r0}`
+    : Array.isArray(r0.texto) ? { ...r0, texto: [avisoAzul, ...r0.texto] }
+    : typeof r0.texto === "string" ? { ...r0, texto: `${avisoAzul} ${r0.texto}` } : r0;
   const tn = norm(texto);
   const pideDescuento = /descuento|rebaja/.test(tn) && !/\bconfirmar\w*\b/.test(JSON.stringify(r?.texto ?? ""));
   if (!r || !pideDescuento || !piezasDeTextoCamisetas(texto, producto, null)?.piezas.length) return r;
