@@ -202,6 +202,10 @@ dialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
 .b-img{display:block;max-width:240px;width:100%;border-radius:12px;margin-bottom:6px}
 .b-video{display:block;max-width:260px;width:100%;border-radius:12px;margin-bottom:6px;background:#000}
 .b-audio{display:block;width:250px;max-width:100%;margin-bottom:4px}
+/* mensajes del bot: a la derecha, en verde suave, para distinguirlos de tus mensajes y de los del cliente */
+.burbuja.bot{align-self:flex-end;background:#ecfdf5;border:1px solid #a7f3d0;color:#064e3b;border-bottom-right-radius:6px;box-shadow:var(--sh1)}
+.burbuja.bot .b-hora{color:#047857}
+.b-autor{font-size:8.5pt;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#047857;margin-bottom:3px}
 </style>
 </head>
 <body>
@@ -740,7 +744,8 @@ function renderListaConv(cs, hayAlguna){
     fila.append(el("b", c.nombre || telVisible(c.tel) || "Sin nombre"), el("span", horaCorta(c.ult ? c.ult.fecha : c.ultima), "citem-hora"));
     const etiquetaArchivo = {imagen: "📷 Foto", video: "🎬 Video", audio: "🎤 Audio"};
     const cuerpo = c.ult ? (c.ult.texto || (c.ult.archivo ? (etiquetaArchivo[c.ult.tipo] || "Archivo") : "")) : "";
-    const prev = c.ult ? (c.ult.de === "Yo" ? "Tú: " : "") + cuerpo : "Sin mensajes aún";
+    const quien = c.ult ? (c.ult.de === "Yo" ? "Tú: " : c.ult.de === "Bot" ? "Bot: " : "") : "";
+    const prev = c.ult ? quien + cuerpo : "Sin mensajes aún";
     txt.append(fila, el("div", prev, "citem-prev"));
     d.append(el("div", iniciales(c.nombre, c.key), "avatar a-" + c.canal), txt);
     d.onclick = () => seleccionarConv(c.key);
@@ -778,11 +783,12 @@ function renderChat(c){
   for(const m of c.msgs){
     const dia = m.fecha ? new Date(m.fecha).toDateString() : "";
     if(m.fecha && dia !== diaAnterior){ body.append(el("div", diaTexto(m.fecha), "ch-dia")); diaAnterior = dia; }
-    const yo = m.de === "Yo";
-    const b = el("div", null, "burbuja " + (yo ? "yo" : "cli"));
+    const yo = m.de === "Yo", bot = m.de === "Bot";
+    const b = el("div", null, "burbuja " + (yo ? "yo" : bot ? "bot" : "cli"));
+    if(bot) b.append(el("div", "Bot", "b-autor"));
     if(m.archivo) b.append(elementoArchivo(m));
     if(m.texto) b.append(el("div", m.texto, "b-texto"));
-    b.append(el("div", hora(m.fecha) + (yo ? " ✓" : ""), "b-hora"));
+    b.append(el("div", hora(m.fecha) + (yo || bot ? " ✓" : ""), "b-hora"));
     body.append(b);
   }
   body.scrollTop = body.scrollHeight;
