@@ -38,14 +38,12 @@
   "sin_talla": true,
   "tallas_letras": ["S", "M", "L", "XL", "XXL"],
   "sinonimos_colores": {
-    "negro": ["negra", "negros", "negras", "black"],
     "gris oscuro": ["gris", "grises", "grafito", "carbon", "plomo"],
     "caqui": ["caquis", "khaki", "kaki", "caki", "caky", "kaqui", "habano", "habanos", "abano", "abanos", "cafe", "cafes", "camel", "tabaco", "marron", "beige", "beich", "beish", "beis"],
     "terracota": ["terracotas", "vino", "vinos", "rojo", "roja", "rojos", "rojas", "ladrillo", "teja"],
     "verde bosque": ["verde", "verdes", "verde oscuro", "verde botella", "verde p", "verde pino", "pino"]
   },
   "colores": [
-    "negro",
     "gris oscuro",
     "caqui",
     "terracota",
@@ -108,7 +106,7 @@
   "respuestas": {
     "saludo": "¡Hola! Claro que sí 😊. Tenemos dos promos: 3 camisetas por $34.99 y 5 por $49.90. Envío gratis y pagas al recibir. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.\n\nTallas slim fit: S, M, L, XL y XXL.",
     "cierre_cantidad": "¿Cuántas camisetas quieres? Las promos son de 3 y 5 😊",
-    "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 negras M y 3 caquis L 😊",
+    "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 grises M y 3 caquis L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
     "precio": "Las promos son: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵.",
     "precio_unitario": "Una camiseta cuesta $24.99 con envío gratis y pagas al recibir 💵. Te recomiendo el pack: 3 por $34.99 o 5 por $49.90, así cada una te sale más barata 😊.",
@@ -121,8 +119,8 @@
     "ubicacion": "Somos un emprendimiento pequeño de Quito 📍. No contamos con local físico aún 😊.",
     "ubicacion_quito": "Lo que sí podemos hacer es entregarte a domicilio para que revises y te pruebes las camisetas, y si te gustan, pagas en ese momento 😊.",
     "ubicacion_otras": "Te lo enviamos a domicilio a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚.",
-    "material": "Es tela waterfly texturizada, premium y súper elegante 😊. Es de 80% algodón y 20% poliéster, de buena calidad y de corte holgado. Tenemos negro, gris oscuro, caqui, terracota y verde bosque 😊.",
-    "colores": "Tenemos negro, gris oscuro, caqui, terracota y verde bosque 😊. Mira la foto de colores.",
+    "material": "Es tela waterfly texturizada, premium y súper elegante 😊. Es de 80% algodón y 20% poliéster, de buena calidad y de corte holgado. Tenemos gris oscuro, caqui, terracota y verde bosque 😊.",
+    "colores": "Tenemos gris oscuro, caqui, terracota y verde bosque 😊. Mira la foto de colores.",
     "diferencia": "Son de corte holgado, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
     "medidas": "Las medidas en cm por talla están en la guía de tallas 😊. Si quieres verla, escríbeme “guía de tallas”.",
     "dimension": "Las medidas en cm por talla están en la guía de tallas 😊. Si quieres verla, escríbeme “guía de tallas”.",
