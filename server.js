@@ -302,6 +302,9 @@ const REGLAS_INTENCION = [
   // "¿la tela es cómoda?", "¿pica?", "¿hace calor?": en las telas se contesta que no hacen calor y son cómodas.
   // Va después de "enfria" (el aire también dice "calor") y solo cuenta en los productos de tela (ver aplicaIntencion)
   ["comodidad", /comod|\bpic(a|an|ar)\b|\bcalor\b|\bcalurosa?s?\b|\bsudor|\bsofoc|\bcalient/],
+  // Camisetas: "ver antes de comprar", "revisar antes de pagar", "probármela antes": en Quito se llevan varias tallas a domicilio para probarlas.
+  // Va antes de "abrir" y "comprar", que también nombran el revisar antes de pagar. Solo aplica donde la ficha tiene respuestas.probar (ver aplicaIntencion)
+  ["probar", /\b(?:ver(?:las?|los?|me|la|lo)?|revis\w*|medir\w*|prob\w*|prueb\w*)\b[\s\S]{0,30}\bantes\b|\bantes\b[\s\S]{0,30}\b(?:ver(?:las?|los?|me|la|lo)?|revis\w*|medir\w*|prob\w*|prueb\w*)\b/],
   // Abrir o revisar el paquete antes de pagar: va antes de "comprar" (que también atrapa "pedido"). Solo se contesta si el cliente lo pregunta
   ["abrir", /\babrir\w*|\bdesempa(c|q)\w*|\bdestap\w*|\brevis\w*[\s\S]{0,40}\b(paquete|caja)\b|\b(paquete|caja)\b[\s\S]{0,40}\brevis\w*|\brevis\w*[\s\S]{0,40}\bantes de pag/],
   ["comprar", /comprar|\bpedido\b|\bpedir\b|me lo llevo|lo compro|quiero (el|un|uno)\b/],
@@ -333,7 +336,7 @@ const REGLAS_INTENCION = [
 // Si una intención aplica a este producto. "enfria" y "oversize" solo cuentan donde la ficha tiene su respuesta;
 // "comodidad" solo en los productos de tela (el aire también dice "calor", pero para enfriar)
 function aplicaIntencion(k, producto) {
-  if (["enfria", "oversize", "interior", "sin_variante"].includes(k)) return Boolean(producto?.respuestas?.[k]);
+  if (["enfria", "oversize", "interior", "sin_variante", "probar"].includes(k)) return Boolean(producto?.respuestas?.[k]);
   if (k === "comodidad") return Boolean(producto?.respuestas?.material);
   if (k === "precio_unitario") return Boolean(producto?.respuestas?.[k]);
   return true;
@@ -369,7 +372,9 @@ function resumenOferta(producto) {
 function intencionesDelMensaje(tn, producto) {
   const lista0 = REGLAS_INTENCION.filter(([k, re]) => re.test(tn) && aplicaIntencion(k, producto) && respuestaDe(producto, k)).map(([k]) => k);
   // La respuesta de interior ya dice que es grueso e impermeable: no se repite la de material
-  const lista = lista0.includes("interior") ? lista0.filter((k) => k !== "material") : lista0;
+  const lista1 = lista0.includes("interior") ? lista0.filter((k) => k !== "material") : lista0;
+  // "ver antes de pagar" (probar) ya dice que se paga al recibir y que se puede probar: no suma la de abrir ni la de pago
+  const lista = lista1.includes("probar") ? lista1.filter((k) => k !== "abrir" && k !== "pago") : lista1;
   // "Las tallas vienen grandes" (tallaje) y "la diferencia entre M y L" no suman la respuesta de talla: la letra no es un dato
   const quitaTalla = lista.includes("tallaje") || lista.includes("diferencia");
   // "¿cuánto cuesta una camiseta?": la respuesta de una sola ya da el precio; no se suma el de las promos
@@ -463,6 +468,11 @@ function tallaConcretaEnPregunta(producto, texto) {
 }
 function respuestaDeVariasBase(intents, producto, s, texto = "") {
   if (intents[0] === "video") return respuestaVideo(producto, s, texto);
+  // Camisetas: "ver antes de pagar" depende de la ciudad (en Quito se llevan varias tallas a domicilio para probarlas)
+  if (intents.includes("probar") && producto?.respuestas?.probar_quito) {
+    const otras = intents.filter((k) => k !== "probar").map((k) => respuestaDe(producto, k));
+    if (otras.every((t) => typeof t === "string")) return { texto: [respuestaProbarCamisetas(s, producto, texto), ...otras] };
+  }
   if (intents[0] === "talla") {
     const concreta = tallaConcretaEnPregunta(producto, texto);
     if (concreta) return { texto: concreta };
@@ -482,7 +492,7 @@ function respuestaDeVariasBase(intents, producto, s, texto = "") {
 }
 
 // Si el cliente manda una de estas preguntas dentro del formulario, se responde y el formulario sigue igual
-const PREGUNTAS_EN_FORMULARIO = ["precio", "precio_unitario", "envio", "garantia", "cambio_talla", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro", "sin_variante"];
+const PREGUNTAS_EN_FORMULARIO = ["precio", "precio_unitario", "envio", "garantia", "cambio_talla", "ubicacion", "confianza", "material", "interior", "colores", "medidas", "video", "pintura", "dimension", "pago", "tallaje", "diferencia", "descripcion", "comodidad", "oversize", "retiro", "sin_variante", "probar"];
 // Palabras que indican que el mensaje trae un dato del pedido (calle, talla, agencia, color...)
 const PISTA_DATO = /calle|avenida|\bav\b|frente|al lado|esquina|casa|referencia|talla|agencia|retir|servientrega|gintracom|laar|courier|cerca|parque|edificio|edif|depto|departamento|junto|conjunto|torre|bloque|marron|beige|crema|plomo|\b(xxxl|xxl|xl|l|m)\b|\b(verde|negro|militar|blanco|azul|plata|plateado|rojo|gris|marino|navy)\b/;
 // "Ya lo mandé", "ya le di mis datos", "qué datos si ya lo mandé" (también con errores: "fatos", "mande")
@@ -2620,10 +2630,12 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   // Fotos a pedido: se mandan cuando el cliente las pide, no al empezar
   // (Una pregunta por el interior, "fotos de la parte interna", se contesta abajo con su propia foto)
   // "en la casa azul de la foto" dentro de unos datos de entrega: la foto es una referencia, no una petición de fotos
-  const fotoDeReferencia = FOTO_COMO_REFERENCIA.test(tn) && pareceDatosDeEntrega(texto);
+  // Camisetas: "las cuatro de la foto cuanto" o "los colores que están ahí" hablan de la carta que ya se mandó; no piden la foto otra vez
+  const fotoDeReferencia = (FOTO_COMO_REFERENCIA.test(tn) && pareceDatosDeEntrega(texto)) || (producto.piezas && FOTO_DE_LOS_COLORES.test(tn) && !PIDE_FOTO.test(tn) && !/\b(fotos|imagenes)\b/.test(tn));
   if (/\bfotos?\b|\bimagenes?\b/.test(tn) && !FOTO_YA_ENVIADA.test(tn) && !fotoDeReferencia && (producto.fotos || []).length && intencion(tn, producto) !== "interior") {
     const medios = conMediosDelColor(producto, s, texto);
     const fotos = fotosExistentes(medios);
+    if (fotos.length && producto.piezas) s.cartaVistaEn = Date.now();
     // "fotos y videos": si también pide videos, van los del mismo color
     const videos = /\bvideos?\b/.test(tn) ? videosExistentes(medios) : [];
     if (videos.length) marcarVideos(s, producto);
@@ -2653,7 +2665,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     const d = piezasDeTextoCamisetas(texto, producto, null);
     return Boolean(d && d.total === 2 && /\b(?:2|dos)\b/.test(tn));
   };
-  if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || preguntaCamisetaConCantidad(tn) || esParejaConColores())) {
+  if (producto.piezas && s.estado === "producto" && !pareceDatosDeEntrega(texto) && (!/[?¿]/.test(texto) || preguntaCamisetaConCantidad(tn) || esParejaConColores() || (/\b(cuanto|cuesta|cuestan|vale|valen|precio|sale|salen)\b/.test(tn) && !/envio|entrega|llega|pag/.test(tn) && pideTodosLosColoresDeLaCarta(tn, s)))) {
     const rc = responderCamisetas(s, producto, texto);
     if (rc) return rc;
   }
@@ -4081,8 +4093,21 @@ const PREGUNTA_LOCAL_CAMISETAS = /^direccion(es)?\b|\b(donde (estan|estas|queda|
 const OTRO_TEMA_CAMISETAS = /\b(colores?|tallas?|fotos?|precio|cuanto|cuesta|vale|envio|entrega|llega|pag\w*|promos?)\b/;
 // Una foto nombrada como lugar o referencia ("en la casa azul de la foto", "de la imagen")
 const FOTO_COMO_REFERENCIA = /\b(en|de|del|la|el|con|y)\s+(la\s+|el\s+|una\s+|su\s+)?(foto|imagen|captura)\b/;
+// La foto de la carta nombrada para hablar de lo que muestra: "las cuatro de la foto cuanto", "los colores que están ahí"
+const FOTO_DE_LOS_COLORES = /\b(de|en|del)\s+(la|las|los|el|esta|esa|estas|esas)?\s*(foto|fotos|imagen|imagenes|captura|carta)\b|\b(ahi|alla|alli)\b/;
+// El cliente pide que le manden la foto (no habla de ella)
+const PIDE_FOTO = /\b(mand\w*|envi(?:e|es|a|as|ar|ame|en|enme)\b|pas(?:a|as|ame|enme|ar)\b|muestr\w*|reenvi\w*|ense\w*|comparte\w*)/;
+// Con la carta a la vista: se sueltan los colores de la foto sin volver a preguntarlos durante este tiempo
+const CARTA_VISTA_MS = 5 * 60 * 1000;
 // "Me interesan estos colores que le reenvié. La foto": el cliente habla de una foto que ya mandó; no pide fotos
 const FOTO_YA_ENVIADA = /\b(reenvie|te mande la foto|le mande la foto|te envie la foto|le envie la foto)\b/;
+// Camisetas: "ver antes de pagar". La entrega para probar (varias tallas a domicilio) solo es en Quito; si no sabemos la ciudad, se dice igual
+function respuestaProbarCamisetas(s, producto, texto = "") {
+  const r = producto.respuestas;
+  const ciudades = [s?.ciudad, ciudadDeTexto(s?.textoFormulario || ""), ciudadEnTexto(texto)].filter(Boolean);
+  if (ciudades.includes("Quito")) return r.probar_quito;
+  return ciudades.length ? r.probar_otras : r.probar_sin_ciudad;
+}
 // Respuesta de ubicación de camisetas: "somos de Quito, sin local"; la entrega para probar solo se ofrece si el cliente está en Quito
 function respuestaUbicacionCamisetas(s, producto, texto = "") {
   const r = producto.respuestas;
@@ -5236,6 +5261,27 @@ function coloresRestantesCamiseta(s, producto) {
   const descartados = s.descartadosCamisetas || [];
   return (producto.colores || []).filter((c) => !descartados.includes(c));
 }
+// "todos los colores", "las cuatro de la foto", "los 4 colores que están ahí", "los colores de la foto": con la carta a la vista
+// son una camiseta de cada color. También "quiero todos" o "las cuatro" justo después de mandar la carta.
+// "quiero 4" no cuenta: es una cantidad y los colores se preguntan
+function pideTodosLosColoresDeLaCarta(tn, s) {
+  const t = tn.replace(/\b(cuanto|cuesta|cuestan|vale|valen|precio|sale|salen|por favor|porfa)\b/g, " ").replace(/\s+/g, " ").trim();
+  // Con talla, cantidades distintas o una pregunta por cuántos o cuáles colores, no es una de cada color
+  if (/\b(talla|tallas|dos|tres|cinco|2|3|5|cuantos|cuales)\b/.test(t)) return false;
+  const colores = /\bcolou?res?\b/.test(t);
+  const todos = /\b(4|cuatro|tod(?:os|as))\b/.test(t);
+  const foto = /\b(fotos?|imagen(?:es)?|carta|ahi|alla|alli)\b/.test(t);
+  if ((todos && colores) || (colores && foto) || (todos && foto)) return true;
+  const reciente = Boolean(s?.cartaVistaEn) && Date.now() - s.cartaVistaEn < CARTA_VISTA_MS;
+  return reciente && /^(?:quiero |quisiera |dame |me das |yo quiero )?(?:(?:las|los) (?:cuatro|4)|tod(?:os|as))$/.test(t);
+}
+// Si el cliente también pregunta el precio, el de las piezas que pidió va antes del resumen de colores
+function conPrecioAntes(resp, producto, n) {
+  const tramo = tramoCamiseta(producto, n);
+  if (!tramo || !resp || typeof resp !== "object" || !resp.texto) return resp;
+  const linea = `${n === 1 ? "La camiseta sale" : `Las ${n} camisetas salen`} $${Number(tramo.precio).toFixed(2)} con envío gratis y pagas al recibir 💵.`;
+  return { ...resp, texto: [linea, ...[resp.texto].flat()] };
+}
 // Lo que queda después de descartar colores: una camiseta de cada color. Con la talla ya dicha se confirma el pedido;
 // si no, se resume lo que quiere y se pide solo la talla
 function resumenColoresRestantes(s, producto, restantes) {
@@ -5282,12 +5328,15 @@ function responderCamisetasBase(s, producto, texto) {
   // No se vuelven a preguntar los colores: se resume el pedido, con la talla si ya la dijo
   const coloresDeCarta = coloresRestantesCamiseta(s, producto);
   const sinPregunta = !/[?¿]/.test(texto);
-  const pideUnaDeCada = sinPregunta && /\b(una|uno|1)\s+de\s+cada\b|\btod(?:os|as)\s+(?:los\s+|las\s+)?colores\b/.test(tn);
+  // "¿cuánto cuestan las cuatro de la foto?" también pregunta el precio: la pregunta no impide la respuesta de colores
+  const preguntaPrecioCarta = /\b(cuanto|cuesta|cuestan|vale|valen|precio|sale|salen)\b/.test(tn) && !/envio|entrega|llega|pag/.test(tn);
+  const pideUnaDeCada = (sinPregunta || preguntaPrecioCarta) && (/\b(una|uno|1)\s+de\s+cada\b|\btod(?:os|as)\s+(?:los\s+|las\s+)?colores\b/.test(tn) || pideTodosLosColoresDeLaCarta(tn, s));
   const nombraTodos = Boolean(delMensaje) && sinPregunta && !cantidadCamisetas(tn) && coloresDeCarta.length > 0 && delMensaje.total === coloresDeCarta.length && coloresDeCarta.every((c) => delMensaje.piezas.some((p) => p.color === c && p.n === 1));
   if ((pideUnaDeCada || nombraTodos) && coloresDeCarta.length && tramoCamiseta(producto, coloresDeCarta.length)) {
     const tallaDicha = tallaDeMensaje(tn) || tn.match(/\ben\s+(xxl|xl|l|m|s)\b/)?.[1]?.toUpperCase() || null;
     if (tallaDicha) s.tallaCamisetas = tallaDicha;
-    return resumenColoresRestantes(s, producto, coloresDeCarta);
+    const resumen = resumenColoresRestantes(s, producto, coloresDeCarta);
+    return preguntaPrecioCarta ? conPrecioAntes(resumen, producto, coloresDeCarta.length) : resumen;
   }
   // La cantidad: "5 camisetas"; un número solo (cuando ya preguntamos cuántas); "quiero 5" o "5 xxl"; o las piezas con su número, aunque pregunte el precio
   // Con una cantidad ya anotada, 1 o 2 piezas nombradas son parte del pedido, no una cantidad nueva
@@ -5416,6 +5465,8 @@ function respuestaSaludo(producto, s) {
     return existe;
   });
   const saludo = conOferta(producto, s).respuestas.saludo;
+  // La carta de colores que se manda aquí es la que el cliente mira después ("las cuatro de la foto")
+  if (producto.piezas) s.cartaVistaEn = Date.now();
   // Los zapatos: primero la pregunta de talla y modelo, y después las fotos para que las vea
   if (producto.consulta_antes_de_fotos) {
     const cierre = cierreFaltante(s, producto);
