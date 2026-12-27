@@ -4198,14 +4198,32 @@ async function revisarRespuestaVentana(cliente, sesion, respuesta) {
   console.log("REVISION_AGREGA", cliente);
   return { ...obj, texto: [...textos, agregado] };
 }
-// Lo que agrega la revisión lo lee el cliente tal cual: se descarta si es una instrucción al bot o una nota interna,
+// Lo que agrega la revisión lo lee el cliente tal cual: se descarta si es una nota interna,
 // si es muy largo o si trae una segunda pregunta junto a la de la respuesta
-const NOTA_INTERNA_REVISION = /respondele|no vuelvas|vuelvas a|el cliente|la cliente|ya dijo|dijo que|termina con|dile que|dile a|instruccion|\bel bot\b|tarea de revision/;
 function agregadoParaCliente(agregado, textos) {
   if (!agregado || agregado.length > 300) return false;
-  if (NOTA_INTERNA_REVISION.test(normBase(agregado))) return false;
+  if (esNotaInterna(agregado)) return false;
   if (/[?¿]/.test(agregado) && textos.some((t) => /[?¿]/.test(t))) return false;
   return true;
+}
+// Texto que es una instrucción para el bot o una nota interna, no un mensaje para el cliente
+// (por ejemplo "Dile que sí viste su mensaje..." o "Pregúntale qué necesita"). Aplica a todos los productos
+const PATRON_NOTA_INTERNA = /\bdile(s)? (que|a)\b|\bpreguntale(s)?\b|\brespondele\b|\brecomiendale\b|\bofrecele\b|\bsin inventar\b|\bno le vuelvas\b|\bvuelvas a\b|\bel cliente (ya|quiere|pide|pidio|dijo|escribio)\b|\bla cliente (ya|quiere|pide|pidio|dijo|escribio)\b|\bel bot\b|\bya dijo\b|\btermina con\b|\bviste su mensaje\b/;
+const esNotaInterna = (t) => PATRON_NOTA_INTERNA.test(normBase(String(t || "")));
+const SALIDA_SIN_NOTA = "Con gusto te ayudo 😊. ¿Me cuentas qué necesitas?";
+// Quita de la respuesta los textos que son notas internas. Si no queda nada que decir, contesta una frase neutra
+// (y así la nota no queda en el historial, donde el bot podría repetirla)
+function sinNotasInternas(cliente, respuesta) {
+  if (!respuesta) return respuesta;
+  const obj = typeof respuesta === "string" ? { texto: respuesta } : respuesta;
+  const textos = [obj.texto].flat().filter((t) => typeof t === "string");
+  const limpios = textos.filter((t) => !esNotaInterna(t));
+  const cierre = obj.cierre && esNotaInterna(obj.cierre) ? undefined : obj.cierre;
+  if (limpios.length === textos.length && cierre === obj.cierre) return respuesta;
+  console.log("NOTA_INTERNA_OMITIDA", cliente);
+  const hayMedia = (obj.fotos || []).length > 0 || (obj.videos || []).length > 0;
+  if (!limpios.length && !hayMedia && !cierre) return { ...obj, texto: [SALIDA_SIN_NOTA], cierre: undefined };
+  return { ...obj, texto: limpios, cierre };
 }
 
 async function enviarRespuesta(cliente, sesion, respuesta, registrar, conVoz = false) {
@@ -4225,6 +4243,9 @@ async function enviarRespuesta(cliente, sesion, respuesta, registrar, conVoz = f
   respuesta = sesion.producto ? sinRepetirLoReciente(sesion, unaPregunta) : unaPregunta;
   if (cierreTrasFotos) cierreTrasFotos = sinRepetirLoReciente(sesion, { texto: [], cierre: cierreTrasFotos })?.cierre || null;
   if (registrar && respuesta) respuesta = await revisarRespuestaVentana(cliente, sesion, respuesta);
+  // Una nota interna no sale al cliente ni queda en el historial
+  respuesta = sinNotasInternas(cliente, respuesta);
+  if (cierreTrasFotos && esNotaInterna(cierreTrasFotos)) cierreTrasFotos = null;
   if (!respuesta && !cierreTrasFotos) {
     guardarSesiones();
     return;
