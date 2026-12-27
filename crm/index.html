@@ -79,6 +79,24 @@ textarea{resize:vertical;min-height:76px;width:100%}
 .btn.ghost:hover{background:#f8fafc;box-shadow:var(--sh1)}
 .btn.sm{padding:5px 11px;font-size:10pt;border-radius:10px}
 .bar-tools{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.rf{position:relative}
+.rf-btn{background:#fff;color:var(--ink2);border:1px solid var(--line2);box-shadow:var(--sh1);font-size:11pt;padding:9px 14px;white-space:nowrap}
+.rf-pop{position:absolute;top:calc(100% + 8px);left:0;z-index:50;display:flex;gap:14px;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 22px 40px -22px rgba(15,23,42,.35);padding:14px}
+.rf-pop[hidden]{display:none}
+.rf-presets{display:flex;flex-direction:column;gap:2px;min-width:150px}
+.rf-preset{background:none;border:0;text-align:left;padding:7px 10px;border-radius:9px;cursor:pointer;font:inherit;font-size:10.5pt;color:var(--ink2)}
+.rf-preset:hover{background:#f1f5f9}
+.rf-cal{width:272px}
+.rf-cab{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.rf-cab b{font-size:11pt;text-transform:capitalize}
+.rf-nav{background:none;border:1px solid var(--line2);border-radius:8px;width:30px;height:30px;cursor:pointer;font:inherit;color:var(--ink2)}
+.rf-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+.rf-dow{font-size:9pt;color:#94a3b8;padding:4px 0}
+.rf-dia{background:none;border:0;border-radius:8px;height:32px;cursor:pointer;font:inherit;font-size:10pt;color:var(--ink2)}
+.rf-dia:hover{background:#eef2ff}
+.rf-dia.hoy{outline:1px solid #a5b4fc}
+.rf-dia.en{background:#eef2ff;border-radius:0}
+.rf-dia.sel{background:var(--grad);color:#fff}
 table{width:100%;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;font-size:10.75pt;box-shadow:var(--sh1)}
 th{background:#f8fafc;color:var(--mut);font-weight:500;text-align:left;padding:11px 12px;font-size:9.5pt;text-transform:uppercase;letter-spacing:.06em}
 td{border-top:1px solid var(--line);padding:10px 12px;vertical-align:top}
@@ -237,7 +255,7 @@ dialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
 
   <section id="v-dashboard" class="view on">
     <h2>Dashboard</h2><div class="sub">Resumen de tus camisetas</div>
-    <div class="bar-tools" id="filtroFecha"><select id="fAnio" aria-label="Año"></select><select id="fMes" aria-label="Mes"></select><select id="fDia" aria-label="Día"></select><button class="btn ghost" type="button" id="fLimpiar">Limpiar filtro</button><span class="small" id="fResumen"></span></div>
+    <div class="bar-tools" id="filtroFecha"><div id="rangoDashHost"></div><span class="small" id="fResumen"></span></div>
     <div class="kpis" id="kpis"></div>
     <div class="grid2">
       <div class="card"><b>Pedidos por estado</b><div id="dashPipeline"></div></div>
@@ -274,7 +292,7 @@ dialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
         <button class="btn ghost" type="button" id="btnCancelarPedido" style="display:none">Cancelar</button>
       </div>
     </form>
-    <div class="bar-tools"><input id="buscarPedidos" placeholder="Buscar nombre, teléfono o guía"><select id="filtroPedidos"></select><button class="btn ghost" type="button" id="btnImportarDropi">⇩ Importar pedidos de Dropi</button><input type="file" id="archivoDropi" accept=".json,application/json" hidden></div>
+    <div class="bar-tools"><input id="buscarPedidos" placeholder="Buscar nombre, teléfono o guía"><select id="filtroPedidos"></select><div id="rangoPedidosHost"></div><button class="btn ghost" type="button" id="btnImportarDropi">⇩ Importar pedidos de Dropi</button><input type="file" id="archivoDropi" accept=".json,application/json" hidden></div>
     <table>
       <thead><tr><th>Fecha</th><th>Cliente</th><th>Ciudad</th><th>Talla / color</th><th>Cant.</th><th>Total</th><th>Estado</th><th>Guía</th><th></th></tr></thead>
       <tbody id="tablaPedidos"></tbody>
@@ -500,6 +518,12 @@ $("buscarGlobal").oninput = () => {
 
 /* ---------- dashboard ---------- */
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const MESES_CORTOS = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const DIAS_CORTOS = ["L","M","X","J","V","S","D"];
+
+// Rango de fechas compartido por Dashboard y Pedidos (YYYY-MM-DD, hora local); null = sin límite
+let rango = {desde: null, hasta: null};
+const instanciasRango = [];
 
 // Fecha del pedido en la hora local del navegador, igual que la columna Fecha de la tabla
 function fechaPedido(p){
@@ -508,25 +532,129 @@ function fechaPedido(p){
   return isNaN(d) ? null : d;
 }
 function pasaFiltroFecha(p){
-  const a = $("fAnio").value, m = $("fMes").value, dia = $("fDia").value;
-  if(!a && !m && !dia) return true;
+  if(!rango.desde && !rango.hasta) return true;
   const d = fechaPedido(p);
   if(!d) return false;
-  if(a && d.getFullYear() !== Number(a)) return false;
-  if(m && d.getMonth() + 1 !== Number(m)) return false;
-  if(dia && d.getDate() !== Number(dia)) return false;
-  return true;
+  const f = ymd(d);
+  return (!rango.desde || f >= rango.desde) && (!rango.hasta || f <= rango.hasta);
 }
-// Solo los años que existen en los pedidos; conserva lo elegido al refrescar
-function llenarAnios(){
-  const sel = $("fAnio"), actual = sel.value;
-  const anios = [...new Set(pedidos.map(fechaPedido).filter(Boolean).map(d => d.getFullYear()))].sort((x, y) => y - x);
-  sel.replaceChildren(new Option("Todos los años", ""));
-  for(const a of anios) sel.append(new Option(String(a), String(a)));
-  sel.value = actual;
+function etiquetaFecha(s){
+  const [y, m, d] = s.split("-").map(Number);
+  return d + " " + MESES_CORTOS[m - 1] + " " + y;
 }
+function textoRango(){
+  if(!rango.desde) return "Todas las fechas";
+  if(rango.desde === rango.hasta) return etiquetaFecha(rango.desde);
+  return etiquetaFecha(rango.desde) + " – " + etiquetaFecha(rango.hasta);
+}
+function alCambiarRango(){
+  renderDashboard();
+  renderPedidos();
+}
+
+// Calendario tipo Meta Ads: rangos rápidos a la izquierda, días a la derecha
+function montarRangoFecha(host){
+  const inst = {abierto: false, vista: "", inicio: null};
+  const caja = el("div", null, "rf");
+  const boton = el("button", null, "btn ghost rf-btn");
+  boton.type = "button";
+  const pop = el("div", null, "rf-pop");
+  pop.hidden = true;
+  caja.append(boton, pop);
+  host.replaceChildren(caja);
+
+  function refrescarBoton(){
+    boton.textContent = textoRango() + (inst.inicio ? " · elige la fecha final" : "") + " ▾";
+  }
+  function cerrar(){ inst.abierto = false; inst.inicio = null; pop.hidden = true; refrescarBoton(); }
+  function abrir(){
+    inst.abierto = true; inst.inicio = null;
+    inst.vista = (rango.desde || hoy()).slice(0, 7);
+    pop.hidden = false;
+    dibujar();
+  }
+  function fijar(desde, hasta){
+    rango = {desde, hasta};
+    cerrar();
+    instanciasRango.forEach(i => i.refrescar());
+    alCambiarRango();
+  }
+  function mover(meses){
+    const [y, m] = inst.vista.split("-").map(Number);
+    inst.vista = ymd(new Date(y, m - 1 + meses, 1)).slice(0, 7);
+    dibujar();
+  }
+  function dibujar(){
+    refrescarBoton();
+    pop.replaceChildren();
+    const d = new Date();
+    const hoyS = hoy();
+    const diaAntes = n => ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n));
+    const presets = el("div", null, "rf-presets");
+    const opciones = [
+      ["Hoy", hoyS, hoyS],
+      ["Ayer", diaAntes(1), diaAntes(1)],
+      ["Últimos 7 días", diaAntes(6), hoyS],
+      ["Últimos 30 días", diaAntes(29), hoyS],
+      ["Este mes", ymd(new Date(d.getFullYear(), d.getMonth(), 1)), hoyS],
+      ["Mes anterior", ymd(new Date(d.getFullYear(), d.getMonth() - 1, 1)), ymd(new Date(d.getFullYear(), d.getMonth(), 0))],
+      ["Este año", ymd(new Date(d.getFullYear(), 0, 1)), hoyS],
+      ["Todas las fechas", null, null],
+    ];
+    for(const [txt, a, b] of opciones){
+      const bt = el("button", txt, "rf-preset");
+      bt.type = "button";
+      bt.onclick = () => fijar(a, b);
+      presets.append(bt);
+    }
+    const [y, m] = inst.vista.split("-").map(Number);
+    const cal = el("div", null, "rf-cal");
+    const cab = el("div", null, "rf-cab");
+    const ant = el("button", "‹", "rf-nav"); ant.type = "button"; ant.onclick = () => mover(-1);
+    const sig = el("button", "›", "rf-nav"); sig.type = "button"; sig.onclick = () => mover(1);
+    cab.append(ant, el("b", MESES[m - 1] + " " + y), sig);
+    const grid = el("div", null, "rf-grid");
+    for(const c of DIAS_CORTOS) grid.append(el("span", c, "rf-dow"));
+    const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+    for(let i = 0; i < offset; i++) grid.append(el("span", null, "rf-vacio"));
+    const cantDias = new Date(y, m, 0).getDate();
+    for(let dia = 1; dia <= cantDias; dia++){
+      const s = y + "-" + String(m).padStart(2, "0") + "-" + String(dia).padStart(2, "0");
+      const b = el("button", String(dia), "rf-dia");
+      b.type = "button";
+      if(s === hoyS) b.classList.add("hoy");
+      if(inst.inicio){
+        if(s === inst.inicio) b.classList.add("sel");
+      } else if(rango.desde && s >= rango.desde && s <= rango.hasta){
+        b.classList.add(s === rango.desde || s === rango.hasta ? "sel" : "en");
+      }
+      b.onclick = () => {
+        if(!inst.inicio){ inst.inicio = s; dibujar(); return; }
+        const [a, z] = inst.inicio <= s ? [inst.inicio, s] : [s, inst.inicio];
+        fijar(a, z);
+      };
+      grid.append(b);
+    }
+    cal.append(cab, grid);
+    if(inst.inicio) cal.append(el("div", "Elige la fecha final", "small"));
+    pop.append(presets, cal);
+  }
+
+  boton.onclick = e => {
+    e.stopPropagation();
+    const estaba = inst.abierto;
+    instanciasRango.forEach(i => i.cerrar());
+    if(!estaba) abrir();
+  };
+  pop.onclick = e => e.stopPropagation();
+  instanciasRango.push({
+    cerrar,
+    refrescar(){ refrescarBoton(); if(inst.abierto) dibujar(); }
+  });
+  refrescarBoton();
+}
+
 function renderDashboard(){
-  llenarAnios();
   const dash = pedidos.filter(pasaFiltroFecha);
   const estadoDash = e => dash.filter(p => (p.estado || "Nuevo") === e).length;
   const entregados = dash.filter(p => p.estado === "Entregado");
@@ -534,7 +662,7 @@ function renderDashboard(){
   const proceso = ["Nuevo","Confirmado","Enviado","En ruta"].reduce((s, e) => s + estadoDash(e), 0);
   const monto = entregados.reduce((s, p) => s + Number(p.total || 0), 0);
   const tasa = (entregados.length + devueltos) ? Math.round(100 * entregados.length / (entregados.length + devueltos)) + " %" : "-";
-  const filtrado = $("fAnio").value || $("fMes").value || $("fDia").value;
+  const filtrado = rango.desde;
   $("fResumen").textContent = filtrado ? "Mostrando " + dash.length + " de " + pedidos.length + " pedidos" : "";
   const k = $("kpis"); k.replaceChildren();
   for(const [t, v] of [["Pedidos totales", dash.length], ["En proceso", proceso], ["Total entregado", money(monto)], ["Tasa de entrega", tasa]]){
@@ -671,6 +799,7 @@ function renderPedidos(){
   const fe = $("filtroPedidos").value;
   const body = $("tablaPedidos"); body.replaceChildren();
   const lista = pedidos.filter(p =>
+    pasaFiltroFecha(p) &&
     (!fe || (p.estado || "Nuevo") === fe) &&
     (!q || (p.nombre || "").toLowerCase().includes(q) || (qd && digitos(p.telefono).includes(qd)) || (p.guia || "").toLowerCase().includes(q))
   ).sort(byCreadoDesc);
@@ -1318,14 +1447,10 @@ function crearBaseRemota(){
   $("buscarPedidos").oninput = renderPedidos;
   $("filtroPedidos").onchange = renderPedidos;
   $("buscarContactos").oninput = renderContactos;
-  // Filtro de fecha del Dashboard: meses y días fijos, años según los pedidos
-  const selMes = $("fMes"), selDia = $("fDia");
-  selMes.replaceChildren(new Option("Todos los meses", ""));
-  MESES.forEach((n, i) => selMes.append(new Option(n, String(i + 1))));
-  selDia.replaceChildren(new Option("Todos los días", ""));
-  for(let d = 1; d <= 31; d++) selDia.append(new Option(String(d), String(d)));
-  for(const id of ["fAnio", "fMes", "fDia"]) $(id).onchange = renderDashboard;
-  $("fLimpiar").onclick = () => { $("fAnio").value = ""; $("fMes").value = ""; $("fDia").value = ""; renderDashboard(); };
+  // Calendario de fechas: Dashboard y Pedidos comparten el mismo rango
+  montarRangoFecha($("rangoDashHost"));
+  montarRangoFecha($("rangoPedidosHost"));
+  document.addEventListener("click", () => instanciasRango.forEach(i => i.cerrar()));
 
   // Vuelta desde Meta: abre Configuración y muestra el resultado
   const parametros = new URLSearchParams(location.search);
