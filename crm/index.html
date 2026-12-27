@@ -237,6 +237,7 @@ dialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
 
   <section id="v-dashboard" class="view on">
     <h2>Dashboard</h2><div class="sub">Resumen de tus camisetas</div>
+    <div class="bar-tools" id="filtroFecha"><select id="fAnio" aria-label="Año"></select><select id="fMes" aria-label="Mes"></select><select id="fDia" aria-label="Día"></select><button class="btn ghost" type="button" id="fLimpiar">Limpiar filtro</button><span class="small" id="fResumen"></span></div>
     <div class="kpis" id="kpis"></div>
     <div class="grid2">
       <div class="card"><b>Pedidos por estado</b><div id="dashPipeline"></div></div>
@@ -498,29 +499,60 @@ $("buscarGlobal").oninput = () => {
 };
 
 /* ---------- dashboard ---------- */
+const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+
+// Fecha del pedido en la hora local del navegador, igual que la columna Fecha de la tabla
+function fechaPedido(p){
+  if(!p.creado) return null;
+  const d = new Date(p.creado);
+  return isNaN(d) ? null : d;
+}
+function pasaFiltroFecha(p){
+  const a = $("fAnio").value, m = $("fMes").value, dia = $("fDia").value;
+  if(!a && !m && !dia) return true;
+  const d = fechaPedido(p);
+  if(!d) return false;
+  if(a && d.getFullYear() !== Number(a)) return false;
+  if(m && d.getMonth() + 1 !== Number(m)) return false;
+  if(dia && d.getDate() !== Number(dia)) return false;
+  return true;
+}
+// Solo los años que existen en los pedidos; conserva lo elegido al refrescar
+function llenarAnios(){
+  const sel = $("fAnio"), actual = sel.value;
+  const anios = [...new Set(pedidos.map(fechaPedido).filter(Boolean).map(d => d.getFullYear()))].sort((x, y) => y - x);
+  sel.replaceChildren(new Option("Todos los años", ""));
+  for(const a of anios) sel.append(new Option(String(a), String(a)));
+  sel.value = actual;
+}
 function renderDashboard(){
-  const entregados = pedidos.filter(p => p.estado === "Entregado");
-  const devueltos = countEstado("Devuelto");
-  const proceso = ["Nuevo","Confirmado","Enviado","En ruta"].reduce((s, e) => s + countEstado(e), 0);
+  llenarAnios();
+  const dash = pedidos.filter(pasaFiltroFecha);
+  const estadoDash = e => dash.filter(p => (p.estado || "Nuevo") === e).length;
+  const entregados = dash.filter(p => p.estado === "Entregado");
+  const devueltos = estadoDash("Devuelto");
+  const proceso = ["Nuevo","Confirmado","Enviado","En ruta"].reduce((s, e) => s + estadoDash(e), 0);
   const monto = entregados.reduce((s, p) => s + Number(p.total || 0), 0);
   const tasa = (entregados.length + devueltos) ? Math.round(100 * entregados.length / (entregados.length + devueltos)) + " %" : "-";
+  const filtrado = $("fAnio").value || $("fMes").value || $("fDia").value;
+  $("fResumen").textContent = filtrado ? "Mostrando " + dash.length + " de " + pedidos.length + " pedidos" : "";
   const k = $("kpis"); k.replaceChildren();
-  for(const [t, v] of [["Pedidos totales", pedidos.length], ["En proceso", proceso], ["Total entregado", money(monto)], ["Tasa de entrega", tasa]]){
+  for(const [t, v] of [["Pedidos totales", dash.length], ["En proceso", proceso], ["Total entregado", money(monto)], ["Tasa de entrega", tasa]]){
     const c = el("div", null, "card kpi"); c.append(el("span", t, "small"), el("b", String(v))); k.append(c);
   }
-  const max = Math.max(1, ...ESTADOS.map(countEstado));
+  const max = Math.max(1, ...ESTADOS.map(estadoDash));
   const dp = $("dashPipeline"); dp.replaceChildren();
   for(const e of ESTADOS){
-    const n = countEstado(e);
+    const n = estadoDash(e);
     const r = el("div", null, "brow");
     r.append(el("span", e), barra(100 * n / max, COLOR_ESTADO[e]), el("span", String(n)));
     dp.append(r);
   }
   const da = $("dashActividad"); da.replaceChildren();
-  for(const p of [...pedidos].sort(byCreadoDesc).slice(0, 8)){
+  for(const p of [...dash].sort(byCreadoDesc).slice(0, 8)){
     da.append(el("div", (p.nombre || "Sin nombre") + " · " + (p.estado || "Nuevo") + " · " + (p.ciudad || ""), "act"));
   }
-  if(!pedidos.length) da.append(el("div", "Aún no hay pedidos.", "small"));
+  if(!dash.length) da.append(el("div", pedidos.length ? "No hay pedidos en ese rango de fechas." : "Aún no hay pedidos.", "small"));
   const ds = $("dashStock"); ds.replaceChildren();
   const bajo = stock.filter(s => Number(s.cantidad || 0) <= 3);
   for(const s of bajo) ds.append(el("div", (s.color || "") + " · " + (s.talla || "") + ": " + (s.cantidad ?? 0), "act"));
@@ -1286,6 +1318,14 @@ function crearBaseRemota(){
   $("buscarPedidos").oninput = renderPedidos;
   $("filtroPedidos").onchange = renderPedidos;
   $("buscarContactos").oninput = renderContactos;
+  // Filtro de fecha del Dashboard: meses y días fijos, años según los pedidos
+  const selMes = $("fMes"), selDia = $("fDia");
+  selMes.replaceChildren(new Option("Todos los meses", ""));
+  MESES.forEach((n, i) => selMes.append(new Option(n, String(i + 1))));
+  selDia.replaceChildren(new Option("Todos los días", ""));
+  for(let d = 1; d <= 31; d++) selDia.append(new Option(String(d), String(d)));
+  for(const id of ["fAnio", "fMes", "fDia"]) $(id).onchange = renderDashboard;
+  $("fLimpiar").onclick = () => { $("fAnio").value = ""; $("fMes").value = ""; $("fDia").value = ""; renderDashboard(); };
 
   // Vuelta desde Meta: abre Configuración y muestra el resultado
   const parametros = new URLSearchParams(location.search);
