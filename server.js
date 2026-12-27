@@ -3,6 +3,7 @@ const express = require("express");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const puente = require("./crm-puente"); // copia de la conversación al CRM (no cambia las respuestas)
 
 const {
   WHATSAPP_TOKEN,
@@ -3068,6 +3069,22 @@ app.post("/webhook", (req, res) => {
   procesar(req.body).catch((err) => console.error("Error procesando:", err));
 });
 
+// El CRM avisa aquí cuando el equipo le escribe a una clienta desde el CRM: el bot se queda callado con ella
+// (igual que cuando la atiende una persona desde el teléfono). Solo responde con la clave compartida.
+app.post("/crm/pausa", (req, res) => {
+  const esperada = process.env.CLAVE_PUENTE || "";
+  const recibida = req.get("x-clave-puente") || "";
+  if (!esperada) return res.sendStatus(401);
+  const a = Buffer.from(recibida);
+  const b = Buffer.from(esperada);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401);
+  const tel = String(req.body?.tel || "").replace(/\D/g, "");
+  if (!tel) return res.sendStatus(400);
+  registrarActividadHumana(tel, null);
+  console.log("CRM_PAUSA", tel);
+  return res.json({ ok: true });
+});
+
 // Descarga un archivo que mandó el cliente (audio o foto) desde WhatsApp
 async function descargarMedia(mediaId) {
   if (!mediaId) throw new Error("sin id de archivo");
@@ -3857,6 +3874,8 @@ async function procesar(body, opciones = {}) {
       }
       for (const eco of valor.message_echoes || []) {
         const destino = eco.to || eco.recipient_id;
+        // Lo que escribe el equipo desde el teléfono también va al CRM (lo que manda el bot ya se copió al enviarlo)
+        if (!enviadosPorBot.has(eco.id)) puente.reenviarEco(eco);
         // Confirmación del aire que escribe el equipo: va aparte del flujo de venta (ver marcarConfirmacionAire)
         if (esConfirmacionAire(eco.text?.body || eco.image?.caption)) {
           marcarConfirmacionAire(destino);
@@ -3867,6 +3886,8 @@ async function procesar(body, opciones = {}) {
         registrarActividadHumana(destino, eco.id);
         registrarTextoEquipo(destino, eco.text?.body || eco.image?.caption, eco.id);
       }
+      // Copia de cada mensaje del cliente para el CRM, al llegar (la espera de la ventana no la retrasa)
+      if (!opciones.yaEsperado) for (const m of valor.messages || []) puente.reenviarEntrante(m);
       // Los mensajes del cliente esperan la ventana (ver guardarEnEspera); cuando se sueltan llegan con yaEsperado
       let mensajesAhora = valor.messages || [];
       if (!opciones.yaEsperado) {
@@ -5529,7 +5550,12 @@ async function enviarTexto(para, texto) {
     }),
   });
   if (!res.ok) console.error("Error al enviar:", res.status, await res.text());
-  if (res.ok) registrarEnvio((await res.json().catch(() => ({}))).messages?.[0]?.id);
+  if (res.ok) {
+    const idEnvio = (await res.json().catch(() => ({}))).messages?.[0]?.id;
+    registrarEnvio(idEnvio);
+    // Lo que responde el bot también se copia al CRM (sin los números internos del equipo)
+    if (!NUMEROS_DESPACHO.includes(para) && !NUMEROS_CONSULTA.includes(para)) puente.reenviarSaliente(para, texto, idEnvio);
+  }
   return res.ok;
 }
 
