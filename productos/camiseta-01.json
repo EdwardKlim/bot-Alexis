@@ -4,8 +4,12 @@
   "nombre": "Camiseta waffle slim fit",
   "seguimiento": "las camisetas",
   "resumen": "Camiseta waffle de corte holgado de 80% algodón y 20% poliéster. Promos de 3 y 5 camisetas; en cada pedido puedes elegir colores y tallas distintas. Las promos de 4, 7 y 8 camisetas solo se dicen si el cliente las pregunta: 4 por $39.90, 7 por $69.90 y 8 por $84.99.",
-  "precio": 24.99,
+  "precio": 24.9,
   "promos": [
+    {
+      "cantidad": 1,
+      "precio": 24.9
+    },
     {
       "cantidad": 3,
       "precio": 34.99,
@@ -52,11 +56,11 @@
   "anuncios": ["52629153461142", "52629153460542", "52629153461542", "52629153460942", "120253407548710203", "120253407548700203", "120253407548720203", "120253407548680203", "52629152968742", "52629152531342", "52629153519542", "52629153519742", "52629153519342", "52629153519142", "52629152147742", "120253407555190203", "120253392271790203", "120253392271810203", "120253407555220203", "120253407555210203", "120253392271800203", "120253407555180203", "120253392271770203", "52629150276542", "52612194506342", "52612195504342", "52612195659342", "52612195248142", "52615725337542", "52615724532742", "52615722355742", "52615724841742", "120252743541270203", "120252743544260203", "120252743504750203", "120252743534290203", "120252743537040203", "120252743488680203", "120252743459960203", "120252743490870203", "120252743090540203", "120252614919730203", "120252614919760203", "120252614919740203", "120252614919720203", "120252586391400203", "120252586389020203", "120252586349190203", "120252586386250203", "120252991612480203", "120252991598120203", "120252991573800203", "120252991522930203", "120253449702480203", "120253449705550203", "120253449708880203", "120253449714110203", "120253449670080203", "120253449680140203", "120253449688010203", "120253449697200203", "52629375941142", "52629378328742", "52629378437342", "52629378835942", "52629379997942", "52629380381542", "52629380518342", "52629380665742"],
   "oferta_anuncios": {
     "anuncios": ["52629153461142", "52629153460542", "52629153461542", "52629153460942", "120253407548710203", "120253407548700203", "120253407548720203", "120253407548680203"],
-    "mensajes": ["hola quiero comprar 5 camisetas por 49 90 en quito", "hola quiero comprar 3 camisetas por 34 99 en quito", "hola quiero comprar 2 camisetas por 29 90", "hola quiero comprar 3 camisetas por 34 99", "hola quiero comprar 4 camisetas por 39 90"],
+    "mensajes": ["hola quiero comprar 5 camisetas por 49 90 en quito", "hola quiero comprar 3 camisetas por 34 99 en quito", "hola quiero comprar 2 camisetas por 29 90", "hola quiero comprar 3 camisetas por 34 99", "hola quiero comprar 4 camisetas por 39 90", "hola quiero comprar 1 camiseta por 24 90"],
     "intro": "",
     "respuestas": {
       "saludo": "¡Hola! 😊 Claro que sí, tenemos camisetas waffle slim fit.",
-      "cierre_cantidad": "¿Cuántas camisetas quieres: 2, 3 o 4? 😊",
+      "cierre_cantidad": "¿Cuántas camisetas quieres: 1, 2, 3 o 4? 😊",
       "envio": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. El envío es gratis y pagas al recibir. 😊.",
       "tiempo_entrega": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días."
     }
@@ -110,7 +114,7 @@
     "cierre_piezas": "¿De qué colores y tallas las quieres? Por ejemplo: 2 grises M y 3 caquis L 😊",
     "cierre_ciudad": "¿A qué ciudad te gustaría que te lo enviemos? Así te dejo el pedido listo 😊",
     "precio": "Las promos son: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵.",
-    "precio_unitario": "Una camiseta cuesta $24.99 con envío gratis y pagas al recibir 💵. Te recomiendo el pack: 3 por $34.99 o 5 por $49.90, así cada una te sale más barata 😊.",
+    "precio_unitario": "Una camiseta cuesta $24.90 con envío gratis y pagas al recibir 💵. Te recomiendo el pack: 3 por $34.99 o 5 por $49.90, así cada una te sale más barata 😊.",
     "envio": "El envío es gratis. Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días. Pagas al recibir, 😊.",
     "tiempo_entrega": "Si tu zona tiene cobertura inmediata, te lo enviamos en menos de 24 horas 🚚; si no, llega de 3 a 4 días.",
     "retiro": "Sí, puedes retirarlo en una agencia de Servientrega 😊.",
@@ -137,6 +141,6 @@
     "video_no_disponible": "Por ahora no tengo videos de las camisetas 😊. Déjame confirmarlo con el equipo.",
     "oversize": {"texto": "No tenemos tallas oversize 😊. Nuestras tallas son slim fit: son a la medida, pero no aprietan ni ahorcan el cuerpo. Promos: 3 camisetas por $34.99 y 5 por $49.90. El envío es gratis y pagas al recibir 💵. Los colores son los mismos de la foto.", "fotos": [{"archivo": "camiseta-01-ajuste-1.jpg"}, {"archivo": "camiseta-01-ajuste-2.jpg"}]},
     "desconocida": "¡Buena pregunta! Déjame confirmarlo con el equipo y te respondo enseguida 😊",
-    "sin_variante": "No tenemos camisetas de manga larga ni de cuello en V 😊. Te mando los modelos y los colores que sí tenemos. Son de 80% algodón y 20% poliéster, cuestan $24.99, y las promos son 3 por $34.99 o 5 por $49.90. Envío gratis y pagas al recibir 💵. Tallas slim fit: S, M, L, XL y XXL."
+    "sin_variante": "No tenemos camisetas de manga larga ni de cuello en V 😊. Te mando los modelos y los colores que sí tenemos. Son de 80% algodón y 20% poliéster, cuestan $24.90, y las promos son 3 por $34.99 o 5 por $49.90. Envío gratis y pagas al recibir 💵. Tallas slim fit: S, M, L, XL y XXL."
   }
 }

@@ -1137,7 +1137,7 @@ function resumen(s, producto, registrado = false, conPregunta = true) {
     producto.modelos ? `Modelo: ${s.modelo || "por confirmar"}` : producto.piezas ? null : producto.colores ? `Color: ${colorDe(s, producto)}` : null,
     producto.piezas ? `Camisetas: ${s.piezas || "por confirmar"}` : null,
     tramo
-      ? `Pedido: ${s.cantidad} camisetas por $${tramo.precio.toFixed(2)} (promo), envío gratis, pagas al recibir`
+      ? `Pedido: ${etiquetaCamisetas(s.cantidad)} por $${tramo.precio.toFixed(2)} (promo), envío gratis, pagas al recibir`
       : promo
       ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)} (promo), envío gratis, pagas al recibir`
       : s.totalShopify
@@ -1237,6 +1237,7 @@ function cierreFaltante(s, producto) {
     // Si descartó colores ("menos blanca"), la pregunta solo nombra los que sí puede elegir
     const descartados = s.descartadosCamisetas || [];
     if (descartados.length) return `¿De qué colores las quieres? Puedes elegir entre ${enumerar(producto.colores.filter((c) => !descartados.includes(c)))} 😊`;
+    if (s.cantidad === 1) return "¿De qué color y talla la quieres? 😊";
     return r.cierre_piezas;
   }
   // Ya dio la talla y falta el color: la pregunta pide color y ciudad juntos. Si no, la ciudad se repite y el color nunca se pide
@@ -3370,6 +3371,10 @@ const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice
 function tramoCamiseta(producto, n) {
   return producto.promos.find((p) => p.cantidad === n) || (producto.pareja?.cantidad === n ? producto.pareja : undefined);
 }
+// "1 camiseta" en singular; el resto, en plural
+function etiquetaCamisetas(n) {
+  return n === 1 ? "1 camiseta" : `${n} camisetas`;
+}
 // Solo se ofrecen las promos marcadas con "oferta" (3 y 5). Las de 4, 7 y 8 se contestan únicamente si el cliente las pide
 function promosQueSeOfrecen(producto) {
   return producto.promos.filter((p) => p.oferta);
@@ -4926,7 +4931,7 @@ function confirmarPiezasCamisetas(s, producto, piezas) {
   s.piezasPedido = piezas;
   s.confirmarPiezas = true;
   s.piezasPendientesTexto = null;
-  return { texto: `Anotado: ${s.cantidad} camisetas por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
+  return { texto: `Anotado: ${etiquetaCamisetas(s.cantidad)} por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
 }
 // Con las piezas que hay: si no cuadran con la cantidad, pregunta solo lo que falta; si falta talla, la pide; si no, confirma
 function resolverPiezas(s, producto, piezasDichas) {
@@ -5079,7 +5084,7 @@ function leerPiezasFormularioBase(s, producto, texto) {
   s.piezasPendientesTexto = null;
   s.piezasPedido = piezas;
   s.piezas = detallePiezas(piezas);
-  return { anota: `Anotado: ${cantidad} camisetas por $${tramo(cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA}` };
+  return { anota: `Anotado: ${etiquetaCamisetas(cantidad)} por $${tramo(cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA}` };
 }
 
 // Un color que no hay ("crema") no se descarta en silencio: se dice antes de las piezas. Como en la respuesta normal, la lista de colores sale una sola vez
@@ -5388,7 +5393,7 @@ function responderCamisetasBase(s, producto, texto) {
   // Con colores y tallas, el bot confirma antes de pedir la ciudad
   if (s.piezas) {
     s.confirmarPiezas = true;
-    return { texto: `Anotado: ${s.cantidad} camisetas por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
+    return { texto: `Anotado: ${etiquetaCamisetas(s.cantidad)} por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
   }
   // Si ya dio talla, no se vuelve a preguntar: solo faltan los colores
   // La talla ya dicha va en la confirmación ("en talla XXL"); la pregunta de colores queda al final
@@ -5398,9 +5403,9 @@ function responderCamisetasBase(s, producto, texto) {
   const precioPromo = tramo(s.cantidad).precio.toFixed(2);
   // "7 no hay descuento": la promo de esa cantidad se confirma con su precio, no se cambia por otras promos
   const dichoDescuento = /descuento|rebaja/.test(tn) ? "Sí tenemos precio para " : "Las ";
-  if (preguntaPrecio && !conColores && !/envio|entrega|llega|pag|contraentrega/.test(tn)) return { texto: `${prefijoDescarte}${dichoDescuento}${s.cantidad} camisetas ${dichoDescuento === "Las " ? "salen" : "por"} $${precioPromo} con envío gratis y pagas al recibir 💵.`, cierre };
+  if (preguntaPrecio && !conColores && !/envio|entrega|llega|pag|contraentrega/.test(tn)) return { texto: `${prefijoDescarte}${dichoDescuento === "Las " ? (s.cantidad === 1 ? "La camiseta sale" : `Las ${s.cantidad} camisetas salen`) : `${dichoDescuento}${etiquetaCamisetas(s.cantidad)} por`} $${precioPromo} con envío gratis y pagas al recibir 💵.`, cierre };
   const enTalla = s.tallaCamisetas ? ` en talla ${s.tallaCamisetas}` : "";
-  return { texto: `${prefijoDescarte}Anotado: ${s.cantidad} camisetas${enTalla} por $${precioPromo} 😊.`, cierre };
+  return { texto: `${prefijoDescarte}Anotado: ${etiquetaCamisetas(s.cantidad)}${enTalla} por $${precioPromo} 😊.`, cierre };
 }
 
 // Bienvenida: el texto del producto y las fotos que existan en la carpeta productos/fotos
