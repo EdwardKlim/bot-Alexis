@@ -273,7 +273,7 @@ dialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
         <button class="btn ghost" type="button" id="btnCancelarPedido" style="display:none">Cancelar</button>
       </div>
     </form>
-    <div class="bar-tools"><input id="buscarPedidos" placeholder="Buscar nombre, teléfono o guía"><select id="filtroPedidos"></select></div>
+    <div class="bar-tools"><input id="buscarPedidos" placeholder="Buscar nombre, teléfono o guía"><select id="filtroPedidos"></select><button class="btn ghost" type="button" id="btnImportarDropi">⇩ Importar pedidos de Dropi</button><input type="file" id="archivoDropi" accept=".json,application/json" hidden></div>
     <table>
       <thead><tr><th>Fecha</th><th>Cliente</th><th>Ciudad</th><th>Talla / color</th><th>Cant.</th><th>Total</th><th>Estado</th><th>Guía</th><th></th></tr></thead>
       <tbody id="tablaPedidos"></tbody>
@@ -588,6 +588,28 @@ function resetFormPedido(){
   $("btnCancelarPedido").style.display = "none";
 }
 $("btnCancelarPedido").onclick = resetFormPedido;
+
+/* Importa el JSON de pedidos de Dropi. Los IDs son fijos (dropi + número de pedido): volver a importar actualiza, no duplica. */
+$("btnImportarDropi").onclick = () => $("archivoDropi").click();
+$("archivoDropi").onchange = async ev => {
+  const archivo = ev.target.files[0];
+  ev.target.value = "";
+  if(!archivo) return;
+  let lista;
+  try { lista = JSON.parse(await archivo.text()); }
+  catch(e){ aviso("El archivo no es un JSON válido."); return; }
+  if(!Array.isArray(lista)){ aviso("El archivo debe traer una lista de pedidos."); return; }
+  if(!confirm("¿Importar " + lista.length + " pedidos de Dropi? Si ya existen, se actualizan con los datos del archivo.")) return;
+  let hechos = 0;
+  await guardar(async () => {
+    for(const p of lista){
+      const {id, ...datos} = p;
+      await db.doc("pedidos/" + id).set(datos);
+      hechos++;
+    }
+  });
+  if(hechos === lista.length) aviso("Listo: " + hechos + " pedidos importados.");
+};
 $("formPedido").onsubmit = ev => {
   ev.preventDefault();
   const f = Object.fromEntries(new FormData(ev.target));
@@ -627,7 +649,7 @@ function renderPedidos(){
     tr.append(el("td", (p.ciudad || "") + (p.direccion ? " · " + p.direccion : "")));
     tr.append(el("td", (p.talla || "-") + " / " + (p.color || "-")));
     tr.append(el("td", String(p.cantidad || 1)));
-    tr.append(el("td", money(p.total)));
+    tr.append(el("td", money(p.total) + (p.utilidad_estimada > 0 ? " · util. est. " + money(p.utilidad_estimada) : "")));
     const tdE = el("td"); tdE.append(badge(p.estado)); tr.append(tdE);
     tr.append(el("td", p.guia || ""));
     const acc = el("td");
