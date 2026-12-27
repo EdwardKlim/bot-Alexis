@@ -1957,7 +1957,7 @@ function reglasTalla(producto) {
 
 // Regla de colores: el traje tiene el verde militar, que la IA no ofrece por su cuenta; los zapatos ofrecen sus modelos
 function reglaColores(producto) {
-  if (producto?.piezas) return "- Las camisetas vienen en los colores de la lista del producto. Si preguntan por otro color, dile que el equipo confirma si lo tenemos.";
+  if (producto?.piezas) return `- Por ahora las camisetas vienen solo en estos ${(producto.colores || []).length} colores, que son todos los que hay: ${(producto.colores || []).join(", ")}. Si preguntan por otro color, dile que por ahora no lo tenemos. Si el cliente pide una de cada color (o todos), son estos colores: no le vuelvas a preguntar cuáles quiere; resume el pedido con la talla y la cantidad.`;
   if (producto?.sin_talla && !producto?.modelos && producto.colores) return `- Este producto no tiene tallas. Solo viene en ${producto.colores.join(", ")}: si preguntan por otro color, diles que solo tenemos ese.`;
   if (producto?.sin_talla && !producto?.modelos) return "- Este producto no tiene tallas ni modelos para elegir. Si preguntan por colores, dile que el equipo confirma los colores disponibles.";
   if (producto?.modelos?.some((m) => m.solo_si_pregunta)) {
@@ -4185,12 +4185,27 @@ async function revisarRespuestaVentana(cliente, sesion, respuesta) {
   if (!textos.length || textos.every((t) => t === APERTURA_SIN_LOCAL)) return respuesta;
   revision.hecha = true;
   const base = sesion.producto ? promptIA(sesion, "venta") : "Eres Alexis, el asistente de ventas de una tienda de Ecuador que atiende por WhatsApp.";
-  const system = `${base}\n\nTAREA DE REVISIÓN: revisas la respuesta que el bot está por mandar. Lees el chat completo y lo que el cliente escribió en esta ventana. Si la respuesta contesta todo lo que pidió, sin repetir lo que ya se dijo, responde {"ok": true}. Si falta algo, responde {"ok": false, "agregar": "lo que falta, en una o dos frases, tono amable, tú, sin inventar precios ni datos"}. Responde solo JSON.`;
+  const system = `${base}\n\nTAREA DE REVISIÓN: revisas la respuesta que el bot está por mandar. Lees el chat completo y lo que el cliente escribió en esta ventana. Si la respuesta contesta todo lo que pidió, sin repetir lo que ya se dijo, responde {"ok": true}. Si falta algo, responde {"ok": false, "agregar": "el mensaje que el cliente va a leer para completar lo que falta: una o dos frases, tono amable, de tú, escrito como lo diría el bot, sin inventar precios ni datos"}. Lo que pongas en "agregar" lo lee el cliente tal cual: nunca des instrucciones ni notas internas, no hables del cliente en tercera persona, no le hagas una segunda pregunta y no repitas lo que ya se dijo. Responde solo JSON.`;
   const user = `Chat completo:\n${transcripcionChat(sesion)}\n\nResumen del análisis:\n${sesion.analisis?.resumen || "(sin análisis)"}\n\nLo que escribió el cliente en esta ventana:\n${revision.texto}\n\nRespuesta que el bot quiere mandar:\n${textos.join("\n")}`;
   const datos = leerJSON(await llamarClaude(system, user, 300, 20000));
   if (!datos || datos.ok !== false || !String(datos.agregar || "").trim()) return respuesta;
+  const agregado = String(datos.agregar).trim();
+  // Si lo que agregó no es un mensaje para el cliente (una instrucción o una nota interna), no se manda
+  if (!agregadoParaCliente(agregado, textos)) {
+    console.log("REVISION_DESCARTADA", cliente);
+    return respuesta;
+  }
   console.log("REVISION_AGREGA", cliente);
-  return { ...obj, texto: [...textos, String(datos.agregar).trim()] };
+  return { ...obj, texto: [...textos, agregado] };
+}
+// Lo que agrega la revisión lo lee el cliente tal cual: se descarta si es una instrucción al bot o una nota interna,
+// si es muy largo o si trae una segunda pregunta junto a la de la respuesta
+const NOTA_INTERNA_REVISION = /respondele|no vuelvas|vuelvas a|el cliente|la cliente|ya dijo|dijo que|termina con|dile que|dile a|instruccion|\bel bot\b|tarea de revision/;
+function agregadoParaCliente(agregado, textos) {
+  if (!agregado || agregado.length > 300) return false;
+  if (NOTA_INTERNA_REVISION.test(normBase(agregado))) return false;
+  if (/[?¿]/.test(agregado) && textos.some((t) => /[?¿]/.test(t))) return false;
+  return true;
 }
 
 async function enviarRespuesta(cliente, sesion, respuesta, registrar, conVoz = false) {
@@ -5226,6 +5241,17 @@ function responderCamisetasBase(s, producto, texto) {
   const conColores = Boolean(delMensaje && delMensaje.piezas.length);
   // "quita el azul" o "sin azul" con un pedido ya armado: se quita y se vuelve a revisar lo que hay
   if (descartes.length && !conColores && s.piezasPendientesTexto) return resolverPiezas(s, producto, s.piezasPendientesTexto);
+  // La carta tiene solo estos colores (por ahora): "una de cada color" o nombrar todos es llevarse una de cada uno.
+  // No se vuelven a preguntar los colores: se resume el pedido, con la talla si ya la dijo
+  const coloresDeCarta = coloresRestantesCamiseta(s, producto);
+  const sinPregunta = !/[?¿]/.test(texto);
+  const pideUnaDeCada = sinPregunta && /\b(una|uno|1)\s+de\s+cada\b|\btod(?:os|as)\s+(?:los\s+|las\s+)?colores\b/.test(tn);
+  const nombraTodos = Boolean(delMensaje) && sinPregunta && !cantidadCamisetas(tn) && coloresDeCarta.length > 0 && delMensaje.total === coloresDeCarta.length && coloresDeCarta.every((c) => delMensaje.piezas.some((p) => p.color === c && p.n === 1));
+  if ((pideUnaDeCada || nombraTodos) && coloresDeCarta.length && tramoCamiseta(producto, coloresDeCarta.length)) {
+    const tallaDicha = tallaDeMensaje(tn) || tn.match(/\ben\s+(xxl|xl|l|m|s)\b/)?.[1]?.toUpperCase() || null;
+    if (tallaDicha) s.tallaCamisetas = tallaDicha;
+    return resumenColoresRestantes(s, producto, coloresDeCarta);
+  }
   // La cantidad: "5 camisetas"; un número solo (cuando ya preguntamos cuántas); "quiero 5" o "5 xxl"; o las piezas con su número, aunque pregunte el precio
   // Con una cantidad ya anotada, 1 o 2 piezas nombradas son parte del pedido, no una cantidad nueva
   const piezasContadas = !/[?¿]/.test(texto) && delMensaje && delMensaje.piezas.some((p) => p.explicito) && !(s.cantidad && delMensaje.total < 3) ? delMensaje.total : null;
