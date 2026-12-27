@@ -3220,7 +3220,9 @@ async function enviarNotaDeVozMensaje(para, mediaId) {
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`envío ${res.status} ${await res.text()}`);
-  registrarEnvio((await res.json().catch(() => ({}))).messages?.[0]?.id);
+  const idNota = (await res.json().catch(() => ({}))).messages?.[0]?.id;
+  registrarEnvio(idNota);
+  return idNota;
 }
 
 // Se manda después del texto. Si algo falla, el cliente ya tiene el texto y el error solo queda en el log.
@@ -3233,8 +3235,10 @@ async function enviarNotaDeVozRespuesta(cliente, respuesta) {
     return;
   }
   try {
-    const mediaId = await subirNotaDeVoz(await sintetizarVoz(texto));
-    await enviarNotaDeVozMensaje(cliente, mediaId);
+    const bytesVoz = await sintetizarVoz(texto);
+    const mediaId = await subirNotaDeVoz(bytesVoz);
+    const idNota = await enviarNotaDeVozMensaje(cliente, mediaId);
+    puente.reenviarArchivoSaliente({ para: cliente, id: idNota, mime: "audio/ogg", bytes: bytesVoz });
     console.log("NOTA_DE_VOZ_ENVIADA", texto.length, "caracteres");
   } catch (err) {
     console.error("NOTA_DE_VOZ_NO_ENVIADA", err.message);
@@ -5393,6 +5397,18 @@ async function subirFoto(foto) {
   }
 }
 
+// Copia al CRM la foto o el video que mandó el bot (no espera ni cambia el envío)
+const MIME_SALIENTE_CRM = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4", ".3gp": "video/3gpp" };
+function copiarArchivoSaliente(para, ruta, id, texto = "") {
+  try {
+    const mime = MIME_SALIENTE_CRM[path.extname(ruta).toLowerCase()];
+    if (!mime || !id || NUMEROS_DESPACHO.includes(para) || NUMEROS_CONSULTA.includes(para)) return;
+    puente.reenviarArchivoSaliente({ para, id, mime, bytes: fs.readFileSync(ruta), texto });
+  } catch (err) {
+    console.error("CRM_COPIA_SALIENTE_FALLO", err.message);
+  }
+}
+
 async function enviarFoto(para, foto) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`;
   const mediaId = await subirFoto(foto);
@@ -5418,7 +5434,9 @@ async function enviarFoto(para, foto) {
   }
   // El ID del mensaje sirve para reconocer la foto cuando el cliente responde citándola
   const datos = await res.json().catch(() => null);
-  return datos?.messages?.[0]?.id || null;
+  const idFoto = datos?.messages?.[0]?.id || null;
+  copiarArchivoSaliente(para, path.join(__dirname, "productos", "fotos", foto.archivo), idFoto, foto.pie || "");
+  return idFoto;
 }
 // Guarda qué foto y qué producto tiene cada mensaje de foto que mandó el bot
 function registrarFoto(sesion, id, archivo, codigo) {
@@ -5531,7 +5549,9 @@ async function enviarVideo(para, video, primero = false) {
       },
     }),
   });
-  if (!res.ok) console.error("Error al enviar video:", res.status, await res.text());
+  if (!res.ok) return console.error("Error al enviar video:", res.status, await res.text());
+  const idVideo = (await res.json().catch(() => null))?.messages?.[0]?.id || null;
+  copiarArchivoSaliente(para, path.join(__dirname, "productos", "videos", video.archivo), idVideo, video.texto || "");
 }
 
 async function enviarTexto(para, texto) {
