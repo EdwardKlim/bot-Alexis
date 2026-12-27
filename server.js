@@ -3357,7 +3357,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["negro", "blanco", "gris oscuro", "caqui", "terracota", "verde bosque"];
+const COLORES_CAMISETA = ["negro", "gris oscuro", "caqui", "terracota", "verde bosque"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 // Precio de camisetas para una cantidad: las promos y la pareja de dos (que no está en la lista de promos que se ofrece)
 function tramoCamiseta(producto, n) {
@@ -5091,6 +5091,7 @@ const COLORES_FUERA_DE_CARTA = [
   ["azul claro", /\bazul\s+(?:claro|cielo|bebes?)\b/],
   ["celeste", /\b(?:azul\s+)?celeste(?:s)?\b/],
   ["gris claro", /\bgris(?:es)?\s+claros?\b|\bgrisclaro\b/],
+  ["blanco", /\bblanc(?:o|a|os|as)\b|\bwhite\b/],
   ["amarillo", /\bamarill[oa]s?\b/],
   ["naranja", /\bnaranjas?\b/],
   ["morado", /\bmorad[oa]s?\b|\blilas?\b|\bvioleta?s?\b/],
