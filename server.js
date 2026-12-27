@@ -1229,7 +1229,8 @@ function conCierre(resp, s, producto, siempre = false) {
 // La clave es cierre_ más lo que falta, en ese orden: cierre_talla_ciudad, cierre_modelo_ciudad...
 // La ciudad se pregunta sola, antes que la talla: con ella el bot confirma la cobertura y la forma de pago, y luego pide la talla
 function cierreFaltante(s, producto) {
-  const r = producto.respuestas;
+  // Con la oferta de anuncio, sus preguntas (por ejemplo, cuántas camisetas: 2, 3 o 4) reemplazan las del producto
+  const r = conOferta(producto, s).respuestas;
   // Camisetas: primero la cantidad, después los colores y tallas de cada pieza, y al final la ciudad
   if (producto.piezas && !s.cantidad && r.cierre_cantidad) return r.cierre_cantidad;
   if (producto.piezas && !s.piezas && r.cierre_piezas) {
@@ -2574,7 +2575,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
         const rc = responderCamisetas(s, producto, texto);
         // Las fotos van en esta primera respuesta, como en la bienvenida
         // Con la oferta de anuncio, la primera respuesta empieza con la bienvenida de la oferta (entrega inmediata)
-        if (rc) return { ...rc, ...(s.oferta ? { texto: [producto.oferta_anuncios.intro, ...[rc.texto].flat().filter(Boolean)] } : {}), fotos: fotosExistentes(producto) };
+        if (rc) return { ...rc, ...(s.oferta ? { texto: [producto.oferta_anuncios.intro, ...[rc.texto].flat()].filter(Boolean) } : {}), fotos: fotosExistentes(producto) };
       }
       // Si el primer mensaje ya trae la talla o el modelo ("dos kit en talla L"), se guarda: no se vuelve a preguntar
       const tallaEnMensaje = (tn.match(/\b(xxxl|xxl|xl)\b/g) || []).pop() || (tn.match(/\b(l|m)\b/) || [])[1];
