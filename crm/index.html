@@ -196,12 +196,18 @@ dialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
 .ped-item{font-size:9.75pt;padding:8px 0;border-top:1px solid var(--line);color:var(--ink2)}
 @media(max-width:1280px){.conv-wrap{grid-template-columns:280px minmax(0,1fr)}.conv-info{display:none}}
 @media(max-width:820px){.conv-wrap{grid-template-columns:1fr;height:auto;min-height:0}.conv-list{max-height:320px;border-right:0;border-bottom:1px solid var(--line)}.ch-body{min-height:340px}}
+/* logo de Arakne y archivos dentro de las burbujas (fotos, videos y audios) */
+.logo{overflow:hidden;padding:0}
+.logo img{width:100%;height:100%;object-fit:cover;display:block}
+.b-img{display:block;max-width:240px;width:100%;border-radius:12px;margin-bottom:6px}
+.b-video{display:block;max-width:260px;width:100%;border-radius:12px;margin-bottom:6px;background:#000}
+.b-audio{display:block;width:250px;max-width:100%;margin-bottom:4px}
 </style>
 </head>
 <body>
 <div class="app">
 <aside class="side">
-  <div class="brand"><span class="logo">👕</span><div><b>CRM Camisetas</b><small>Bebop Store</small></div></div>
+  <div class="brand"><span class="logo"><img src="data:image/png;base64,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" alt="Arakne"></span><div><b>CRM Camisetas</b><small>Arakne</small></div></div>
   <button data-v="dashboard" class="on">▦ Dashboard</button>
   <div class="grp">OPERACIONES</div>
   <button data-v="pipeline">⫶ Pipeline</button>
@@ -732,12 +738,31 @@ function renderListaConv(cs, hayAlguna){
     const txt = el("div", null, "citem-txt");
     const fila = el("div", null, "citem-top");
     fila.append(el("b", c.nombre || telVisible(c.tel) || "Sin nombre"), el("span", horaCorta(c.ult ? c.ult.fecha : c.ultima), "citem-hora"));
-    const prev = c.ult ? (c.ult.de === "Yo" ? "Tú: " : "") + (c.ult.texto || "") : "Sin mensajes aún";
+    const etiquetaArchivo = {imagen: "📷 Foto", video: "🎬 Video", audio: "🎤 Audio"};
+    const cuerpo = c.ult ? (c.ult.texto || (c.ult.archivo ? (etiquetaArchivo[c.ult.tipo] || "Archivo") : "")) : "";
+    const prev = c.ult ? (c.ult.de === "Yo" ? "Tú: " : "") + cuerpo : "Sin mensajes aún";
     txt.append(fila, el("div", prev, "citem-prev"));
     d.append(el("div", iniciales(c.nombre, c.key), "avatar a-" + c.canal), txt);
     d.onclick = () => seleccionarConv(c.key);
     lista.append(d);
   }
+}
+// Foto, video o audio guardado por el bot o por el CRM
+function elementoArchivo(m){
+  const src = "/api/archivos/" + m.archivo;
+  if(m.tipo === "imagen"){
+    const a = document.createElement("a");
+    a.href = src; a.target = "_blank"; a.rel = "noopener";
+    const img = document.createElement("img");
+    img.src = src; img.alt = "Foto"; img.loading = "lazy"; img.className = "b-img";
+    a.append(img);
+    return a;
+  }
+  const esVideo = m.tipo === "video";
+  const media = document.createElement(esVideo ? "video" : "audio");
+  media.src = src; media.controls = true; media.preload = "metadata";
+  media.className = esVideo ? "b-video" : "b-audio";
+  return media;
 }
 function renderChat(c){
   const head = $("chHead"), body = $("hilo"), form = $("formMensaje");
@@ -755,7 +780,9 @@ function renderChat(c){
     if(m.fecha && dia !== diaAnterior){ body.append(el("div", diaTexto(m.fecha), "ch-dia")); diaAnterior = dia; }
     const yo = m.de === "Yo";
     const b = el("div", null, "burbuja " + (yo ? "yo" : "cli"));
-    b.append(el("div", m.texto || "", "b-texto"), el("div", hora(m.fecha) + (yo ? " ✓" : ""), "b-hora"));
+    if(m.archivo) b.append(elementoArchivo(m));
+    if(m.texto) b.append(el("div", m.texto, "b-texto"));
+    b.append(el("div", hora(m.fecha) + (yo ? " ✓" : ""), "b-hora"));
     body.append(b);
   }
   body.scrollTop = body.scrollHeight;

@@ -14,6 +14,11 @@ const DATA_FILE = path.join(DATA_DIR, "crm.json");
 const USUARIO = process.env.CRM_USUARIO || "";
 const PASSWORD = process.env.CRM_PASSWORD || "";
 const MAX_CUERPO = 2 * 1024 * 1024;
+// Fotos, videos y audios que llegan por WhatsApp (el límite de WhatsApp para video y audio es 16 MB)
+const MAX_ARCHIVO = 20 * 1024 * 1024;
+const CARPETA_ARCHIVOS = path.join(DATA_DIR, "archivos");
+const EXTENSION_ARCHIVO = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "video/3gpp": "3gp", "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "aac", "audio/amr": "amr" };
+const MIME_ARCHIVO = Object.fromEntries(Object.entries(EXTENSION_ARCHIVO).map(([mime, ext]) => [ext, mime]));
 const RUTA_VALIDA = /^[A-Za-z0-9_-]{1,80}(\/[A-Za-z0-9_-]{1,80})?$/;
 const CLAVE_PUENTE = process.env.CLAVE_PUENTE || "";
 const BOT_URL = (process.env.BOT_URL || "").replace(/\/+$/, "");
@@ -132,6 +137,25 @@ function leerCrudo(req) {
   });
 }
 
+// Archivo tal cual llega (foto, video o audio)
+function leerArchivo(req) {
+  return new Promise((resolver, rechazar) => {
+    const trozos = [];
+    let total = 0;
+    req.on("data", (trozo) => {
+      total += trozo.length;
+      if (total > MAX_ARCHIVO) {
+        rechazar(new ErrorHttp(413, "El archivo es demasiado grande."));
+        req.destroy();
+        return;
+      }
+      trozos.push(trozo);
+    });
+    req.on("end", () => resolver(Buffer.concat(trozos)));
+    req.on("error", rechazar);
+  });
+}
+
 function rutaValida(ruta) {
   if (typeof ruta !== "string" || !RUTA_VALIDA.test(ruta)) {
     throw new ErrorHttp(400, "Ruta no válida.");
@@ -188,11 +212,14 @@ function idDeMensaje(idWhatsapp) {
   return "w_" + crypto.createHash("sha256").update(String(idWhatsapp)).digest("hex").slice(0, 40);
 }
 
-function guardarMensaje({ id, tel, de, texto, fecha, nombre }) {
+function guardarMensaje({ id, tel, de, texto, fecha, nombre, tipo, archivo }) {
   const clave = id ? idDeMensaje(id) : "m_" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex");
   const ruta = "mensajes/" + clave;
   if (Object.prototype.hasOwnProperty.call(documentos, ruta)) return false;
-  documentos[ruta] = nombre ? { tel, de, texto, fecha, nombre } : { tel, de, texto, fecha };
+  const dato = { tel, de, texto, fecha };
+  if (nombre) dato.nombre = nombre;
+  if (archivo) Object.assign(dato, { tipo, archivo });
+  documentos[ruta] = dato;
   guardarEnDisco();
   return true;
 }
@@ -520,6 +547,31 @@ const servidor = http.createServer(async (req, res) => {
       return responderJson(res, 200, { ok: true });
     }
 
+    // El bot manda aquí cada foto, video o audio, con la clave compartida. El cuerpo es el archivo tal cual.
+    if (req.method === "POST" && url.pathname === "/api/whatsapp/archivo") {
+      if (!claveDePuenteValida(req)) return responderJson(res, 401, { error: "Clave no válida." });
+      const mime = String(url.searchParams.get("mime") || "").split(";")[0].trim().toLowerCase();
+      const extension = EXTENSION_ARCHIVO[mime];
+      if (!extension) return responderJson(res, 415, { error: "Tipo de archivo no permitido." });
+      const bytes = await leerArchivo(req);
+      const tel = String(url.searchParams.get("tel") || "").replace(/\D/g, "");
+      if (!bytes.length || !tel) throw new ErrorHttp(400, "Faltan el archivo o el teléfono.");
+      const id = String(url.searchParams.get("id") || "").slice(0, 200) || null;
+      if (id && Object.prototype.hasOwnProperty.call(documentos, "mensajes/" + idDeMensaje(id))) {
+        return responderJson(res, 200, { ok: true, repetido: true });
+      }
+      const de = ["Cliente", "Yo", "Bot"].includes(url.searchParams.get("de")) ? url.searchParams.get("de") : "Cliente";
+      const texto = String(url.searchParams.get("texto") || "").slice(0, 1000);
+      const fechaRecibida = url.searchParams.get("fecha");
+      const fecha = Number.isNaN(Date.parse(fechaRecibida)) ? new Date().toISOString() : new Date(fechaRecibida).toISOString();
+      const nombre = crypto.createHash("sha1").update(id || crypto.randomBytes(8)).digest("hex") + "." + extension;
+      const tipo = { image: "imagen", video: "video", audio: "audio" }[mime.split("/")[0]];
+      fs.mkdirSync(CARPETA_ARCHIVOS, { recursive: true });
+      fs.writeFileSync(path.join(CARPETA_ARCHIVOS, nombre), bytes);
+      guardarMensaje({ id, tel, de, texto, fecha, tipo, archivo: nombre });
+      return responderJson(res, 200, { ok: true });
+    }
+
     // Meta regresa aquí cuando la persona da permiso. No pide usuario y contraseña: el parámetro state lo protege.
     if (req.method === "GET" && url.pathname === "/api/canales/callback") {
       const volver = (resultado) => {
@@ -568,6 +620,25 @@ const servidor = http.createServer(async (req, res) => {
       return responder(res, 401, "text/plain; charset=utf-8", "Hace falta usuario y contraseña.", {
         "WWW-Authenticate": 'Basic realm="CRM", charset="UTF-8"',
       });
+    }
+
+    // Fotos, videos y audios guardados: solo con usuario y contraseña
+    if (req.method === "GET" && url.pathname.startsWith("/api/archivos/")) {
+      const nombre = url.pathname.slice("/api/archivos/".length);
+      const tipoArchivo = MIME_ARCHIVO[path.extname(nombre).slice(1)];
+      if (!/^[a-f0-9]{40}\.[a-z0-9]{2,4}$/.test(nombre) || !tipoArchivo) {
+        return responder(res, 404, "text/plain; charset=utf-8", "No encontrado.");
+      }
+      const ruta = path.join(CARPETA_ARCHIVOS, nombre);
+      if (!fs.existsSync(ruta)) return responder(res, 404, "text/plain; charset=utf-8", "No encontrado.");
+      res.writeHead(200, {
+        "Content-Type": tipoArchivo,
+        "Content-Length": fs.statSync(ruta).size,
+        "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+      });
+      fs.createReadStream(ruta).pipe(res);
+      return;
     }
 
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
