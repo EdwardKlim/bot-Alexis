@@ -1,6 +1,7 @@
 // Servidor del CRM de camisetas: entrega la página y guarda los datos en un archivo JSON.
 // Sin dependencias externas. Requiere las variables CRM_USUARIO y CRM_PASSWORD.
 // Puente con WhatsApp: CLAVE_PUENTE (la misma que en el bot), BOT_URL, WHATSAPP_TOKEN, PHONE_NUMBER_ID.
+// Canales de Meta (Messenger e Instagram): META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN, PUBLIC_URL y, si se usa, META_LOGIN_CONFIG_ID.
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -19,6 +20,16 @@ const BOT_URL = (process.env.BOT_URL || "").replace(/\/+$/, "");
 const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN || "";
 const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID || "";
 const GRAPH_VERSION = process.env.GRAPH_VERSION || "v25.0";
+// Canales de Meta (Messenger e Instagram)
+const META_APP_ID = process.env.META_APP_ID || "";
+const META_APP_SECRET = process.env.META_APP_SECRET || "";
+const META_VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || "";
+const META_LOGIN_CONFIG_ID = process.env.META_LOGIN_CONFIG_ID || "";
+const PUBLIC_URL = (process.env.PUBLIC_URL || "https://crm.arakneec.com").replace(/\/+$/, "");
+const CANALES_FILE = path.join(DATA_DIR, "canales.json");
+// Direcciones de Meta. Solo se cambian para pruebas locales con un servidor falso.
+const GRAPH_BASE = (process.env.GRAPH_BASE || "https://graph.facebook.com").replace(/\/+$/, "");
+const DIALOGO_BASE = (process.env.DIALOGO_BASE || "https://www.facebook.com").replace(/\/+$/, "");
 
 if (!USUARIO || !PASSWORD) {
   console.error("Faltan las variables CRM_USUARIO y CRM_PASSWORD. El CRM no arranca sin ellas.");
@@ -102,6 +113,25 @@ function leerCuerpo(req) {
   });
 }
 
+// Cuerpo tal cual llega (hace falta para comprobar la firma que manda Meta)
+function leerCrudo(req) {
+  return new Promise((resolver, rechazar) => {
+    const trozos = [];
+    let total = 0;
+    req.on("data", (trozo) => {
+      total += trozo.length;
+      if (total > MAX_CUERPO) {
+        rechazar(new ErrorHttp(413, "Los datos son demasiado grandes."));
+        req.destroy();
+        return;
+      }
+      trozos.push(trozo);
+    });
+    req.on("end", () => resolver(Buffer.concat(trozos)));
+    req.on("error", rechazar);
+  });
+}
+
 function rutaValida(ruta) {
   if (typeof ruta !== "string" || !RUTA_VALIDA.test(ruta)) {
     throw new ErrorHttp(400, "Ruta no válida.");
@@ -158,11 +188,11 @@ function idDeMensaje(idWhatsapp) {
   return "w_" + crypto.createHash("sha256").update(String(idWhatsapp)).digest("hex").slice(0, 40);
 }
 
-function guardarMensaje({ id, tel, de, texto, fecha }) {
+function guardarMensaje({ id, tel, de, texto, fecha, nombre }) {
   const clave = id ? idDeMensaje(id) : "m_" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex");
   const ruta = "mensajes/" + clave;
   if (Object.prototype.hasOwnProperty.call(documentos, ruta)) return false;
-  documentos[ruta] = { tel, de, texto, fecha };
+  documentos[ruta] = nombre ? { tel, de, texto, fecha, nombre } : { tel, de, texto, fecha };
   guardarEnDisco();
   return true;
 }
@@ -208,6 +238,272 @@ function avisarPausaAlBot(tel) {
     .catch((e) => console.error("PAUSA_BOT_FALLO", e.message));
 }
 
+// ---------- Canales de Meta: Messenger e Instagram ----------
+// Los tokens se guardan solo en canales.json del servidor. Nunca se envían al navegador.
+const PERMISOS_MENSAJES = [
+  "pages_show_list",
+  "pages_messaging",
+  "pages_manage_metadata",
+  "pages_read_engagement",
+  "business_management",
+  "instagram_basic",
+  "instagram_manage_messages",
+];
+const VIGENCIA_ESTADO_MS = 10 * 60 * 1000;
+const estadosOauth = new Map(); // state -> { creado }
+
+let canales = { usuario: null, paginas: [] };
+try {
+  canales = { ...canales, ...JSON.parse(fs.readFileSync(CANALES_FILE, "utf8")) };
+} catch (e) {
+  if (e.code !== "ENOENT") throw e;
+}
+
+function guardarCanales() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = CANALES_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(canales), { mode: 0o600 });
+  fs.renameSync(tmp, CANALES_FILE);
+}
+
+function nuevoEstadoOauth() {
+  const ahora = Date.now();
+  for (const [clave, v] of estadosOauth) {
+    if (ahora - v.creado > VIGENCIA_ESTADO_MS) estadosOauth.delete(clave);
+  }
+  const state = crypto.randomBytes(24).toString("hex");
+  estadosOauth.set(state, { creado: ahora });
+  return state;
+}
+
+// Cada estado sirve una sola vez y caduca a los 10 minutos
+function consumirEstadoOauth(state) {
+  const v = estadosOauth.get(state);
+  estadosOauth.delete(state);
+  return Boolean(v) && Date.now() - v.creado <= VIGENCIA_ESTADO_MS;
+}
+
+function pruebaSecreto(token) {
+  return crypto.createHmac("sha256", META_APP_SECRET).update(token).digest("hex");
+}
+
+// Llamada a la API de Meta. Si Meta responde con error, se muestra su mensaje.
+async function graph(metodo, ruta, { token, params = {}, cuerpo } = {}) {
+  if (!META_APP_ID || !META_APP_SECRET) {
+    throw new ErrorHttp(412, "Faltan META_APP_ID y META_APP_SECRET en el CRM.");
+  }
+  const url = new URL(`${GRAPH_BASE}/${GRAPH_VERSION}/${ruta}`);
+  for (const [clave, valor] of Object.entries(params)) url.searchParams.set(clave, String(valor));
+  if (token) {
+    url.searchParams.set("access_token", token);
+    url.searchParams.set("appsecret_proof", pruebaSecreto(token));
+  }
+  const opciones = { method: metodo, signal: AbortSignal.timeout(20000) };
+  if (cuerpo) {
+    opciones.method = "POST";
+    opciones.headers = { "Content-Type": "application/json" };
+    opciones.body = JSON.stringify(cuerpo);
+  }
+  let res;
+  try {
+    res = await fetch(url, opciones);
+  } catch (e) {
+    throw new ErrorHttp(502, "No se pudo conectar con Meta. Inténtalo de nuevo.");
+  }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j.error) {
+    throw new ErrorHttp(502, "Meta respondió: " + (j.error?.message || "error " + res.status));
+  }
+  return j;
+}
+
+function urlDeInicioSesion(state) {
+  const u = new URL(`${DIALOGO_BASE}/${GRAPH_VERSION}/dialog/oauth`);
+  u.searchParams.set("client_id", META_APP_ID);
+  u.searchParams.set("redirect_uri", PUBLIC_URL + "/api/canales/callback");
+  u.searchParams.set("state", state);
+  u.searchParams.set("response_type", "code");
+  if (META_LOGIN_CONFIG_ID) {
+    u.searchParams.set("config_id", META_LOGIN_CONFIG_ID);
+  } else {
+    u.searchParams.set("scope", PERMISOS_MENSAJES.join(","));
+  }
+  return u.toString();
+}
+
+// Hace que Meta envíe los mensajes de la página a este servidor
+async function suscribirPagina(p) {
+  try {
+    await graph("POST", `${p.id}/subscribed_apps`, {
+      token: p.token,
+      params: { subscribed_fields: "messages,messaging_postbacks" },
+    });
+  } catch (e) {
+    console.error("SUSCRIPCION_FALLO", e.message);
+  }
+}
+
+// Trae las páginas (y cuentas de Instagram) que la persona eligió al dar permiso
+async function sincronizarPaginas() {
+  const usuario = canales.usuario;
+  if (!usuario?.token) throw new ErrorHttp(409, "Primero conecta tu cuenta de Facebook.");
+  if (usuario.expira && Date.now() > usuario.expira) {
+    throw new ErrorHttp(409, "La conexión con Meta venció. Vuelve a conectar.");
+  }
+  const j = await graph("GET", "me/accounts", {
+    token: usuario.token,
+    params: { fields: "id,name,access_token,instagram_business_account{id,username}", limit: 100 },
+  });
+  const anteriores = new Map(canales.paginas.map((p) => [p.id, p]));
+  canales.paginas = (j.data || [])
+    .filter((p) => p.access_token)
+    .map((p) => ({
+      id: p.id,
+      nombre: p.name || "",
+      token: p.access_token,
+      ig: p.instagram_business_account
+        ? { id: p.instagram_business_account.id, usuario: p.instagram_business_account.username || "" }
+        : null,
+      conectadaEn: anteriores.get(p.id)?.conectadaEn || new Date().toISOString(),
+    }));
+  for (const p of canales.paginas) await suscribirPagina(p);
+  guardarCanales();
+  return canales.paginas.length;
+}
+
+// Cambia el código de Meta por un token de larga duración y guarda las páginas
+async function completarConexion(code) {
+  const corto = await graph("GET", "oauth/access_token", {
+    params: {
+      client_id: META_APP_ID,
+      client_secret: META_APP_SECRET,
+      redirect_uri: PUBLIC_URL + "/api/canales/callback",
+      code,
+    },
+  });
+  const largo = await graph("GET", "oauth/access_token", {
+    params: {
+      grant_type: "fb_exchange_token",
+      client_id: META_APP_ID,
+      client_secret: META_APP_SECRET,
+      fb_exchange_token: corto.access_token,
+    },
+  });
+  const persona = await graph("GET", "me", { token: largo.access_token, params: { fields: "id,name" } });
+  canales.usuario = {
+    token: largo.access_token,
+    nombre: persona.name || "",
+    expira: largo.expires_in ? Date.now() + Number(largo.expires_in) * 1000 : null,
+    conectadoEn: new Date().toISOString(),
+  };
+  await sincronizarPaginas();
+}
+
+// Trae las conversaciones que ya existían en la página (Messenger y, si hay, Instagram)
+async function importarConversaciones(pagina) {
+  const plataformas = [{ canal: "fb", plataforma: "messenger" }];
+  if (pagina.ig) plataformas.push({ canal: "ig", plataforma: "instagram" });
+  let nuevos = 0;
+  for (const { canal, plataforma } of plataformas) {
+    const j = await graph("GET", `${pagina.id}/conversations`, {
+      token: pagina.token,
+      params: {
+        platform: plataforma,
+        fields: "participants,messages.limit(10){id,message,from,created_time}",
+        limit: 25,
+      },
+    });
+    for (const conv of j.data || []) {
+      const cliente = (conv.participants?.data || []).find(
+        (x) => x.id !== pagina.id && x.id !== pagina.ig?.id
+      );
+      if (!cliente) continue;
+      const tel = `${canal}:${pagina.id}:${cliente.id}`;
+      for (const m of conv.messages?.data || []) {
+        if (!m.message) continue;
+        const yo = m.from?.id === pagina.id || (pagina.ig && m.from?.id === pagina.ig.id);
+        const guardado = guardarMensaje({
+          id: m.id,
+          tel,
+          de: yo ? "Yo" : "Cliente",
+          texto: String(m.message).slice(0, 4000),
+          fecha: m.created_time || new Date().toISOString(),
+          nombre: yo ? "" : String(cliente.name || cliente.username || "").slice(0, 120),
+        });
+        if (guardado) nuevos++;
+      }
+    }
+  }
+  return nuevos;
+}
+
+// Envía un mensaje a un cliente de Messenger o Instagram con el token de la página
+async function enviarMeta(tel, texto) {
+  const [, paginaId, psid] = tel.split(":");
+  const pagina = canales.paginas.find((p) => p.id === paginaId);
+  if (!pagina) throw new ErrorHttp(404, "Esa página ya no está conectada.");
+  const j = await graph("POST", "me/messages", {
+    token: pagina.token,
+    cuerpo: { recipient: { id: psid }, messaging_type: "RESPONSE", message: { text: texto } },
+  });
+  return j.message_id || null;
+}
+
+// Lo que ve el navegador: sin tokens
+function vistaCanales() {
+  return {
+    configurado: Boolean(META_APP_ID && META_APP_SECRET),
+    whatsapp: { conectado: Boolean(WHATSAPP_TOKEN && PHONE_NUMBER_ID) },
+    facebook: { conectado: Boolean(canales.usuario), nombre: canales.usuario?.nombre || "" },
+    paginas: canales.paginas.map((p) => ({
+      id: p.id,
+      nombre: p.nombre,
+      ig: p.ig ? { id: p.ig.id, usuario: p.ig.usuario } : null,
+    })),
+  };
+}
+
+function firmaValida(req, crudo) {
+  if (!META_APP_SECRET) return false;
+  const firma = String(req.headers["x-hub-signature-256"] || "");
+  const esperada = "sha256=" + crypto.createHmac("sha256", META_APP_SECRET).update(crudo).digest("hex");
+  const a = Buffer.from(firma);
+  const b = Buffer.from(esperada);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// Mensajes que llegan por webhook: de Messenger ("page") o de Instagram ("instagram")
+function procesarEventosMeta(cuerpo) {
+  const objeto = cuerpo.object;
+  if (objeto !== "page" && objeto !== "instagram") return;
+  for (const entrada of cuerpo.entry || []) {
+    const pagina =
+      objeto === "instagram"
+        ? canales.paginas.find((p) => p.ig && p.ig.id === entrada.id)
+        : canales.paginas.find((p) => p.id === entrada.id);
+    if (!pagina) {
+      console.error("META_PAGINA_DESCONOCIDA", objeto);
+      continue;
+    }
+    for (const evento of entrada.messaging || []) {
+      const m = evento.message;
+      if (!m) continue;
+      const texto = m.text || (m.attachments ? "[adjunto]" : "");
+      if (!texto) continue;
+      const eco = Boolean(m.is_echo); // true cuando lo envió la página
+      const psid = eco ? evento.recipient.id : evento.sender.id;
+      const tel = `${objeto === "instagram" ? "ig" : "fb"}:${pagina.id}:${psid}`;
+      guardarMensaje({
+        id: m.mid,
+        tel,
+        de: eco ? "Yo" : "Cliente",
+        texto: texto.slice(0, 4000),
+        fecha: new Date(evento.timestamp || Date.now()).toISOString(),
+      });
+    }
+  }
+}
+
 const servidor = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
@@ -222,6 +518,49 @@ const servidor = http.createServer(async (req, res) => {
       const datos = mensajeEntranteValido(await leerCuerpo(req));
       guardarMensaje(datos);
       return responderJson(res, 200, { ok: true });
+    }
+
+    // Meta regresa aquí cuando la persona da permiso. No pide usuario y contraseña: el parámetro state lo protege.
+    if (req.method === "GET" && url.pathname === "/api/canales/callback") {
+      const volver = (resultado) => {
+        res.writeHead(302, { Location: `/?canales=${resultado}#config`, "Cache-Control": "no-store" });
+        res.end();
+      };
+      if (!consumirEstadoOauth(url.searchParams.get("state") || "")) return volver("error-estado");
+      if (url.searchParams.get("error")) return volver("cancelado");
+      const code = url.searchParams.get("code");
+      if (!code) return volver("error");
+      try {
+        await completarConexion(code);
+        return volver("ok");
+      } catch (e) {
+        console.error("CANALES_FALLO", e.message);
+        return volver("error");
+      }
+    }
+
+    // Meta manda aquí los mensajes de Messenger e Instagram. Se valida con la firma, no con usuario y contraseña.
+    if (url.pathname === "/webhook-meta") {
+      if (req.method === "GET") {
+        const valido =
+          url.searchParams.get("hub.mode") === "subscribe" &&
+          META_VERIFY_TOKEN !== "" &&
+          url.searchParams.get("hub.verify_token") === META_VERIFY_TOKEN;
+        if (!valido) return responder(res, 403, "text/plain; charset=utf-8", "Token no válido.");
+        return responder(res, 200, "text/plain; charset=utf-8", url.searchParams.get("hub.challenge") || "");
+      }
+      if (req.method === "POST") {
+        const crudo = await leerCrudo(req);
+        if (!firmaValida(req, crudo)) return responderJson(res, 401, { error: "Firma no válida." });
+        let cuerpo;
+        try {
+          cuerpo = JSON.parse(crudo.toString("utf8"));
+        } catch (e) {
+          return responderJson(res, 400, { error: "Los datos no son JSON válido." });
+        }
+        procesarEventosMeta(cuerpo);
+        return responder(res, 200, "text/plain; charset=utf-8", "EVENT_RECEIVED");
+      }
     }
 
     if (!autorizado(req)) {
@@ -259,6 +598,62 @@ const servidor = http.createServer(async (req, res) => {
       const idWhatsapp = await enviarWhatsapp(tel, texto);
       guardarMensaje({ id: idWhatsapp, tel, de: "Yo", texto, fecha: new Date().toISOString() });
       avisarPausaAlBot(tel);
+      return responderJson(res, 200, { ok: true });
+    }
+
+    // ---------- Canales de Meta (con usuario y contraseña) ----------
+    if (req.method === "GET" && url.pathname === "/api/canales") {
+      return responderJson(res, 200, vistaCanales());
+    }
+
+    // Manda a la persona a Facebook para que elija la página y dé permisos
+    if (req.method === "GET" && url.pathname === "/api/canales/conectar") {
+      const canal = url.searchParams.get("canal");
+      if (!["messenger", "instagram"].includes(canal)) throw new ErrorHttp(400, "Canal no válido.");
+      res.writeHead(302, {
+        Location: META_APP_ID && META_APP_SECRET
+          ? urlDeInicioSesion(nuevoEstadoOauth())
+          : "/?canales=sin-configurar#config",
+        "Cache-Control": "no-store",
+      });
+      return res.end();
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/canales/sincronizar") {
+      await sincronizarPaginas();
+      return responderJson(res, 200, vistaCanales());
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/canales/desconectar") {
+      const cuerpo = await leerCuerpo(req);
+      const id = String(cuerpo.id || "");
+      canales.paginas = canales.paginas.filter((p) => p.id !== id);
+      guardarCanales();
+      return responderJson(res, 200, vistaCanales());
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/canales/importar") {
+      let nuevos = 0;
+      const avisos = [];
+      for (const p of canales.paginas) {
+        try {
+          nuevos += await importarConversaciones(p);
+        } catch (e) {
+          avisos.push(e.message);
+        }
+      }
+      return responderJson(res, 200, { ok: true, nuevos, avisos });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/canales/enviar") {
+      const cuerpo = await leerCuerpo(req);
+      const tel = String(cuerpo.tel || "");
+      const texto = String(cuerpo.texto || "").trim().slice(0, 4000);
+      if (!/^(ig|fb):[0-9]+:[0-9]+$/.test(tel) || !texto) {
+        throw new ErrorHttp(400, "Falta el contacto o el mensaje.");
+      }
+      const idMeta = await enviarMeta(tel, texto);
+      guardarMensaje({ id: idMeta, tel, de: "Yo", texto, fecha: new Date().toISOString() });
       return responderJson(res, 200, { ok: true });
     }
 
