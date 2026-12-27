@@ -162,7 +162,7 @@ td input{width:100%}
         <div class="thread" id="hilo"><span class="small">Elige un contacto.</span></div>
         <form id="formMensaje" class="f" style="margin-top:10px">
           <label style="grid-column:span 2">Mensaje<textarea name="texto" required></textarea></label>
-          <label>De<select name="de"><option>Yo</option><option>Cliente</option></select></label>
+          <label>De<select name="de"><option value="Yo">Yo (se envía por WhatsApp)</option><option value="Cliente">Cliente (solo registrar)</option></select></label>
           <div style="display:flex;align-items:end"><button class="btn" type="submit">Guardar mensaje</button></div>
         </form>
       </div>
@@ -304,9 +304,16 @@ function contactosLista(){
     if(p.ciudad) c.ciudad = p.ciudad;
     if(p.telefono) c.tel = p.telefono;
   }
+  // Números que escriben por WhatsApp aunque no tengan pedido (clientas nuevas, el bot)
+  for(const msg of mensajes){
+    const k = digitos(msg.tel); if(!k) continue;
+    if(!m.has(k)) m.set(k, {key: k, tel: msg.tel, nombre: "", ciudad: "", pedidos: []});
+    const c = m.get(k);
+    if((msg.fecha || "") > (c.ultimaMsg || "")) c.ultimaMsg = msg.fecha || "";
+  }
   return [...m.values()].map(c => {
     c.total = c.pedidos.reduce((s, p) => s + Number(p.total || 0), 0);
-    c.ultima = c.pedidos.map(p => p.creado || "").sort().pop() || "";
+    c.ultima = [...c.pedidos.map(p => p.creado || ""), c.ultimaMsg || ""].sort().pop() || "";
     return c;
   }).sort((a, b) => b.ultima.localeCompare(a.ultima));
 }
@@ -536,6 +543,12 @@ function renderConversaciones(){
   }
   if(!msgs.length) hilo.append(el("span", "Sin mensajes aún.", "small"));
 }
+// Envía un mensaje de la tienda por WhatsApp (lo guarda el servidor, y el bot se pausa con esa clienta)
+async function enviarPorWhatsapp(tel, texto){
+  const r = await fetch("/api/whatsapp/enviar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({tel, texto})});
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.error || ("error " + r.status));
+}
 $("formMensaje").onsubmit = ev => {
   ev.preventDefault();
   if(!contactoSel){ aviso("Elige un contacto primero."); return; }
@@ -545,7 +558,11 @@ $("formMensaje").onsubmit = ev => {
   const de = f.de.value;
   const tel = contactoSel;
   guardar(async () => {
-    await db.doc("mensajes/" + ids()).set({tel, texto, de, fecha: new Date().toISOString()});
+    if(de === "Yo"){
+      await enviarPorWhatsapp(tel, texto);
+    } else {
+      await db.doc("mensajes/" + ids()).set({tel, texto, de, fecha: new Date().toISOString()});
+    }
     f.texto.value = "";
   });
 };

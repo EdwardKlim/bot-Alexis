@@ -1,5 +1,6 @@
 // Servidor del CRM de camisetas: entrega la página y guarda los datos en un archivo JSON.
 // Sin dependencias externas. Requiere las variables CRM_USUARIO y CRM_PASSWORD.
+// Puente con WhatsApp: CLAVE_PUENTE (la misma que en el bot), BOT_URL, WHATSAPP_TOKEN, PHONE_NUMBER_ID.
 "use strict";
 const http = require("http");
 const fs = require("fs");
@@ -13,6 +14,11 @@ const USUARIO = process.env.CRM_USUARIO || "";
 const PASSWORD = process.env.CRM_PASSWORD || "";
 const MAX_CUERPO = 2 * 1024 * 1024;
 const RUTA_VALIDA = /^[A-Za-z0-9_-]{1,80}(\/[A-Za-z0-9_-]{1,80})?$/;
+const CLAVE_PUENTE = process.env.CLAVE_PUENTE || "";
+const BOT_URL = (process.env.BOT_URL || "").replace(/\/+$/, "");
+const WHATSAPP_TOKEN = process.env.WHATSAPP_TOKEN || "";
+const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID || "";
+const GRAPH_VERSION = process.env.GRAPH_VERSION || "v25.0";
 
 if (!USUARIO || !PASSWORD) {
   console.error("Faltan las variables CRM_USUARIO y CRM_PASSWORD. El CRM no arranca sin ellas.");
@@ -140,12 +146,82 @@ function escribir(ruta, op, datos) {
   guardarEnDisco();
 }
 
+// ---------- WhatsApp: mensajes que entran (desde el bot) y mensajes que se envían (desde el CRM) ----------
+
+function claveDePuenteValida(req) {
+  if (!CLAVE_PUENTE) return false;
+  return crypto.timingSafeEqual(huella(req.headers["x-clave-puente"] || ""), huella(CLAVE_PUENTE));
+}
+
+// Id estable por mensaje de WhatsApp: así el mismo mensaje no se guarda dos veces
+function idDeMensaje(idWhatsapp) {
+  return "w_" + crypto.createHash("sha256").update(String(idWhatsapp)).digest("hex").slice(0, 40);
+}
+
+function guardarMensaje({ id, tel, de, texto, fecha }) {
+  const clave = id ? idDeMensaje(id) : "m_" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex");
+  const ruta = "mensajes/" + clave;
+  if (Object.prototype.hasOwnProperty.call(documentos, ruta)) return false;
+  documentos[ruta] = { tel, de, texto, fecha };
+  guardarEnDisco();
+  return true;
+}
+
+function mensajeEntranteValido(c) {
+  const tel = String(c.tel || "").replace(/\D/g, "");
+  const texto = String(c.texto || "").slice(0, 4000);
+  if (!tel || !texto) throw new ErrorHttp(400, "Faltan el teléfono o el texto.");
+  const de = ["Cliente", "Yo", "Bot"].includes(c.de) ? c.de : "Cliente";
+  const fecha = Number.isNaN(Date.parse(c.fecha)) ? new Date().toISOString() : new Date(c.fecha).toISOString();
+  return { id: c.id ? String(c.id).slice(0, 200) : null, tel, de, texto, fecha };
+}
+
+async function enviarWhatsapp(tel, texto) {
+  if (!WHATSAPP_TOKEN || !PHONE_NUMBER_ID) {
+    throw new ErrorHttp(500, "Falta configurar WHATSAPP_TOKEN o PHONE_NUMBER_ID en el CRM.");
+  }
+  const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: tel, type: "text", text: { body: texto } }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ErrorHttp(502, "WhatsApp no envió el mensaje: " + (j.error?.message || "error " + res.status));
+  }
+  return j.messages?.[0]?.id || null;
+}
+
+// Avisa al bot para que se quede callado con esa clienta, como cuando la atiende una persona
+function avisarPausaAlBot(tel) {
+  if (!BOT_URL || !CLAVE_PUENTE) return;
+  fetch(BOT_URL + "/crm/pausa", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Clave-Puente": CLAVE_PUENTE },
+    body: JSON.stringify({ tel }),
+    signal: AbortSignal.timeout(8000),
+  })
+    .then((r) => {
+      if (!r.ok) console.error("PAUSA_BOT_ERROR", r.status);
+    })
+    .catch((e) => console.error("PAUSA_BOT_FALLO", e.message));
+}
+
 const servidor = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
 
     if (url.pathname === "/healthz") {
       return responder(res, 200, "text/plain; charset=utf-8", "ok");
+    }
+
+    // El bot manda aquí cada mensaje, con la clave compartida (sin usuario y contraseña)
+    if (req.method === "POST" && url.pathname === "/api/whatsapp/entrante") {
+      if (!claveDePuenteValida(req)) return responderJson(res, 401, { error: "Clave no válida." });
+      const datos = mensajeEntranteValido(await leerCuerpo(req));
+      guardarMensaje(datos);
+      return responderJson(res, 200, { ok: true });
     }
 
     if (!autorizado(req)) {
@@ -171,6 +247,18 @@ const servidor = http.createServer(async (req, res) => {
         throw new ErrorHttp(400, "Operación no válida.");
       }
       escribir(ruta, cuerpo.op, cuerpo.data);
+      return responderJson(res, 200, { ok: true });
+    }
+
+    // El equipo escribe desde el CRM: sale por la API de WhatsApp y el bot se queda callado con esa clienta
+    if (req.method === "POST" && url.pathname === "/api/whatsapp/enviar") {
+      const cuerpo = await leerCuerpo(req);
+      const tel = String(cuerpo.tel || "").replace(/\D/g, "");
+      const texto = String(cuerpo.texto || "").trim().slice(0, 4000);
+      if (!tel || !texto) throw new ErrorHttp(400, "Falta el teléfono o el mensaje.");
+      const idWhatsapp = await enviarWhatsapp(tel, texto);
+      guardarMensaje({ id: idWhatsapp, tel, de: "Yo", texto, fecha: new Date().toISOString() });
+      avisarPausaAlBot(tel);
       return responderJson(res, 200, { ok: true });
     }
 
