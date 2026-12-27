@@ -151,9 +151,15 @@ agregarVocabularioProductos();
 // ----- TEXTOS GENERALES: cambia los [CAMBIAR: ...] por los datos reales de la tienda -----
 const TEXTOS = {
   noEntendi: "No entendí bien 😊. ¿Me lo escribes de otra forma?",
-  soloTexto: "Por ahora solo puedo leer mensajes de texto y audios 😊. Cuéntame qué necesitas y te ayudo.",
+  noLeiArchivo: "No alcancé a ver ese archivo 😊. ¿Me lo escribes, por favor?",
   audioNoEntendi: "No alcancé a escuchar tu audio 😊. ¿Me lo escribes, por favor?",
 };
+// Un botón de respuesta rápida o una opción de lista trae su texto: se contesta como si el cliente lo hubiera escrito
+function botonComoTexto(m) {
+  const titulo = m?.type === "button" ? m.button?.text : m?.type === "interactive" ? (m.interactive?.button_reply?.title || m.interactive?.list_reply?.title) : null;
+  if (!titulo || typeof titulo !== "string") return m;
+  return { ...m, type: "text", text: { body: titulo } };
+}
 
 const normBase = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.,;]+(?=\s|$)/g, " ");
 const norm = (s) => corregirEscritura(normBase(s));
@@ -3893,12 +3899,13 @@ async function procesar(body, opciones = {}) {
       // Copia de cada mensaje del cliente para el CRM, al llegar (la espera de la ventana no la retrasa)
       if (!opciones.yaEsperado) for (const m of valor.messages || []) puente.reenviarEntrante(m);
       // Los mensajes del cliente esperan la ventana (ver guardarEnEspera); cuando se sueltan llegan con yaEsperado
-      let mensajesAhora = valor.messages || [];
+      let mensajesAhora = (valor.messages || []).map(botonComoTexto);
       if (!opciones.yaEsperado) {
         mensajesAhora = [];
         for (const m of valor.messages || []) {
-          if (debeEsperarMensaje(m)) guardarEnEspera(m.from, m);
-          else mensajesAhora.push(m);
+          const mensajeTexto = botonComoTexto(m);
+          if (debeEsperarMensaje(mensajeTexto)) guardarEnEspera(mensajeTexto.from, mensajeTexto);
+          else mensajesAhora.push(mensajeTexto);
         }
       }
       for (const mensaje of mensajesAhora) {
@@ -3987,7 +3994,9 @@ async function procesar(body, opciones = {}) {
         else if (mensaje.type === "audio") respuesta = await responderAudio(cliente, mensaje);
         else if (mensaje.type === "location") respuesta = await responderUbicacion(cliente, mensaje.location || {});
         else if (mensaje.type === "image") respuesta = await responderFoto(cliente, mensaje);
-        else respuesta = TEXTOS.soloTexto;
+        // Un sticker no se contesta; cualquier otro archivo que el bot no puede leer pide que lo escriban
+        else if (mensaje.type === "sticker") respuesta = null;
+        else respuesta = TEXTOS.noLeiArchivo;
         if (respuesta === null) {
           guardarSesiones(); // silencio: el cliente sigue mandando sus datos
           continue;
