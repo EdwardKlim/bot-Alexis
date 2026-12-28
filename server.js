@@ -1635,7 +1635,9 @@ const PREGUNTA_USO = "¿Para qué lo necesitas? Así te digo cuál te conviene m
 function avanzarVenta(s, producto) {
   if (!datosCompletos(s, producto)) {
     const falta = cierreFaltante(s, producto) || "¿Qué talla necesitas y a qué ciudad te lo enviamos? 😊";
-    return { texto: "Perfecto 😊.", cierre: falta };
+    // "quiero el pedido" no es un "perfecto": se dice qué pedido llevamos (si ya hay cantidad) y se pide lo que falta
+    const llevamos = producto.piezas && s.cantidad ? `Tu pedido es de ${etiquetaCamisetas(s.cantidad)}.` : "";
+    return { texto: `Claro 😊. ${llevamos}`.trim(), cierre: falta };
   }
   // Camisetas no pasan por la pregunta de uso: pasan directo a los datos (tampoco el kit, con sin_pregunta_uso)
   if (!s.asesoria && !producto.piezas && !producto.sin_pregunta_uso) {
@@ -3038,6 +3040,11 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
     // Una pregunta que no entendemos no se contesta con "no te entendí": se dice que el equipo lo confirma
     if (/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que)\b/.test(tn)) return { texto: r.desconocida, cierre };
     return respuestaCiudadNoEntendida(s, cierre);
+  }
+  // Un pedido en curso y un mensaje que no es pregunta ("me pueden enviar por favor"): no se contesta con "buena pregunta"; se pide lo que falta
+  if (s.estado === "producto" && !/[?¿]|^(cual|cuales|como|que|cuanto|cuantos|donde|cuando|por que)\b/.test(tn)) {
+    const falta = cierreFaltante(s, producto);
+    if (falta) return { texto: "Te ayudo con eso 😊.", cierre: falta };
   }
   return conCierre(r.desconocida, s, producto);
 }
