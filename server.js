@@ -2030,7 +2030,10 @@ function promptIA(s, modo = "venta") {
     "- No saludes otra vez: el cliente ya recibió la bienvenida.",
     "- Solo di que ya tienes un dato si aparece en 'Lo que ya sabemos'. No vuelvas a preguntar lo que el cliente ya contestó.",
     "- Si el cliente pide ver modelos o colores, o si recomiendas uno, pon su nombre en 'fotos' para enviarle sus fotos.",
-    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["..."], "fotos": ["..."]}. "mensajes": 1 mensaje corto, como mucho 2; entre todos solo puede haber una pregunta, al final, para avanzar la compra. "fotos": nombres de modelos de la lista (o vacío).',
+    '- Antes de responder, lee el historial: "las cuatro de la foto", "quiero todos" o "me pueden enviar" se entienden según lo que venía antes en la conversación, no como frases sueltas.',
+    '- Responde solo con JSON, sin texto fuera de él: {"mensajes": ["..."], "fotos": ["..."], "piezas": [{"color": "...", "talla": "...", "n": 1}], "listo": false}. "mensajes": 1 mensaje corto, como mucho 2; entre todos solo puede haber una pregunta, al final, para avanzar la compra. "fotos": nombres de modelos de la lista (o vacío).',
+    '- "piezas": las camisetas que el cliente ya dijo, con color (tal como sale en la lista de colores), talla (S, M, L, XL o XXL) y n (cuántas de esa combinación). Si no dijo colores ni tallas, lista vacía. Si das piezas, no preguntes por colores, tallas ni cantidad en "mensajes": el sistema pregunta lo que falte.',
+    '- "listo": true solo si el cliente quiere comprar ya y no falta ningún dato del producto.',
   ];
   if (!s.producto) {
     const catalogo = Object.values(PRODUCTOS)
@@ -2075,7 +2078,47 @@ function promptIA(s, modo = "venta") {
 }
 
 // Pide la respuesta a la IA de Claude. Devuelve null si no hay clave o si falla: entonces se usa la respuesta de reglas.
+const TALLAS_IA = ["S", "M", "L", "XL", "XXL"];
+// Lo que la IA añade además del texto: las camisetas que dijo el cliente y si ya quiere comprar
+function leerExtraIA(texto) {
+  const inicio = texto.indexOf("{");
+  const fin = texto.lastIndexOf("}");
+  if (inicio < 0 || fin < inicio) return { piezas: [], listo: false };
+  try {
+    const { piezas, listo } = JSON.parse(texto.slice(inicio, fin + 1));
+    return { piezas: Array.isArray(piezas) ? piezas : [], listo: listo === true };
+  } catch {
+    return { piezas: [], listo: false };
+  }
+}
+// Solo se aceptan colores de la ficha y tallas S a XXL; el resto se descarta. Devuelve las piezas en el formato de resolverPiezas
+function piezasValidasIA(lista, producto) {
+  const colores = producto.colores || [];
+  const salida = [];
+  for (const p of lista) {
+    const color = colores.find((c) => norm(c) === norm(String(p?.color || "")));
+    const talla = String(p?.talla || "").toUpperCase().trim();
+    const n = Number(p?.n ?? 1);
+    if (!color || !Number.isInteger(n) || n < 1 || n > 8) continue;
+    if (talla && !TALLAS_IA.includes(talla)) continue;
+    salida.push({ color, forma: color, n, tal: talla || undefined, typo: false });
+  }
+  const total = salida.reduce((t, p) => t + p.n, 0);
+  return salida.length && total <= 8 ? salida : null;
+}
+// Un precio que la IA escribe tiene que estar en la ficha del producto; si no, su texto no se manda
+function preciosFueraDeFicha(texto, producto) {
+  const permitidos = new Set(
+    [producto.precio, producto.pareja?.precio, ...(producto.promos || []).map((p) => p.precio)]
+      .filter((x) => typeof x === "number")
+      .map((x) => x.toFixed(2)),
+  );
+  const montos = [...String(texto || "").matchAll(/\$\s?(\d+(?:[.,]\d{1,2})?)/g)].map((m) => Number(m[1].replace(",", ".")).toFixed(2));
+  return montos.some((m) => !permitidos.has(m));
+}
+
 async function respuestaIA(s, modo = "venta") {
+  s.listoIA = false;
   if (!ANTHROPIC_API_KEY) return null;
   const messages = mensajesParaIA(s.historial);
   if (!messages.length) return null;
@@ -2103,7 +2146,22 @@ async function respuestaIA(s, modo = "venta") {
       console.log("IA_OTRO_PRODUCTO", s.producto?.codigo || "sin producto");
       return null;
     }
-    return leerRespuestaIA(texto, s.producto);
+    const extra = leerExtraIA(texto);
+    const salida = leerRespuestaIA(texto, s.producto);
+    if (!salida && !extra.piezas.length) return null;
+    const hablado = salida ? [salida.texto, salida.cierre].flat().filter(Boolean).join(" ") : "";
+    if (preciosFueraDeFicha(hablado, s.producto)) {
+      console.log("IA_PRECIO_NO_VALIDO", s.producto?.codigo || "sin producto");
+      return null;
+    }
+    if (modo !== "venta" || s.estado !== "producto") return salida;
+    s.listoIA = extra.listo;
+    // Las camisetas que dijo el cliente pasan por la misma lógica que las de reglas: cantidad, talla y confirmación
+    const piezas = s.producto.piezas ? piezasValidasIA(extra.piezas, s.producto) : null;
+    if (!piezas) return salida;
+    const resultado = resolverPiezas(s, s.producto, piezas);
+    if (!resultado?.texto) return salida;
+    return salida ? { texto: salida.texto, fotos: salida.fotos, cierre: resultado.texto } : resultado;
   } catch (err) {
     console.error("IA_ERROR", err.name === "AbortError" ? "tiempo agotado" : err.message);
     return null;
@@ -3015,7 +3073,13 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
 
   const intent = intencion(tn, producto);
-  if (intent === "comprar") return avanzarVenta(s, producto);
+  if (intent === "comprar") {
+    // La IA responde a lo que pidió el cliente según el pedido que lleva. Solo si ve el pedido listo (y las camisetas ya confirmadas) se pasa al formulario
+    const ia = await respuestaIA(s);
+    if (ia && s.listoIA && !s.confirmarPiezas && datosCompletos(s, producto)) return avanzarVenta(s, producto);
+    if (ia) return ia;
+    return avanzarVenta(s, producto);
+  }
   s.retiro = detectaRetiro(tn, s.retiro);
   if (intent === "video") return conCierre(respuestaVideo(producto, s, texto), s, producto);
   const eeuu = respuestaEEUU(texto, tn, producto);
