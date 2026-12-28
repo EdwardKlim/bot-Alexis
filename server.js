@@ -855,6 +855,17 @@ async function completarDatosIA(s, texto) {
   aplicarDatosIA(s, texto, s.producto, d);
 }
 
+// Nombre de agencia: "Servientrega Milagro..." cuenta. "Servientrega de los Ríos" o "de Guayaquil" solo dicen la ciudad o la provincia
+const PALABRAS_QUE_NO_SON_AGENCIA = /^(de|del|en|la|el|los|las|varios|varias|cual|cuales|que|hay|es|por|para|sucursal|agencia|oficina|terminal|servientrega|gintracom|laar|courier|rios)$/;
+function agenciaConNombre(t) {
+  const patron = /(servientrega|agencia|oficina|terminal|sucursal)((?:\s+(?:de|del|en|la|el|los|las|a|al))*)\s+([a-zñ]{3,})/g;
+  for (const m of t.matchAll(patron)) {
+    const nombre = m[3];
+    if (PALABRAS_QUE_NO_SON_AGENCIA.test(nombre) || CIUDADES.test(nombre) || PROVINCIAS.test(nombre)) continue;
+    return true;
+  }
+  return false;
+}
 function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   const t = corregirEntrega(norm(texto));
   const valores = texto
@@ -908,7 +919,9 @@ function revisarDatos(texto, esRetiro, conocidos = {}, producto = null) {
   if (!ciudad && !conocidos.ciudad && !agenciaConCiudad) faltan.push("ciudad");
   if (!provincia && !(esRetiro && agenciaConCiudad)) faltan.push("provincia");
   if (esRetiro) {
-    if (!conocidos.agencia && !/agencia|servientrega|oficina|terminal|sucursal/.test(t)) faltan.push("agencia");
+    // Para retirar hace falta el nombre de la agencia y una calle o referencia: decir solo la ciudad no alcanza
+    if (!conocidos.agencia && !agenciaConNombre(t)) faltan.push("agencia");
+    if (!calles && !lugar && !conUbicacion) faltan.push("lugar_agencia");
   } else {
     // "No sé la calle": no se vuelve a pedir la calle, pero sigue haciendo falta un lugar para llegar
     const sinCalles = NO_SABE_CALLE.test(t);
@@ -933,7 +946,8 @@ const PEDIR = {
   telefono: "tu número de WhatsApp",
   ciudad: "tu ciudad",
   provincia: "tu provincia",
-  agencia: "la agencia donde lo retiras",
+  agencia: "el nombre de la agencia donde lo retiras",
+  lugar_agencia: "una calle o una referencia de la agencia",
   entrega: "saber si es a domicilio o retiro en agencia de Servientrega",
   calles: "las dos calles (por ejemplo: Luxemburgo y Portugal)",
   numero: "la descripción de tu domicilio (número de casa, color o un local cercano)",
@@ -995,7 +1009,7 @@ function respuestaQueja(s, producto) {
   // Antes del formulario todavía no hay datos que pedir: se pregunta qué necesita
   if (!["formulario", "confirmacion"].includes(s.estado)) return { texto: `${disculpa} ¿En qué te ayudo?` };
   const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
-  if (!faltan.length) return { texto: `${disculpa} Tus datos ya están anotados. Si todo está bien, respóndeme sí y lo dejo registrado.` };
+  if (!faltan.length) return { texto: `${disculpa} Tus datos ya están anotados 😊.` };
   s.pendienteRecordatorio = true;
   s.recordatorioClave = claveLista(faltan);
   return { texto: `${disculpa} Ya tengo lo que me diste. Solo me falta: ${pedirDe(faltan[0], producto)}.` };
@@ -1087,7 +1101,11 @@ function direccionDeCamiseta(s) {
   if (s.retiro) {
     const entrega = partes.map((p) => p.match(LINEA_ENTREGA)).find((m) => m && m[1].trim());
     const agencia = entrega ? entrega[1].trim() : "";
-    return ["SERVIENTREGA" + (agencia ? `: ${agencia.toUpperCase()}` : ""), ubicacion].filter(Boolean).join(", ");
+    // La calle o la referencia de la agencia también va en la fila, para que el equipo sepa dónde está
+    const lugar = partes.filter((p) => /calle|avenida|\bav\b|esquina|referencia|frente|cerca|edificio|\blocal\b/.test(norm(p))
+      && !new RegExp(PATRON_TELEFONO_SRC).test(p) && !LINEA_ENTREGA.test(p) && !/servientrega|agencia|retir/.test(norm(p))
+      && !(nombreDelPedido(s) && norm(p).includes(norm(nombreDelPedido(s)))));
+    return ["SERVIENTREGA" + (agencia ? `: ${agencia.toUpperCase()}` : ""), ...lugar, ubicacion].filter(Boolean).join(", ");
   }
   const direccion = direccionLimpia(s).split(/[\n,;]/).map((x) => x.trim().replace(/[.\s]+$/, "").trim())
     // Un pedazo sin letras ni números ("." de una frase) o solo con colores, tallas y cantidades ("3 camisetas") no es dirección
@@ -1164,7 +1182,10 @@ function resumen(s, producto, registrado = false, conPregunta = true) {
 }
 
 // Registra el pedido en la hoja y en los logs. La respuesta al cliente no depende de la hoja
-function registrarPedido(s, cliente, producto) {
+function registrarPedido(s, cliente, producto, cambioCliente = null) {
+  // Si el pedido ya se había registrado, esta vez es una corrección: va a la hoja marcada y las camisetas no se vuelven a sumar
+  const correccion = Boolean(s.pedidoRegistrado);
+  s.pedidoRegistrado = true;
   s.estado = "pedido_recibido";
   // En los productos con modelo, el modelo va junto al código: así se ve en la hoja sin cambiar sus columnas
   const pedido = {
@@ -1175,6 +1196,7 @@ function registrarPedido(s, cliente, producto) {
     datos: [provinciaDelPedido(s) ? `Provincia: ${provinciaDelPedido(s)}` : "", datosDelPedido(s), s.piezas ? `Camisetas: ${s.piezas}` : "", producto.promos && s.cantidad && tramoCamiseta(producto, s.cantidad) ? `Pedido: ${s.cantidad} camisetas por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)}` : "", s.totalShopify ? `Total pagado en la tienda: ${s.totalShopify}` : "", s.cantidad === 2 && producto.precio_dos_pares ? `Pedido: 2 pares por $${producto.precio_dos_pares.toFixed(2)}` : "", s.faltanShopify ? `Faltan en la compra (revisar con el cliente): ${s.faltanShopify.join(", ")}` : ""].filter(Boolean).join("\n"),
   };
   if (producto.modelos) pedido.modelo = s.modelo || "";
+  if (correccion) pedido.datos = `CORRECCIÓN DEL CLIENTE (revisa la fila anterior de este pedido): ${cambioCliente || "sin texto"}\n` + pedido.datos;
   // Camisetas: la hoja de camisetas tiene columnas propias (nombre, teléfono, dirección, camisas, guía y estatus)
   if (producto.piezas) Object.assign(pedido, {
     fecha: new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" }),
@@ -1190,7 +1212,7 @@ function registrarPedido(s, cliente, producto) {
   // El pedido queda también en los logs, por si la hoja falla
   console.log("PEDIDO", JSON.stringify(pedido));
   guardarPedido(pedido, producto);
-  if (producto.piezas) {
+  if (producto.piezas && !correccion) {
     pedidosCamisetas.push({ id: pedido.id, fecha: new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" }), texto: resumenCamisetas(s, false, false) });
     guardarPedidosCamisetas();
   }
@@ -1208,12 +1230,9 @@ const AVISO_COBERTURA = "Te aviso desde ahora: si tu zona no tiene cobertura dir
 // Con todos los datos escritos, el cliente revisa el resumen y responde OK: el pedido se registra con ese OK, no antes.
 // Con la ubicación o la foto de la dirección (registrarYa) el pedido se registra de una vez y el resumen queda para revisión
 function cerrarDatos(s, producto, cliente, acuse = null, registrarYa = false) {
-  if (!registrarYa) {
-    s.estado = "confirmacion";
-    const texto = [resumen(s, producto, false, true)];
-    return { texto: acuse ? [acuse, ...texto] : texto };
-  }
+  // Con los datos completos el pedido se registra al mandar el resumen: el cliente no tiene que decir "sí"
   registrarPedido(s, cliente, producto);
+  s.estado = "confirmacion"; // queda abierto solo para correcciones y preguntas
   const texto = [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", avisoPlazoEntrega(producto), AVISO_COBERTURA];
   return { texto: acuse ? [acuse, ...texto] : texto };
 }
@@ -1694,6 +1713,10 @@ const esSocial = (tn) =>
   ) ||
   /^(j[aeiou]){2,}$/.test(tn) ||
   /^[^a-z0-9]+$/.test(tn);
+// Acuse simple ("sí", "ya está", "listo"): después de registrar el pedido no necesita respuesta
+const esAcuse = (tn) => esSocial(tn) || /^(si|sii+|sip|ya esta|esta bien|todo bien|listo|de nada|dale)$/.test(tn.replace(/[!.¡?\s]+$/g, "").trim());
+// Un mensaje con un dato o un "cambia/corrige" después de registrar: se guarda como corrección
+const PARECE_CORRECCION = /\d|cambi|correg|\bmal\b|\bera\b|debe ser|en vez|en lugar|\bno es\b|se escribe|calle|avenida|\bav\b|agencia|retir|referencia|talla|nombre|ciudad|telefono|numero|entrega|color|cantidad/;
 
 // "Este WhatsApp" o "mismo número": el número desde el que escribe el cliente es su teléfono de contacto
 const DICE_MI_NUMERO = /\b(este|mismo|ese)\s+(mismo\s+)?(whatsapp|wasap|wa|numero|número|celular|cel|telefono|teléfono)\b/i;
@@ -1931,7 +1954,7 @@ function etapaIA(s) {
     return `Etapa: el cliente está enviando sus datos de envío. Si todavía faltan, pídelos sin repetir lo que ya dio. Lista de datos: ${s.retiro ? r.formulario_retiro : r.formulario}`;
   }
   if (s.estado === "confirmacion") {
-    return "Etapa: el pedido ya está en resumen y espera que el cliente responda sí para confirmarlo. Si no ha respondido eso, recuérdale que responda sí.";
+    return "Etapa: el pedido ya quedó registrado y su resumen ya se mandó. No pidas que confirme ni que diga sí. Si pregunta algo, respóndelo en una frase; si da un dato corregido, el sistema lo anota.";
   }
   if (s.estado === "pedido_recibido") {
     return "Etapa: el pedido ya quedó registrado. No pidas talla ni datos. Responde lo que pregunte y dile que le escribirán para coordinar el despacho. No le ofrezcas otros productos ni le preguntes cuál quiere.";
@@ -2384,11 +2407,16 @@ function responderCompraShopify(s, cliente, compra) {
   const acuse = "Gracias por tu compra 😊. Tu envío es gratis, llega en " + (producto.plazo_entrega || PLAZO_ENTREGA_PREDETERMINADO) + " y pagas al recibir.";
   s.pendienteRecordatorio = false;
   s.estado = "confirmacion";
+  // Con todos los datos, el pedido se registra al mandar el resumen (sin esperar un OK)
+  if (!faltan.length) {
+    registrarPedido(s, cliente, producto);
+    s.estado = "confirmacion";
+  }
   // Camisetas: solo el acuse, el resumen del pedido y la pregunta del OK. Sin fotos ni videos: eso no va en la compra web
   if (producto.piezas) {
     const texto = [acuse, resumenCamisetas(s, false, false)];
     if (faltan.length) texto.push(`Para confirmar tu envío me falta: ${faltan.map((f) => PEDIR[f]).join("; ")} 😊.`);
-    const cierre = faltan.length ? "¿Me lo compartes? Cuando esté todo, confírmamelo 😊." : "¿Te parece bien el envío en 3 a 4 días y tu pedido? Confírmame con un OK 😊.";
+    const cierre = faltan.length ? "¿Me lo compartes? 😊" : "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.";
     return { texto, fotos: [], videos: [], cierre };
   }
   const texto = [acuse, resumen(s, producto, false, false)];
@@ -2396,7 +2424,7 @@ function responderCompraShopify(s, cliente, compra) {
   const medios = conMediosDelColor(producto, s);
   const videos = videosExistentes(medios);
   if (videos.length) marcarVideos(s, producto); // ya los vio: la primera consulta de interés no los repite
-  const cierre = faltan.length ? "¿Me lo compartes? Cuando esté todo, confírmamelo 😊." : "¿Está todo bien con tu pedido? 😊";
+  const cierre = faltan.length ? "¿Me lo compartes? 😊" : "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.";
   return { texto, fotos: fotosExistentes(medios), videos, cierre };
 }
 
@@ -2584,7 +2612,7 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
       console.log("PROMO_DESPUES_DE_PEDIDO", cliente);
       return { texto: `${acuse} El equipo confirma el cambio antes del despacho.` };
     }
-    if (s.estado === "confirmacion") return { texto: [acuse, resumen(s, s.producto)] };
+    if (s.estado === "confirmacion") return { texto: [acuse, resumen(s, s.producto, true)] };
     if (s.estado === "formulario") {
       const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
       return faltan.length ? { texto: [acuse, mensajeFaltan(faltan, s.producto)] } : { texto: acuse };
@@ -2830,48 +2858,41 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   }
 
   if (s.estado === "confirmacion") {
-    const pendientes = Boolean(s.faltanShopify?.length);
     const esPregunta = /[?¿]/.test(texto);
-    const esOK = /^(si|sii+|sip|confirmo|dale|listo|correcto|asi es|perfecto|todo bien|de acuerdo|exacto|claro|vale)\b/.test(tn) || OK_VARIANTE.test(tn) || esPositivo(texto);
-    const cierreOK = "¿Está todo bien con tu pedido? 😊";
-    // Un dato nuevo (una calle, un número, lo que faltaba) se anota. Si ya están todos, el resumen vuelve a pedir el OK
-    if (!esPregunta && (/\d/.test(texto) || PISTA_DATO.test(corregirEntrega(tn)) || (pendientes && !esOK && !esSocial(tn)))) {
-      // Una frase de entrega sola ("Al Servientrega de Quito") después del resumen: se anota y no se repite todo el resumen
-      const soloEntrega = LINEA_ENTREGA.test(corregirEntrega(norm(texto.trim()))) && !/\d/.test(texto);
-      s.textoFormulario += `\n${texto}`;
-      // La entrega que diga después del resumen se anota como en el formulario
-      s.retiro = detectaRetiro(tn, s.retiro);
-      leerEntrega(s, tn);
-      await completarDatosIA(s, texto);
-      const { faltan: nuevos } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
-      s.faltanShopify = nuevos.length ? nuevos : null;
-      if (!nuevos.length && soloEntrega) return { texto: `Anotado: ${s.retiro ? "retiro en agencia Servientrega" : "a domicilio"} 😊.`, cierre: cierreOK };
-      // Si el mensaje no cambió el resumen que ya se mandó, no se vuelve a mandar igual: se dice que ya está arriba
-      const resumenNuevo = nuevos.length ? null : resumen(s, producto);
-      const yaMandado = resumenNuevo && (s.historial || []).filter((h) => h.rol === "assistant").slice(-2).some((h) => String(h.texto || "").includes(resumenNuevo));
-      if (yaMandado) return { texto: "Anotado 😊. Ya está en el resumen de arriba: respóndeme sí y lo registro." };
-      return { texto: nuevos.length ? mensajeFaltan(nuevos, producto) : resumenNuevo };
-    }
-    // Solo un OK registra el pedido
-    if (esOK && !esPregunta) {
-      registrarPedido(s, cliente, producto);
-      return { texto: ["¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", avisoPlazoEntrega(producto), AVISO_COBERTURA] };
-    }
-    // Una duda (enfría, envío, pago...) se contesta y después se vuelve a pedir el OK
     if (esPregunta) {
       const intents = intencionesDelMensaje(tn, producto).filter((k) => k !== "comprar");
       if (intents.length) {
         const r = respuestaDeVarias(intents.slice(0, 3), producto, s);
-        const base = typeof r === "string" ? { texto: r } : r;
-        return { ...base, cierre: base.cierre || cierreOK };
+        return typeof r === "string" ? { texto: r } : r;
       }
       const ia = await respuestaIA(s);
       if (ia) return ia;
-      return { texto: "Te lo confirma el equipo 😊.", cierre: cierreOK };
+      return { texto: "Te lo confirma el equipo 😊." };
     }
-    // Si la pregunta ya salió hace poco, se dice de otra forma: así el cliente no se queda sin respuesta
-    const yaPregunto = (s.historial || []).filter((h) => h.rol === "assistant").slice(-2).some((h) => String(h.texto || "").includes(cierreOK));
-    return { texto: yaPregunto ? "Si todo está bien, respóndeme sí y lo dejo registrado 😊." : cierreOK };
+    if (s.pedidoRegistrado) {
+      // Pedido ya registrado: el cambio del cliente va a su fila para que el equipo lo revise antes del despacho (no se mezcla con la dirección)
+      if (esAcuse(tn)) return { texto: [] };
+      if (PARECE_CORRECCION.test(tn)) {
+        registrarPedido(s, cliente, producto, texto);
+        s.estado = "confirmacion";
+        return { texto: "Anoté tu cambio 😊. Lo revisa el equipo antes del despacho." };
+      }
+      return { texto: "Dime qué dato quieres corregir y lo anoto 😊." };
+    }
+    // Todavía sin registrar: el mensaje puede traer los datos que faltan
+    const esOK = /^(si|sii+|sip|confirmo|dale|listo|correcto|asi es|perfecto|todo bien|de acuerdo|exacto|claro|vale|ok|okey|gracias)\b/.test(tn) || OK_VARIANTE.test(tn) || esPositivo(texto);
+    if (/\d/.test(texto) || PISTA_DATO.test(corregirEntrega(tn)) || (!esOK && !esSocial(tn))) {
+      s.textoFormulario += `\n${texto}`;
+      s.retiro = detectaRetiro(tn, s.retiro);
+      leerEntrega(s, tn);
+      await completarDatosIA(s, texto);
+    }
+    const { faltan: nuevos } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), producto);
+    s.faltanShopify = nuevos.length ? nuevos : null;
+    if (nuevos.length) return { texto: mensajeFaltan(nuevos, producto) };
+    registrarPedido(s, cliente, producto);
+    s.estado = "confirmacion";
+    return { texto: [resumen(s, producto, true), "¡Gracias! 😊 Recibimos tu pedido. Te escribimos para coordinar el despacho.", avisoPlazoEntrega(producto), AVISO_COBERTURA] };
   }
 
   // Un cliente que manda sus datos sin haber dicho "sí" entra al formulario. Le damos la lista una sola vez;
@@ -3622,7 +3643,7 @@ function fijarPiezasColores(s, producto, colores, talla) {
   s.piezasPendientes = null;
   s.piezasPedido = todos.map((c) => ({ color: c, forma: c, n: 1, tal: talla, typo: false }));
   s.confirmarPiezas = true;
-  return { texto: `Los colores que marcaste son ${enumerar(todos)}, todas en ${talla}. ${PLAZO_DEMORA} ¿Están bien así?` };
+  return { texto: `Los colores que marcaste son ${enumerar(todos)}, todas en ${talla}. ${PLAZO_DEMORA}`, cierre: cierreFaltante(s, producto) || undefined };
 }
 
 // Si no se pudo leer la foto, se usa lo que el cliente escribió con ella (el pie de foto): colores o talla
@@ -4048,6 +4069,12 @@ async function procesar(body, opciones = {}) {
         const reinicioPrueba = mensaje.type === "text" && PRUEBA_NUMEROS.includes(cliente) && /^reiniciar?( (prueba|conversacion|chat))?$/.test(norm(mensaje.text?.body || "").trim());
         // La compra de Shopify sí se atiende aunque el cliente tenga un pedido anterior tomado (puede comprar otra vez)
         const compraShopify = mensaje.type === "text" && esCompraShopify(mensaje.text?.body);
+        // Pedido ya registrado: un "ok" o "gracias" no pide respuesta (un cambio sí llega al bot y se guarda)
+        if (mensaje.type === "text" && sesion.estado === "confirmacion" && sesion.pedidoRegistrado && esAcuse(norm(mensaje.text?.body || "").trim())) {
+          console.log("PEDIDO_CONFIRMADO_SILENCIO", cliente);
+          guardarSesiones();
+          continue;
+        }
         if (!reinicioPrueba && ((!compraShopify && (sesion.estado === "pedido_recibido" || sesion.postventa)) || sesion.proveedor)) {
           console.log("PEDIDO_TOMADO_SILENCIO", cliente);
           guardarSesiones();
@@ -5025,9 +5052,11 @@ function confirmarPiezasCamisetas(s, producto, piezas) {
   s.vueltasCamisetas = 0;
   s.piezas = detallePiezas(piezas);
   s.piezasPedido = piezas;
-  s.confirmarPiezas = true;
+  s.confirmarPiezas = false; // no se espera un sí: se sigue con lo que falta
   s.piezasPendientesTexto = null;
-  return { texto: `Anotado: ${etiquetaCamisetas(s.cantidad)} por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
+  const texto = `Anotado: ${etiquetaCamisetas(s.cantidad)} por $${tramoCamiseta(producto, s.cantidad).precio.toFixed(2)} (${s.piezas}) 😊. ${PLAZO_DEMORA}`;
+  const cierre = cierreFaltante(s, producto);
+  return cierre ? { texto, cierre } : { texto };
 }
 // Con las piezas que hay: si no cuadran con la cantidad, pregunta solo lo que falta; si falta talla, la pide; si no, confirma
 function resolverPiezas(s, producto, piezasDichas) {
@@ -5513,7 +5542,7 @@ function responderCamisetasBase(s, producto, texto) {
   // Con colores y tallas, el bot confirma antes de pedir la ciudad
   if (s.piezas) {
     s.confirmarPiezas = true;
-    return { texto: `Anotado: ${etiquetaCamisetas(s.cantidad)} por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊. ${PLAZO_DEMORA} ¿Están bien así?` };
+    return { texto: `Anotado: ${etiquetaCamisetas(s.cantidad)} por $${tramo(s.cantidad).precio.toFixed(2)}${detalle} 😊. ${PLAZO_DEMORA}`, cierre: cierreFaltante(s, producto) || undefined };
   }
   // Si ya dio talla, no se vuelve a preguntar: solo faltan los colores
   // La talla ya dicha va en la confirmación ("en talla XXL"); la pregunta de colores queda al final
@@ -5855,7 +5884,7 @@ function textoSeguimiento(s) {
   if (s.confirmacionAire) return "Hola 😊 ¿Sigues interesado en el aire acondicionado? Si quieres que te confirme tu pedido, responde sí.";
   if (s.pospuestoDesde) return "Hola 😊 ¿Ya tienes un momento para seguir con tu pedido? Cuando te quede bien me escribes y lo dejamos listo.";
   const producto = s.producto?.seguimiento || "lo que pediste";
-  if (s.estado === "confirmacion") return "Hola 😊 ¿Me confirmas tu pedido? Solo dime que sí y lo dejo listo para el envío.";
+  if (s.estado === "confirmacion") return "Hola 😊 ¿Me pasas lo que falta de tu pedido para dejarlo listo para el envío?";
   if (s.estado === "formulario") {
     // Solo se dice lo que de verdad falta: un dato que el cliente ya dio no se le vuelve a pedir
     const { faltan } = revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto);
@@ -5894,7 +5923,7 @@ function esperar(minMs, maxMs) {
 function puedeSeguimiento(cliente, s, ahora) {
   if (esAtendidoAMano(cliente)) return false;
   if (!s.ultimoMensaje || !s.producto) return false;
-  if (["pedido_recibido", "humano"].includes(s.estado) || s.proveedor || s.postventa) return false;
+  if (["pedido_recibido", "humano"].includes(s.estado) || (s.estado === "confirmacion" && s.pedidoRegistrado) || s.proveedor || s.postventa) return false;
   if (s.aireDeclinado) return false;
   // Si el formulario ya tiene todos los datos, no hay nada que pedir: no se le escribe "faltan tus datos"
   if (s.estado === "formulario" && revisarDatos(s.textoFormulario, s.retiro, conocidosDe(s), s.producto).faltan.length === 0) return false;
