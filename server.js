@@ -19,7 +19,7 @@ const {
   PUBLIC_BASE_URL = "https://bot.alexisarakne.com", // dirección pública donde WhatsApp descarga los videos
   PAUSA_MENSAJES_MS = "1500", // pausa entre un mensaje y el siguiente, para que se sienta más natural (0 = sin pausa)
   ANTHROPIC_API_KEY = "", // clave de la API de Claude; si está vacía, el bot responde solo con reglas
-  ANTHROPIC_MODEL = "claude-haiku-5-5",
+  ANTHROPIC_MODEL = "claude-sonnet-5-6",
   OPENAI_API_KEY = "", // clave de OpenAI para transcribir los audios; si está vacía, el bot pide que escriban
   TRANSCRIPCION_MODEL = "gpt-4o-mini-transcribe",
   DATOS_DIR = path.join(__dirname, "datos"), // carpeta de las conversaciones; en Coolify debe ser un volumen persistente
@@ -1268,7 +1268,7 @@ function ultimaPreguntaFue(s) {
 // Si no lo es, o no hay IA, devuelve null y el mensaje sigue su camino normal.
 // La IA decide si una palabra dudosa es el lugar de entrega, o si es una calle, un apellido o un nombre.
 // Devuelve la palabra si es ciudad, null si la IA dice que no, y undefined si la IA no respondió
-const MODELO_INTERPRETE = process.env.MODELO_INTERPRETE || "claude-sonnet-5-5";
+const MODELO_INTERPRETE = process.env.MODELO_INTERPRETE || "claude-sonnet-5-6";
 // Palabras comunes que no se toman como ciudad aunque la IA no responda
 const PALABRAS_COMUNES = new Set(["mira", "sur", "norte", "centro", "central", "libre", "buena", "bueno", "sin", "nota", "real", "lomas", "pacto", "quero", "ventanas", "limon", "cambio", "firma", "deseo", "joya", "monjas", "palmar", "cajas", "colorado", "dorado", "caracol", "pasaje", "union", "victoria", "esperanza", "unidad", "progreso", "nueva", "nuevo"]);
 async function interpretarCiudad(texto, palabras, s) {
