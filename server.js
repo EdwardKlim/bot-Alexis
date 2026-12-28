@@ -444,13 +444,13 @@ function conFotosUbicacion(r, producto, intents) {
   for (const f of ubicacion) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
   return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
 }
-// Manga larga o cuello en V: se manda la foto de los modelos y la carta de colores (fotos_sin_variante de la ficha)
+// Manga larga o cuello en V: se manda la foto de los modelos, la carta de colores y las de maniquí (fotos_sin_variante de la ficha y fotos_maniqui)
 function conFotosSinVariante(r, producto, intents) {
   const fotosVariante = producto?.fotos_sin_variante;
   if (!r || !fotosVariante?.length || !intents.includes("sin_variante")) return r;
   const base = typeof r === "string" ? { texto: r } : r;
   const fotos = [...(base.fotos || [])];
-  for (const f of fotosVariante) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
+  for (const f of [...fotosVariante, ...fotosManiqui(producto)]) if (!fotos.some((x) => x.archivo === f.archivo)) fotos.push(f);
   return { ...base, fotos: fotosExistentes({ ...producto, fotos }) };
 }
 function respuestaDeVarias(intents, producto, s, texto = "") {
@@ -1059,9 +1059,9 @@ function nombreDelPedido(s) {
 }
 
 // Piezas dichas en el texto ("2 negras M y 1 blanca L", "1 camiseta caqui XL"): no son dirección
-const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gris(?:es)?|caqui(?:s)?|terracota(?:s)?|verde(?:s)?(?:\s+(?:pino|bosque))?|azul(?:es)?(?:\s+marino)?)\s*(?:(?:talla\s*)?(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b)?\s*(?:y\s+)?)+|\btallas?\s+(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b/gi;
+const PIEZAS_EN_TEXTO = /(?:\d+\s+(?:camisetas?\s+)?(?:negr[oa]s?|blanc[oa]s?|gris(?:es)?|caqui(?:s)?|terracota(?:s)?|verde(?:s)?(?:\s+(?:pino|bosque|oliva))?|oliv(?:a|as|o|os)|azul(?:es)?(?:\s+marino)?)\s*(?:(?:talla\s*)?(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b)?\s*(?:y\s+)?)+|\btallas?\s+(?:xxxl|xxl|xl|xs|m|l|s(?![a-záéíóúñ]))\b/gi;
 // Palabras de colores y tallas: un pedazo que solo las tiene no es dirección ("casa verde" sí lo es)
-const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blanco blancos gris grises caqui caquis terracota terracotas verde verdes pino bosque azul azules marino talla tallas camiseta camisetas xxxl xxl xl xs m l s y".split(" "));
+const PALABRAS_DE_PIEZA = new Set("negra negras negro negros blanca blancas blanco blancos gris grises caqui caquis terracota terracotas verde verdes pino bosque oliva olivas olivo olivos azul azules marino talla tallas camiseta camisetas xxxl xxl xl xs m l s y".split(" "));
 // La dirección sin lo que no lo es: el nombre, el teléfono, la ciudad y la provincia, las piezas y las notas de entrega ("Prefiero el sábado...")
 // Si el texto trae una línea "Ciudad:", esa ciudad va antes que la provincia (Guayas también es un nombre de ciudad)
 function ciudadDeTexto(texto) {
@@ -2715,6 +2715,9 @@ async function responderBase(cliente, texto, referral, fotoCitada) {
   const producto = s.producto;
   const r = producto.respuestas;
 
+  // Camisetas: las fotos de maniquí tienen su propia respuesta (no la de la carta de colores)
+  if (producto.piezas && /maniqu/.test(norm(texto)) && (producto.fotos_maniqui || []).length) return respuestaManiqui(producto, texto);
+
   // Fotos a pedido: se mandan cuando el cliente las pide, no al empezar
   // (Una pregunta por el interior, "fotos de la parte interna", se contesta abajo con su propia foto)
   // "en la casa azul de la foto" dentro de unos datos de entrega: la foto es una referencia, no una petición de fotos
@@ -3469,7 +3472,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["gris oscuro", "negro", "terracota", "verde bosque"];
+const COLORES_CAMISETA = ["gris oscuro", "negro", "terracota", "verde oliva", "verde bosque"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 // Precio de camisetas para una cantidad: las promos y la pareja de dos (que no está en la lista de promos que se ofrece)
 function tramoCamiseta(producto, n) {
@@ -4787,6 +4790,27 @@ function conMediosDelColor(producto, s, texto = "") {
 function fotosExistentes(producto) {
   return (producto.fotos || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
 }
+// Fotos de maniquí de cada color (camisetas): solo de los colores que están en la carta y que tienen su foto.
+// Un color sin foto de maniquí (el verde oliva, por ahora) no sale; si se quita de la carta, tampoco sale su foto
+function fotosManiqui(producto) {
+  const carta = producto.colores || [];
+  return (producto.fotos_maniqui || []).filter((f) => carta.includes(f.color) && fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
+}
+// Pedido de fotos en maniquí: las de los colores que nombra el cliente, o las de todos si no nombra ninguno.
+// Un color sin foto de maniquí (el verde oliva) se dice; si es el único pedido, se manda la carta de colores
+function respuestaManiqui(producto, texto) {
+  const nombrados = [...new Set((piezasDeTextoCamisetas(texto, producto)?.piezas || []).map((p) => p.color))];
+  const pedidos = nombrados.length ? nombrados : producto.colores || [];
+  const disponibles = fotosManiqui(producto);
+  const fotos = disponibles.filter((f) => pedidos.includes(f.color));
+  const sinFoto = pedidos.filter((c) => !disponibles.some((f) => f.color === c));
+  if (!fotos.length) {
+    const carta = fotosExistentes({ ...producto, fotos: (producto.fotos || []).slice(0, 1) });
+    return { texto: `No tenemos foto en maniquí de ${enumerar(sinFoto)} 😊. Te mando la carta de colores para que los veas.`, fotos: carta };
+  }
+  const aviso = sinFoto.length ? ` De ${enumerar(sinFoto)} todavía no tenemos foto en maniquí 😊.` : "";
+  return { texto: `Claro 😊 Te envío las fotos en maniquí.${aviso}`, fotos };
+}
 // Videos del producto que existen en la carpeta productos/videos
 function videosExistentes(producto) {
   return (producto.videos || []).filter((v) => {
@@ -4809,8 +4833,8 @@ function respuestaVideo(producto, s, texto = "") {
   const videos = videosExistentes(conMediosDelColor(producto, s, texto));
   if (!videos.length) return producto.respuestas.video_no_disponible;
   marcarVideos(s, producto);
-  // Camisetas: con el video van las fotos de referencia (cómo les quedan las camisetas a las personas), con su explicación
-  const fotos = (producto.fotos_referencia || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
+  // Camisetas: con el video van las fotos de referencia (cómo les quedan las camisetas a las personas) y las de maniquí de cada color, con su explicación
+  const fotos = [...fotosExistentes({ ...producto, fotos: producto.fotos_referencia || [] }), ...fotosManiqui(producto)];
   if (!fotos.length || !producto.respuestas.video_referencia) return { texto: producto.respuestas.video, videos };
   return { texto: [producto.respuestas.video, producto.respuestas.video_referencia], fotos, videos };
 }
