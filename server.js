@@ -956,7 +956,7 @@ const PEDIR = {
   modelo: "el modelo (mira las fotos y dime cuál)",
   talla_m: "confirmar la talla (si usas M, te recomiendo XL)",
   color: "confirmar el color (por ahora tenemos negro)",
-  piezas: "los colores y tallas de cada camiseta (por ejemplo: 2 negras M y 3 blancas L)",
+  piezas: "los colores y tallas de cada camiseta (por ejemplo: 2 negras M y 3 terracotas L)",
 };
 
 // Con pocos modelos se nombran en la pregunta; con más, se remite a las fotos. Los modelos que solo se ofrecen si los piden no se nombran
@@ -3469,7 +3469,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["gris oscuro", "caqui", "terracota", "verde bosque"];
+const COLORES_CAMISETA = ["gris oscuro", "negro", "terracota", "verde bosque"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 // Precio de camisetas para una cantidad: las promos y la pareja de dos (que no está en la lista de promos que se ofrece)
 function tramoCamiseta(producto, n) {
@@ -3511,7 +3511,7 @@ const confirmaPiezas = (texto) => CONFIRMA_PIEZAS.test(norm(texto).replace(/[^a-
 function promptImagenCamisetas(producto) {
   return [
     "Eres Alexis, el asistente de ventas de Vivo Store (camisetas waffle de corte holgado, Ecuador). Lees una imagen que te manda un cliente por WhatsApp.",
-    `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene beige ni café: el beige y el café, claros u oscuros, son caqui; el plomo es gris oscuro.`,
+    `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene caqui, beige ni café: si los piden, se dice que no hay y se ofrecen los colores de la carta; el plomo es gris oscuro.`,
     "La imagen puede ser:",
     '- "carta": una carta de colores de las camisetas, con el nombre de cada color arriba. El cliente la marcó para elegir. Cuenta cualquier marca (punto, círculo, línea, palomita, X, flecha, número, subrayado o resaltado), de cualquier color, sobre la camiseta o sobre su nombre. Pon en "colores" los colores marcados, con los nombres de la carta.',
     '- "anuncio": una captura o foto de la camiseta del anuncio, con su texto o su precio. Si la camiseta de la foto tiene uno de los colores de la carta, pon ese color en "colores": el cliente manda la foto porque quiere ese color. Si no se distingue el color, deja "colores" vacío y no pidas talla ni cantidad en "respuesta".',
@@ -4927,7 +4927,7 @@ function formasDeColor(producto) {
   }
   return mapa;
 }
-// Tonos que el cliente nombra como beige o café. La carta no tiene beige: claro y oscuro son caqui.
+// Tonos que el cliente nombra como beige o café: claro y oscuro son caqui, que ya no está en la carta (se dice que no hay)
 // "Gris claro" no es gris oscuro: se deja como una palabra que no es color de la carta
 const BASES_TONO = "beige|bhess|bhes|bess|bes|cafe|cafes|camel|marron";
 const normalizarTonosCamiseta = (tn) =>
@@ -5268,7 +5268,7 @@ const COLORES_FUERA_DE_CARTA = [
   ["celeste", /\b(?:azul\s+)?celeste(?:s)?\b/],
   ["gris claro", /\bgris(?:es)?\s+claros?\b|\bgrisclaro\b/],
   ["blanco", /\bblanc(?:o|a|os|as)\b|\bwhite\b/],
-  ["negro", /\bnegr(?:o|a|os|as)\b|\bblack\b/],
+  ["caqui", /\bcaqui(?:s)?\b|\bkh?aki\b|\bkaqui\b|\bhabanos?\b|\babanos?\b|\bbeige\b|\bcaf[eé]s?\b|\bcamel\b|\bmarron\b/],
   ["amarillo", /\bamarill[oa]s?\b/],
   ["naranja", /\bnaranjas?\b/],
   ["morado", /\bmorad[oa]s?\b|\blilas?\b|\bvioleta?s?\b/],
