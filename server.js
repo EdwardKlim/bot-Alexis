@@ -3472,7 +3472,7 @@ async function responderUbicacion(cliente, ubicacion) {
 }
 
 // ----- Camisetas: la foto es la carta de colores y el cliente marca con un punto verde los que quiere -----
-const COLORES_CAMISETA = ["gris oscuro", "negro", "terracota", "verde oliva", "verde bosque"];
+const COLORES_CAMISETA = ["gris oscuro", "negro", "terracota", "verde bosque"];
 const enumerar = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}`);
 // Precio de camisetas para una cantidad: las promos y la pareja de dos (que no está en la lista de promos que se ofrece)
 function tramoCamiseta(producto, n) {
@@ -3514,7 +3514,7 @@ const confirmaPiezas = (texto) => CONFIRMA_PIEZAS.test(norm(texto).replace(/[^a-
 function promptImagenCamisetas(producto) {
   return [
     "Eres Alexis, el asistente de ventas de Vivo Store (camisetas waffle de corte holgado, Ecuador). Lees una imagen que te manda un cliente por WhatsApp.",
-    `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene caqui, beige ni café: si los piden, se dice que no hay y se ofrecen los colores de la carta; el plomo es gris oscuro.`,
+    `Los colores de la carta son: ${(producto.colores || []).join(", ")}. La carta no tiene caqui, beige, café ni verde oliva: si los piden, se dice que no hay y se ofrecen los colores de la carta; el plomo es gris oscuro.`,
     "La imagen puede ser:",
     '- "carta": una carta de colores de las camisetas, con el nombre de cada color arriba. El cliente la marcó para elegir. Cuenta cualquier marca (punto, círculo, línea, palomita, X, flecha, número, subrayado o resaltado), de cualquier color, sobre la camiseta o sobre su nombre. Pon en "colores" los colores marcados, con los nombres de la carta.',
     '- "anuncio": una captura o foto de la camiseta del anuncio, con su texto o su precio. Si la camiseta de la foto tiene uno de los colores de la carta, pon ese color en "colores": el cliente manda la foto porque quiere ese color. Si no se distingue el color, deja "colores" vacío y no pidas talla ni cantidad en "respuesta".',
@@ -4791,25 +4791,29 @@ function fotosExistentes(producto) {
   return (producto.fotos || []).filter((f) => fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
 }
 // Fotos de maniquí de cada color (camisetas): solo de los colores que están en la carta y que tienen su foto.
-// Un color sin foto de maniquí (el verde oliva, por ahora) no sale; si se quita de la carta, tampoco sale su foto
+// Si un color sale de la carta, tampoco sale su foto
 function fotosManiqui(producto) {
   const carta = producto.colores || [];
   return (producto.fotos_maniqui || []).filter((f) => carta.includes(f.color) && fs.existsSync(path.join(__dirname, "productos", "fotos", f.archivo)));
 }
 // Pedido de fotos en maniquí: las de los colores que nombra el cliente, o las de todos si no nombra ninguno.
-// Un color sin foto de maniquí (el verde oliva) se dice; si es el único pedido, se manda la carta de colores
+// Un color que no está en la carta (verde oliva) se dice; un color de la carta sin foto de maniquí también se dice
 function respuestaManiqui(producto, texto) {
-  const nombrados = [...new Set((piezasDeTextoCamisetas(texto, producto)?.piezas || []).map((p) => p.color))];
+  // Sin los colores que no hay: "verde oliva" no debe contar como verde bosque
+  const nombrados = [...new Set((piezasDeTextoCamisetas(quitarColoresFueraDeCarta(norm(texto)), producto)?.piezas || []).map((p) => p.color))];
+  const fuera = coloresFueraDeCarta(normalizarTonosCamiseta(norm(texto)));
   const pedidos = nombrados.length ? nombrados : producto.colores || [];
   const disponibles = fotosManiqui(producto);
   const fotos = disponibles.filter((f) => pedidos.includes(f.color));
   const sinFoto = pedidos.filter((c) => !disponibles.some((f) => f.color === c));
+  const noHay = fuera.length ? `No tenemos ${enumerar(fuera)} 😊. ` : "";
   if (!fotos.length) {
     const carta = fotosExistentes({ ...producto, fotos: (producto.fotos || []).slice(0, 1) });
-    return { texto: `No tenemos foto en maniquí de ${enumerar(sinFoto)} 😊. Te mando la carta de colores para que los veas.`, fotos: carta };
+    return { texto: `${noHay}Te mando la carta de colores para que veas los que sí tenemos.`, fotos: carta };
   }
   const aviso = sinFoto.length ? ` De ${enumerar(sinFoto)} todavía no tenemos foto en maniquí 😊.` : "";
-  return { texto: `Claro 😊 Te envío las fotos en maniquí.${aviso}`, fotos };
+  const envio = fuera.length && !nombrados.length ? "Te envío las fotos en maniquí de los que sí tenemos." : "Claro 😊 Te envío las fotos en maniquí.";
+  return { texto: `${noHay}${envio}${aviso}`, fotos };
 }
 // Videos del producto que existen en la carpeta productos/videos
 function videosExistentes(producto) {
@@ -5302,6 +5306,7 @@ const COLORES_FUERA_DE_CARTA = [
   ["dorado", /\bdorad[oa]s?\b/],
   ["plateado", /\bplatead[oa]s?\b/],
   ["verde militar", /\bverde\s+militar(?:es)?\b/],
+  ["verde oliva", /\bverde\s+oliv(?:a|as|o|os)\b|\boliv(?:a|as|o|os)\b/],
 ];
 // Colores fuera de la carta que nombra el texto (ya normalizado)
 const coloresFueraDeCarta = (tn) => COLORES_FUERA_DE_CARTA.filter(([, re]) => re.test(tn)).map(([nombre]) => nombre);

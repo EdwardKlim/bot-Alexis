@@ -45,14 +45,12 @@
     "gris oscuro": ["gris", "grises", "grafito", "carbon", "plomo"],
     "negro": ["negra", "negros", "negras", "black"],
     "terracota": ["terracotas", "vino", "vinos", "rojo", "roja", "rojos", "rojas", "ladrillo", "teja"],
-    "verde oliva": ["oliva", "olivas", "olivo", "olivos", "verde olivo", "olive"],
     "verde bosque": ["verde", "verdes", "verde oscuro", "verde botella", "verde p", "verde pino", "pino"]
   },
   "colores": [
     "gris oscuro",
     "negro",
     "terracota",
-    "verde oliva",
     "verde bosque"
   ],
   "anuncios": ["52629153461142", "52629153460542", "52629153461542", "52629153460942", "120253407548710203", "120253407548700203", "120253407548720203", "120253407548680203", "52629152968742", "52629152531342", "52629153519542", "52629153519742", "52629153519342", "52629153519142", "52629152147742", "120253407555190203", "120253392271790203", "120253392271810203", "120253407555220203", "120253407555210203", "120253392271800203", "120253407555180203", "120253392271770203", "52629150276542", "52612194506342", "52612195504342", "52612195659342", "52612195248142", "52615725337542", "52615724532742", "52615722355742", "52615724841742", "120252743541270203", "120252743544260203", "120252743504750203", "120252743534290203", "120252743537040203", "120252743488680203", "120252743459960203", "120252743490870203", "120252743090540203", "120252614919730203", "120252614919760203", "120252614919740203", "120252614919720203", "120252586391400203", "120252586389020203", "120252586349190203", "120252586386250203", "120252991612480203", "120252991598120203", "120252991573800203", "120252991522930203", "120253449702480203", "120253449705550203", "120253449708880203", "120253449714110203", "120253449670080203", "120253449680140203", "120253449688010203", "120253449697200203", "52629375941142", "52629378328742", "52629378437342", "52629378835942", "52629379997942", "52629380381542", "52629380518342", "52629380665742"],
@@ -134,8 +132,8 @@
     "probar_quito": "Claro 😊. En Quito te llevamos varias tallas a tu casa o trabajo para que te las pruebes y veas cuál te queda bien. Pagas al recibir 💵.",
     "probar_otras": "Por ahora llevarte varias tallas para probar solo lo hacemos en Quito 😊. Te lo enviamos a todo Ecuador con Servientrega, Gintracom o Laar Courier 🚚, y pagas al recibir.",
     "probar_sin_ciudad": "Si estás en Quito, te llevamos varias tallas a tu casa o trabajo para que te las pruebes y veas cuál te queda bien. Pagas al recibir 💵.",
-    "material": "Es tela waterfly texturizada, premium y súper elegante 😊. Es de 80% algodón y 20% poliéster, de buena calidad y de corte holgado. Tenemos gris oscuro, negro, terracota, verde oliva y verde bosque 😊.",
-    "colores": "Tenemos gris oscuro, negro, terracota, verde oliva y verde bosque 😊. Mira la foto de colores.",
+    "material": "Es tela waterfly texturizada, premium y súper elegante 😊. Es de 80% algodón y 20% poliéster, de buena calidad y de corte holgado. Tenemos gris oscuro, negro, terracota y verde bosque 😊.",
+    "colores": "Tenemos gris oscuro, negro, terracota y verde bosque 😊. Mira la foto de colores.",
     "diferencia": "Son de corte holgado, de tela waffle 😊. Las medidas exactas por talla te las confirma el equipo.",
     "medidas": "Las medidas en cm por talla están en la guía de tallas 😊. Si quieres verla, escríbeme “guía de tallas”.",
     "dimension": "Las medidas en cm por talla están en la guía de tallas 😊. Si quieres verla, escríbeme “guía de tallas”.",
